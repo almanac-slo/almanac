@@ -228,17 +228,16 @@ func UpdateServiceCatalog(ctx context.Context, databaseURL string, input Service
 	if !valid || input.Version < 1 || input.RequestID == "" || input.Now == nil || !validSliDisplayName(input.Patch.DisplayName) {
 		return ServiceRecord{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return ServiceRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if err = lockServiceCatalog(ctx, tx); err != nil {
+	defer authTx.close()
+	if err = lockServiceCatalog(ctx, authTx.tx); err != nil {
 		return ServiceRecord{}, err
 	}
 	var version int64
-	if err = tx.QueryRow(ctx, "SELECT version FROM public.almanac_services WHERE id=$1 AND archived_at IS NULL FOR UPDATE", id).Scan(&version); errors.Is(err, pgx.ErrNoRows) {
+	if err = authTx.tx.QueryRow(ctx, "SELECT version FROM public.almanac_services WHERE id=$1 AND archived_at IS NULL FOR UPDATE", id).Scan(&version); errors.Is(err, pgx.ErrNoRows) {
 		return ServiceRecord{}, ErrObjectiveNotFound
 	} else if err != nil {
 		return ServiceRecord{}, err
@@ -246,11 +245,11 @@ func UpdateServiceCatalog(ctx context.Context, databaseURL string, input Service
 	if version != input.Version {
 		return ServiceRecord{}, ErrObjectiveConflict
 	}
-	row, err := q.GetService(ctx, id)
+	row, err := authTx.q.GetService(ctx, id)
 	if err != nil {
 		return ServiceRecord{}, err
 	}
-	current, err := enrichedService(ctx, q, serviceRecord(row), normalizedAgentNow(input.Now))
+	current, err := enrichedService(ctx, authTx.q, serviceRecord(row), normalizedAgentNow(input.Now))
 	if err != nil {
 		return ServiceRecord{}, err
 	}
@@ -300,25 +299,25 @@ func UpdateServiceCatalog(ctx context.Context, databaseURL string, input Service
 	slices.Sort(ordered)
 	slices.Sort(old)
 	if name != current.Name || input.Patch.DisplayName != current.DisplayName || !bytes.Equal(raw, before) || !slices.Equal(ordered, old) {
-		if err = writeServiceDependencies(ctx, q, id, dependencies); err != nil {
+		if err = writeServiceDependencies(ctx, authTx.q, id, dependencies); err != nil {
 			return ServiceRecord{}, err
 		}
-		row, err = q.UpdateServiceCatalog(ctx, dbgen.UpdateServiceCatalogParams{ID: id, Name: name, DisplayName: input.Patch.DisplayName, Metadata: raw, UpdatedAt: timestamp(normalizedAgentNow(input.Now)), Version: version})
+		row, err = authTx.q.UpdateServiceCatalog(ctx, dbgen.UpdateServiceCatalogParams{ID: id, Name: name, DisplayName: input.Patch.DisplayName, Metadata: raw, UpdatedAt: timestamp(normalizedAgentNow(input.Now)), Version: version})
 		if isUniqueViolation(err) {
 			return ServiceRecord{}, ErrObjectiveConflict
 		}
 		if err != nil {
 			return ServiceRecord{}, err
 		}
-		if err = q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: id, Action: "service.metadata.updated", OccurredAt: timestamp(normalizedAgentNow(input.Now)), RequestID: input.RequestID}); err != nil {
+		if err = authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: id, Action: "service.metadata.updated", OccurredAt: timestamp(normalizedAgentNow(input.Now)), RequestID: input.RequestID}); err != nil {
 			return ServiceRecord{}, err
 		}
 	}
-	result, err := enrichedService(ctx, q, serviceRecord(row), normalizedAgentNow(input.Now))
+	result, err := enrichedService(ctx, authTx.q, serviceRecord(row), normalizedAgentNow(input.Now))
 	if err != nil {
 		return ServiceRecord{}, err
 	}
-	if err = finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return ServiceRecord{}, err
 	}
 	return result, nil
@@ -328,16 +327,15 @@ func ArchiveService(ctx context.Context, databaseURL string, proof DatasourcePro
 	if !valid || version < 1 || requestID == "" || clock == nil {
 		return ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, "administrator", "editor")
 	if err != nil {
 		return err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if err = lockServiceCatalog(ctx, tx); err != nil {
+	defer authTx.close()
+	if err = lockServiceCatalog(ctx, authTx.tx); err != nil {
 		return err
 	}
-	row, err := q.GetService(ctx, id)
+	row, err := authTx.q.GetService(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrObjectiveNotFound
 	} else if err != nil {
@@ -346,7 +344,7 @@ func ArchiveService(ctx context.Context, databaseURL string, proof DatasourcePro
 	if row.Version != version {
 		return ErrObjectiveConflict
 	}
-	blockers, err := q.ServiceArchiveBlockers(ctx, id)
+	blockers, err := authTx.q.ServiceArchiveBlockers(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -357,20 +355,20 @@ func ArchiveService(ctx context.Context, databaseURL string, proof DatasourcePro
 	if len(refs.Slos) > 0 || len(refs.Services) > 0 {
 		return refs
 	}
-	affected, err := q.ArchiveService(ctx, dbgen.ArchiveServiceParams{ID: id, ArchivedAt: timestamp(normalizedAgentNow(clock)), Version: version})
+	affected, err := authTx.q.ArchiveService(ctx, dbgen.ArchiveServiceParams{ID: id, ArchivedAt: timestamp(normalizedAgentNow(clock)), Version: version})
 	if err != nil {
 		return err
 	}
 	if affected == 0 {
 		return ErrObjectiveConflict
 	}
-	if err = q.ReplaceServiceDependenciesDelete(ctx, id); err != nil {
+	if err = authTx.q.ReplaceServiceDependenciesDelete(ctx, id); err != nil {
 		return err
 	}
-	if err = q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: id, Action: "service.archived", OccurredAt: timestamp(normalizedAgentNow(clock)), RequestID: requestID}); err != nil {
+	if err = authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: id, Action: "service.archived", OccurredAt: timestamp(normalizedAgentNow(clock)), RequestID: requestID}); err != nil {
 		return err
 	}
-	return finishAgentRead(ctx, tx, clock, started, user, installation, session)
+	return authTx.commit(ctx)
 }
 
 type ServiceCatalogInput struct {
@@ -447,19 +445,18 @@ func listServiceCatalogOnce(ctx context.Context, databaseURL string, input Servi
 	if err != nil {
 		return ServiceCatalogPage{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return ServiceCatalogPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	at := normalizedAgentNow(input.Now)
 	var rows []dbgen.AlmanacService
 	var sortedRows []dbgen.ListSortedCatalogServicesRow
 	if input.Sort == "" {
-		rows, err = q.ListCatalogServices(ctx, dbgen.ListCatalogServicesParams{AfterTime: timestamp(position.Time), AfterID: uuidOrZero(position.ID), QueryText: input.Query, OwnerName: input.Owner, Coverage: input.Coverage, PageLimit: int32(limit + 1)})
+		rows, err = authTx.q.ListCatalogServices(ctx, dbgen.ListCatalogServicesParams{AfterTime: timestamp(position.Time), AfterID: uuidOrZero(position.ID), QueryText: input.Query, OwnerName: input.Owner, Coverage: input.Coverage, PageLimit: int32(limit + 1)})
 	} else {
-		sortedRows, err = q.ListSortedCatalogServices(ctx, dbgen.ListSortedCatalogServicesParams{QueryText: input.Query, OwnerName: input.Owner, Coverage: input.Coverage, SortKey: input.Sort, Descending: input.Order == "desc", HasCursor: input.Cursor != "", AfterNumber: sortedPosition.Number, AfterText: sortedPosition.Text, AfterID: uuidOrZero(sortedPosition.ID), PageLimit: int32(limit + 1), Now: timestamp(at), CalculationVersion: operationalCalculationVersion})
+		sortedRows, err = authTx.q.ListSortedCatalogServices(ctx, dbgen.ListSortedCatalogServicesParams{QueryText: input.Query, OwnerName: input.Owner, Coverage: input.Coverage, SortKey: input.Sort, Descending: input.Order == "desc", HasCursor: input.Cursor != "", AfterNumber: sortedPosition.Number, AfterText: sortedPosition.Text, AfterID: uuidOrZero(sortedPosition.ID), PageLimit: int32(limit + 1), Now: timestamp(at), CalculationVersion: operationalCalculationVersion})
 		for _, row := range sortedRows {
 			rows = append(rows, row.AlmanacService)
 		}
@@ -471,7 +468,7 @@ func listServiceCatalogOnce(ctx context.Context, databaseURL string, input Servi
 	for _, row := range rows[:min(len(rows), limit)] {
 		page.Services = append(page.Services, serviceRecord(row))
 	}
-	if err = enrichServices(ctx, q, page.Services, at); err != nil {
+	if err = enrichServices(ctx, authTx.q, page.Services, at); err != nil {
 		return ServiceCatalogPage{}, err
 	}
 	// Keep metadata-rich pages comfortably inside the existing 4 MiB response bound.
@@ -499,7 +496,7 @@ func listServiceCatalogOnce(ctx context.Context, databaseURL string, input Servi
 			return ServiceCatalogPage{}, err
 		}
 	}
-	counts, err := q.CatalogServiceCounts(ctx)
+	counts, err := authTx.q.CatalogServiceCounts(ctx)
 	if err != nil {
 		return ServiceCatalogPage{}, err
 	}
@@ -509,12 +506,12 @@ func listServiceCatalogOnce(ctx context.Context, databaseURL string, input Servi
 		return ServiceCatalogPage{}, errors.New("storage: invalid service owners")
 	}
 	slices.Sort(page.Owners)
-	total, err := q.CatalogFilteredServiceCount(ctx, dbgen.CatalogFilteredServiceCountParams{QueryText: input.Query, OwnerName: input.Owner, Coverage: input.Coverage})
+	total, err := authTx.q.CatalogFilteredServiceCount(ctx, dbgen.CatalogFilteredServiceCountParams{QueryText: input.Query, OwnerName: input.Owner, Coverage: input.Coverage})
 	if err != nil {
 		return ServiceCatalogPage{}, err
 	}
 	page.Total = int(total)
-	if err = finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return ServiceCatalogPage{}, err
 	}
 	return page, nil

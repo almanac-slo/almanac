@@ -98,13 +98,12 @@ func GetDatasourceAgentCapability(ctx context.Context, databaseURL string, proof
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourceAgentCapability{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return DatasourceAgentCapability{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	agent, err := queries.GetAgent(ctx, id)
+	defer authTx.close()
+	agent, err := authTx.q.GetAgent(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceAgentCapability{}, ErrAgentNotFound
 	}
@@ -112,14 +111,14 @@ func GetDatasourceAgentCapability(ctx context.Context, databaseURL string, proof
 		return DatasourceAgentCapability{}, operationError(ctx, "storage: datasource agent lookup failed", err)
 	}
 	capability := DatasourceAgentCapability{Enabled: agent.Enabled, Reachability: "unreachable", Capabilities: []agentprotocol.Capability{}}
-	incompatibleAt, incompatibleErr := queries.GetAgentIncompatibleAttempt(ctx, id)
+	incompatibleAt, incompatibleErr := authTx.q.GetAgentIncompatibleAttempt(ctx, id)
 	hasIncompatibleAttempt := incompatibleErr == nil
 	if incompatibleErr != nil && !errors.Is(incompatibleErr, pgx.ErrNoRows) {
 		return DatasourceAgentCapability{}, operationError(ctx, "storage: datasource incompatible state read failed", incompatibleErr)
 	}
-	runtime, err := queries.GetAgentRuntimeStatus(ctx, id)
+	runtime, err := authTx.q.GetAgentRuntimeStatus(ctx, id)
 	if err == nil {
-		status, statusErr := runtimeStatus(runtime, normalizedAgentNow(now))
+		status, statusErr := runtimeStatus(runtime, pgtype.Timestamptz{}, normalizedAgentNow(now))
 		if statusErr != nil {
 			return DatasourceAgentCapability{}, operationError(ctx, "storage: datasource agent capability state invalid", statusErr)
 		}
@@ -141,7 +140,7 @@ func GetDatasourceAgentCapability(ctx context.Context, databaseURL string, proof
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceAgentCapability{}, operationError(ctx, "storage: datasource agent capability lookup failed", err)
 	} else {
-		configuration, configurationErr := queries.GetAgentConfiguration(ctx, id)
+		configuration, configurationErr := authTx.q.GetAgentConfiguration(ctx, id)
 		if configurationErr != nil {
 			return DatasourceAgentCapability{}, operationError(ctx, "storage: datasource agent configuration read failed", configurationErr)
 		}
@@ -151,7 +150,7 @@ func GetDatasourceAgentCapability(ctx context.Context, databaseURL string, proof
 			capability.Reachability = "incompatible"
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourceAgentCapability{}, err
 	}
 	return capability, nil
@@ -176,16 +175,15 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if input.Proof.SessionVerifier == ([32]byte{}) {
 		return DatasourceRecord{}, ErrInvalidSession
 	}
-	conn, queries, tx, user, installation, session, now, err := beginDatasourceAdminWrite(ctx, databaseURL, input.Proof.SessionVerifier, input.Now)
+	authTx, err := beginAdminTx(ctx, databaseURL, input.Proof.SessionVerifier, input.Now)
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	receipt, err := queries.FindDatasourceReceipt(ctx, dbgen.FindDatasourceReceiptParams{ActorID: user.ID, IdempotencyKey: input.IdempotencyKey})
+	defer authTx.close()
+	receipt, err := authTx.q.FindDatasourceReceipt(ctx, dbgen.FindDatasourceReceiptParams{ActorID: authTx.user.ID, IdempotencyKey: input.IdempotencyKey})
 	if err == nil {
-		if !now.Before(receipt.ExpiresAt.Time) {
-			if _, err := queries.DeleteExpiredDatasourceReceipt(ctx, dbgen.DeleteExpiredDatasourceReceiptParams{ActorID: user.ID, IdempotencyKey: input.IdempotencyKey, Now: timestamp(now)}); err != nil {
+		if !authTx.started.Before(receipt.ExpiresAt.Time) {
+			if _, err := authTx.q.DeleteExpiredDatasourceReceipt(ctx, dbgen.DeleteExpiredDatasourceReceiptParams{ActorID: authTx.user.ID, IdempotencyKey: input.IdempotencyKey, Now: timestamp(authTx.started)}); err != nil {
 				return DatasourceRecord{}, operationError(ctx, "storage: datasource receipt cleanup failed", err)
 			}
 		} else {
@@ -200,7 +198,7 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 			if !valid {
 				return DatasourceRecord{}, errors.New("storage: invalid datasource receipt")
 			}
-			if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+			if err := authTx.commit(ctx); err != nil {
 				return DatasourceRecord{}, err
 			}
 			return DatasourceRecord{ID: savedID.String(), Settings: saved.Settings, Version: saved.ResourceVersion,
@@ -210,22 +208,22 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource receipt lookup failed", err)
 	}
-	installationID, err := loadInstallationID(ctx, tx)
+	installationID, err := loadInstallationID(ctx, authTx.tx)
 	if err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource installation lookup failed", err)
 	}
 	agentID, _ := canonicalUUID(input.Settings.AgentID)
-	if _, err := queries.LockAgentAccessAgent(ctx, agentID); errors.Is(err, pgx.ErrNoRows) {
+	if _, err := authTx.q.LockAgentAccessAgent(ctx, agentID); errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrAgentNotFound
 	} else if err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource agent lock failed", err)
 	}
-	if pending, err := queries.AgentHasPendingReassignments(ctx, agentID); err != nil {
+	if pending, err := authTx.q.AgentHasPendingReassignments(ctx, agentID); err != nil {
 		return DatasourceRecord{}, err
 	} else if pending {
 		return DatasourceRecord{}, ErrReassignmentPending
 	}
-	agent, err := queries.GetDatasourceAgentCapabilities(ctx, agentID)
+	agent, err := authTx.q.GetDatasourceAgentCapabilities(ctx, agentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrAgentNotFound
 	}
@@ -277,7 +275,7 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if input.Settings.AuthenticationUser != "" {
 		username = pgtype.Text{String: input.Settings.AuthenticationUser, Valid: true}
 	}
-	created, err := queries.InsertDatasource(ctx, dbgen.InsertDatasourceParams{
+	created, err := authTx.q.InsertDatasource(ctx, dbgen.InsertDatasourceParams{
 		ID: uuidToPG(id), Name: input.Settings.Name, DisplayName: input.Settings.DisplayName,
 		Provider: input.Settings.Provider, ConfigurationFormat: input.Settings.ConfigurationFormat,
 		Endpoint: input.Settings.Endpoint, Tls: tls, AuthenticationMode: input.Settings.AuthenticationMode,
@@ -285,7 +283,7 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 		TokenEnvelope: tokenEnvelope, TokenRevision: tokenRevision,
 		PollingIntervalSeconds: int32(input.Settings.PollingIntervalSeconds), SettlingDelaySeconds: int32(input.Settings.SettlingDelaySeconds),
 		HistoricalRetentionDays: datasourceRetentionValue(input.Settings.HistoricalRetentionDays, 0),
-		AgentID:                 agentID, CreatedAt: timestamp(now), UpdatedAt: timestamp(now),
+		AgentID:                 agentID, CreatedAt: timestamp(authTx.started), UpdatedAt: timestamp(authTx.started),
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -293,14 +291,14 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 		}
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource create failed", err)
 	}
-	configurationRevision, err := advanceAgentConfiguration(ctx, queries, agentID, now)
+	configurationRevision, err := advanceAgentConfiguration(ctx, authTx.q, agentID, authTx.started)
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
-	if _, err := buildDatasourceConfigurationSnapshot(ctx, queries, installationID, agentID, configurationRevision, secrets); err != nil {
+	if _, err := buildDatasourceConfigurationSnapshot(ctx, authTx.q, installationID, agentID, configurationRevision, secrets); err != nil {
 		return DatasourceRecord{}, err
 	}
-	if err := queries.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: created.ID, Action: "datasource.created", OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
+	if err := authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: created.ID, Action: "datasource.created", OccurredAt: timestamp(authTx.started), RequestID: input.RequestID}); err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource audit failed", err)
 	}
 	record := datasourceRecord(created)
@@ -311,10 +309,10 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if err != nil {
 		return DatasourceRecord{}, errors.New("storage: datasource receipt encoding failed")
 	}
-	if err := queries.InsertDatasourceReceipt(ctx, dbgen.InsertDatasourceReceiptParams{ActorID: user.ID, IdempotencyKey: input.IdempotencyKey, Digest: digest[:], Result: receiptResult, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(datasourceCreateReceiptTTL))}); err != nil {
+	if err := authTx.q.InsertDatasourceReceipt(ctx, dbgen.InsertDatasourceReceiptParams{ActorID: authTx.user.ID, IdempotencyKey: input.IdempotencyKey, Digest: digest[:], Result: receiptResult, CreatedAt: timestamp(authTx.started), ExpiresAt: timestamp(authTx.started.Add(datasourceCreateReceiptTTL))}); err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource receipt insert failed", err)
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourceRecord{}, err
 	}
 	return record, nil
@@ -325,24 +323,23 @@ func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof 
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourceRecord{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	row, err := queries.GetDatasource(ctx, id)
+	defer authTx.close()
+	row, err := authTx.q.GetDatasource(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrDatasourceNotFound
 	}
 	if err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource read failed", err)
 	}
-	record, err := datasourceRecordWithReassignment(ctx, queries, row)
+	record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourceRecord{}, err
 	}
 	return record, nil
@@ -379,13 +376,12 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 	if err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return DatasourcePage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	rows, err := queries.ListDatasources(ctx, dbgen.ListDatasourcesParams{AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
+	defer authTx.close()
+	rows, err := authTx.q.ListDatasources(ctx, dbgen.ListDatasourcesParams{AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
 	if err != nil {
 		return DatasourcePage{}, operationError(ctx, "storage: datasource list failed", err)
 	}
@@ -394,7 +390,7 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 		if i == bounded {
 			break
 		}
-		record, err := datasourceRecordWithReassignment(ctx, queries, row)
+		record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
 		if err != nil {
 			return DatasourcePage{}, err
 		}
@@ -407,7 +403,7 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 			return DatasourcePage{}, err
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourcePage{}, err
 	}
 	return page, nil
@@ -420,19 +416,18 @@ func ListAgentDatasourceDependencies(ctx context.Context, databaseURL string, pr
 	if !ok || err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return DatasourcePage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if _, err := queries.GetAgent(ctx, id); err != nil {
+	defer authTx.close()
+	if _, err := authTx.q.GetAgent(ctx, id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return DatasourcePage{}, ErrAgentNotFound
 		}
 		return DatasourcePage{}, operationError(ctx, "storage: agent dependency lookup failed", err)
 	}
-	rows, err := queries.ListAgentDatasourceDependencies(ctx, dbgen.ListAgentDatasourceDependenciesParams{AgentID: id, AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
+	rows, err := authTx.q.ListAgentDatasourceDependencies(ctx, dbgen.ListAgentDatasourceDependenciesParams{AgentID: id, AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
 	if err != nil {
 		return DatasourcePage{}, operationError(ctx, "storage: agent dependencies failed", err)
 	}
@@ -441,7 +436,7 @@ func ListAgentDatasourceDependencies(ctx context.Context, databaseURL string, pr
 		if i == bounded {
 			break
 		}
-		record, err := datasourceRecordWithReassignment(ctx, queries, row)
+		record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
 		if err != nil {
 			return DatasourcePage{}, err
 		}
@@ -454,7 +449,7 @@ func ListAgentDatasourceDependencies(ctx context.Context, databaseURL string, pr
 			return DatasourcePage{}, err
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourcePage{}, err
 	}
 	return page, nil
@@ -466,13 +461,12 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if !valid || input.ExpectedVersion <= 0 || input.Now == nil || input.Settings.Validate() != nil || input.RequestID == "" || input.Proof.SessionVerifier == ([32]byte{}) {
 		return DatasourceRecord{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, now, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	observed, err := queries.GetDatasource(ctx, id)
+	defer authTx.close()
+	observed, err := authTx.q.GetDatasource(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrDatasourceNotFound
 	}
@@ -485,7 +479,7 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	newAgentID, _ := canonicalUUID(input.Settings.AgentID)
 	participants := []pgtype.UUID{observed.AgentID, newAgentID}
 	if newAgentID == observed.AgentID {
-		pending, err := queries.GetDatasourceReassignment(ctx, id)
+		pending, err := authTx.q.GetDatasourceReassignment(ctx, id)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return DatasourceRecord{}, err
 		}
@@ -493,10 +487,10 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 			participants = append(participants, pending.TargetAgentID)
 		}
 	}
-	if err := lockDatasourceAgents(ctx, queries, participants...); err != nil {
+	if err := lockDatasourceAgents(ctx, authTx.q, participants...); err != nil {
 		return DatasourceRecord{}, err
 	}
-	current, err := queries.LockDatasource(ctx, id)
+	current, err := authTx.q.LockDatasource(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrDatasourceNotFound
 	}
@@ -509,29 +503,29 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if current.Version != input.ExpectedVersion || current.AgentID != observed.AgentID {
 		return DatasourceRecord{}, ErrDatasourceConflict
 	}
-	if user.Role == "editor" && !datasourceAssignmentOnly(current, input) {
+	if authTx.user.Role == "editor" && !datasourceAssignmentOnly(current, input) {
 		return DatasourceRecord{}, ErrAgentForbidden
 	}
-	if result, handled, err := handleDatasourceReassignment(ctx, queries, tx, current, input, user, installation, session, now, secrets); handled {
+	if result, handled, err := handleDatasourceReassignment(ctx, authTx, current, input, secrets); handled {
 		return result, err
 	}
-	if user.Role == "editor" {
+	if authTx.user.Role == "editor" {
 		return DatasourceRecord{}, ErrAgentForbidden
 	}
-	if pending, err := queries.AgentHasPendingReassignments(ctx, current.AgentID); err != nil {
+	if pending, err := authTx.q.AgentHasPendingReassignments(ctx, current.AgentID); err != nil {
 		return DatasourceRecord{}, err
 	} else if pending {
 		return DatasourceRecord{}, ErrReassignmentPending
 	}
 	if newAgentID != current.AgentID {
-		if pending, err := queries.AgentHasPendingReassignments(ctx, newAgentID); err != nil {
+		if pending, err := authTx.q.AgentHasPendingReassignments(ctx, newAgentID); err != nil {
 			return DatasourceRecord{}, err
 		} else if pending {
 			return DatasourceRecord{}, ErrReassignmentPending
 		}
 	}
 	if newAgentID != current.AgentID || int32(input.Settings.PollingIntervalSeconds) != current.PollingIntervalSeconds {
-		hasSlis, err := queries.HasSLIsForDatasource(ctx, current.ID)
+		hasSlis, err := authTx.q.HasSLIsForDatasource(ctx, current.ID)
 		if err != nil {
 			return DatasourceRecord{}, operationError(ctx, "storage: datasource SLI guard failed", err)
 		}
@@ -539,7 +533,7 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 			return DatasourceRecord{}, ErrDatasourceMeasurementConflict
 		}
 	}
-	installationID, err := loadInstallationID(ctx, tx)
+	installationID, err := loadInstallationID(ctx, authTx.tx)
 	if err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource installation lookup failed", err)
 	}
@@ -559,7 +553,7 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
-	agent, err := queries.GetDatasourceAgentCapabilities(ctx, newAgentID)
+	agent, err := authTx.q.GetDatasourceAgentCapabilities(ctx, newAgentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrAgentNotFound
 	}
@@ -578,14 +572,14 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	if input.Settings.AuthenticationUser != "" {
 		username = pgtype.Text{String: input.Settings.AuthenticationUser, Valid: true}
 	}
-	updated, err := queries.UpdateDatasource(ctx, dbgen.UpdateDatasourceParams{
+	updated, err := authTx.q.UpdateDatasource(ctx, dbgen.UpdateDatasourceParams{
 		Name: input.Settings.Name, DisplayName: input.Settings.DisplayName, Provider: input.Settings.Provider,
 		ConfigurationFormat: input.Settings.ConfigurationFormat, Endpoint: input.Settings.Endpoint, Tls: tls,
 		AuthenticationMode: input.Settings.AuthenticationMode, AuthenticationUsername: username,
 		PasswordEnvelope: passwordEnvelope, PasswordRevision: passwordRevision, TokenEnvelope: tokenEnvelope, TokenRevision: tokenRevision,
 		PollingIntervalSeconds: int32(input.Settings.PollingIntervalSeconds), SettlingDelaySeconds: int32(input.Settings.SettlingDelaySeconds),
 		HistoricalRetentionDays: datasourceRetentionValue(input.Settings.HistoricalRetentionDays, current.HistoricalRetentionDays),
-		AgentID:                 newAgentID, UpdatedAt: timestamp(now), ID: id, ExpectedVersion: input.ExpectedVersion,
+		AgentID:                 newAgentID, UpdatedAt: timestamp(authTx.started), ID: id, ExpectedVersion: input.ExpectedVersion,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DatasourceRecord{}, ErrDatasourceConflict
@@ -597,33 +591,33 @@ func UpdateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource update failed", err)
 	}
 	oldAgentID := current.AgentID
-	oldConfigurationRevision, err := advanceAgentConfiguration(ctx, queries, oldAgentID, now)
+	oldConfigurationRevision, err := advanceAgentConfiguration(ctx, authTx.q, oldAgentID, authTx.started)
 	if err != nil {
 		return DatasourceRecord{}, err
 	}
 	newConfigurationRevision := oldConfigurationRevision
 	if oldAgentID != newAgentID {
-		newConfigurationRevision, err = advanceAgentConfiguration(ctx, queries, newAgentID, now)
+		newConfigurationRevision, err = advanceAgentConfiguration(ctx, authTx.q, newAgentID, authTx.started)
 		if err != nil {
 			return DatasourceRecord{}, err
 		}
 	}
 	if oldAgentID == newAgentID {
-		if _, err := buildDatasourceConfigurationSnapshot(ctx, queries, installationID, newAgentID, newConfigurationRevision, secrets); err != nil {
+		if _, err := buildDatasourceConfigurationSnapshot(ctx, authTx.q, installationID, newAgentID, newConfigurationRevision, secrets); err != nil {
 			return DatasourceRecord{}, err
 		}
 	} else {
-		if _, err := buildDatasourceConfigurationSnapshot(ctx, queries, installationID, oldAgentID, oldConfigurationRevision, secrets); err != nil {
+		if _, err := buildDatasourceConfigurationSnapshot(ctx, authTx.q, installationID, oldAgentID, oldConfigurationRevision, secrets); err != nil {
 			return DatasourceRecord{}, err
 		}
-		if _, err := buildDatasourceConfigurationSnapshot(ctx, queries, installationID, newAgentID, newConfigurationRevision, secrets); err != nil {
+		if _, err := buildDatasourceConfigurationSnapshot(ctx, authTx.q, installationID, newAgentID, newConfigurationRevision, secrets); err != nil {
 			return DatasourceRecord{}, err
 		}
 	}
-	if err := queries.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: updated.ID, Action: "datasource.updated", OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
+	if err := authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: updated.ID, Action: "datasource.updated", OccurredAt: timestamp(authTx.started), RequestID: input.RequestID}); err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource audit failed", err)
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourceRecord{}, err
 	}
 	record := datasourceRecord(updated)
@@ -660,19 +654,6 @@ func updateEncryptedField(adapter *sourcesecret.Adapter, installationID string, 
 	default:
 		return nil, 0, ErrInvalidAgentInput
 	}
-}
-
-func beginDatasourceAdminWrite(ctx context.Context, databaseURL string, verifier [32]byte, now func() time.Time) (*readConnection, *dbgen.Queries, pgx.Tx, dbgen.LockSessionUserRow, dbgen.LockSessionInstallationRow, dbgen.AlmanacSession, time.Time, error) {
-	conn, q, tx, user, installation, session, started, err := beginAgentRead(ctx, databaseURL, verifier, now)
-	if err != nil {
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, err
-	}
-	if user.Role != "administrator" {
-		rollbackTransaction(tx)
-		closeInitialOwnerConnection(conn)
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, ErrAgentForbidden
-	}
-	return conn, q, tx, user, installation, session, started, nil
 }
 
 func lockDatasourceAgents(ctx context.Context, queries *dbgen.Queries, ids ...pgtype.UUID) error {

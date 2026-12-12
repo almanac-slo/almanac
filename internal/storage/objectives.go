@@ -39,19 +39,7 @@ type ServiceRecord struct {
 	CreatedAt, UpdatedAt  time.Time
 }
 
-type SloRecord struct {
-	ID, Name, DisplayName                                string
-	Version, DefinitionRevision                          int64
-	ServiceID, ServiceDisplayName, SliID, SliDisplayName string
-	MeasurementRevision                                  int64
-	Target                                               string
-	RollingWindowSeconds                                 int64
-	CadenceSeconds                                       int32
-	ActivatedAt, EvaluationValidFrom, SliValidFrom       time.Time
-	HistoricalRequestedBy                                *string
-	HistoricalRequestedAt                                *time.Time
-	CreatedAt, UpdatedAt                                 time.Time
-}
+type SloRecord = slo.Objective
 
 type CreateObjectiveInput struct {
 	ServiceMetadata                             *ServiceMetadata
@@ -122,22 +110,21 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 		return ServiceRecord{}, SloRecord{}, ErrObjectiveInvalid
 	}
 	digest := sha256.Sum256(raw)
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return ServiceRecord{}, SloRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if err = lockServiceCatalog(ctx, tx); err != nil {
+	defer authTx.close()
+	if err = lockServiceCatalog(ctx, authTx.tx); err != nil {
 		return ServiceRecord{}, SloRecord{}, err
 	}
 	now := normalizedAgentNow(input.Now)
 	// Serialize a given actor/operation/key even when its receipt does not exist yet.
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", user.ID.String()+":"+operation+":"+input.IdempotencyKey); err != nil {
+	if _, err := authTx.tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", authTx.user.ID.String()+":"+operation+":"+input.IdempotencyKey); err != nil {
 		return ServiceRecord{}, SloRecord{}, operationError(ctx, "storage: objective receipt lock failed", err)
 	}
-	key := dbgen.FindObjectiveCreateReceiptParams{ActorID: user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey}
-	receipt, err := q.FindObjectiveCreateReceipt(ctx, key)
+	key := dbgen.FindObjectiveCreateReceiptParams{ActorID: authTx.user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey}
+	receipt, err := authTx.q.FindObjectiveCreateReceipt(ctx, key)
 	if err == nil && now.Before(receipt.ExpiresAt.Time) {
 		if !bytes.Equal(digest[:], receipt.RequestDigest) {
 			return ServiceRecord{}, SloRecord{}, ErrObjectiveConflict
@@ -152,7 +139,7 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 		if err != nil {
 			return ServiceRecord{}, SloRecord{}, errors.New("storage: corrupt objective receipt")
 		}
-		if err = finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		if err = authTx.commit(ctx); err != nil {
 			return ServiceRecord{}, SloRecord{}, err
 		}
 		return service, objective, nil
@@ -161,7 +148,7 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 		return ServiceRecord{}, SloRecord{}, operationError(ctx, "storage: objective receipt read failed", err)
 	}
 	if err == nil {
-		if err := q.DeleteObjectiveCreateReceipt(ctx, dbgen.DeleteObjectiveCreateReceiptParams{ActorID: user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey, ExpiresAt: timestamp(now)}); err != nil {
+		if err := authTx.q.DeleteObjectiveCreateReceipt(ctx, dbgen.DeleteObjectiveCreateReceiptParams{ActorID: authTx.user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey, ExpiresAt: timestamp(now)}); err != nil {
 			return ServiceRecord{}, SloRecord{}, err
 		}
 	}
@@ -173,7 +160,7 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 	var service ServiceRecord
 	var objective SloRecord
 	if !isSlo {
-		row, e := q.InsertService(ctx, dbgen.InsertServiceParams{ID: pgID, Name: input.Name, DisplayName: input.DisplayName, CreatedAt: timestamp(now)})
+		row, e := authTx.q.InsertService(ctx, dbgen.InsertServiceParams{ID: pgID, Name: input.Name, DisplayName: input.DisplayName, CreatedAt: timestamp(now)})
 		if isUniqueViolation(e) {
 			return service, objective, ErrObjectiveConflict
 		}
@@ -189,13 +176,13 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 		if e != nil {
 			return service, objective, e
 		}
-		if e = q.SetServiceCatalogMetadata(ctx, dbgen.SetServiceCatalogMetadataParams{ID: pgID, Metadata: encoded}); e != nil {
+		if e = authTx.q.SetServiceCatalogMetadata(ctx, dbgen.SetServiceCatalogMetadataParams{ID: pgID, Metadata: encoded}); e != nil {
 			return service, objective, e
 		}
-		if e = writeServiceDependencies(ctx, q, pgID, input.Dependencies); e != nil {
+		if e = writeServiceDependencies(ctx, authTx.q, pgID, input.Dependencies); e != nil {
 			return service, objective, e
 		}
-		service, err = enrichedService(ctx, q, serviceRecord(row), now)
+		service, err = enrichedService(ctx, authTx.q, serviceRecord(row), now)
 		if err != nil {
 			return service, objective, err
 		}
@@ -203,12 +190,12 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 	} else {
 		serviceID, _ := canonicalUUID(input.ServiceID)
 		sliID, _ := canonicalUUID(input.SliID)
-		if _, e := q.GetService(ctx, serviceID); errors.Is(e, pgx.ErrNoRows) {
+		if _, e := authTx.q.GetService(ctx, serviceID); errors.Is(e, pgx.ErrNoRows) {
 			return service, objective, ErrObjectiveNotFound
 		} else if e != nil {
 			return service, objective, e
 		}
-		measurement, e := q.GetSli(ctx, sliID)
+		measurement, e := authTx.q.GetSli(ctx, sliID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return service, objective, ErrObjectiveNotFound
 		}
@@ -231,21 +218,21 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 			if offset != 0 || validFrom.IsZero() || validFrom.Nanosecond()%1000 != 0 || !floorSliBoundary(validFrom, cadence).Equal(validFrom) || validFrom.Before(measurement.EffectiveFrom.Time) || validFrom.Before(ceilSliBoundary(now.Add(-sli.ObservationRetention), cadence)) || validFrom.After(now) {
 				return service, objective, ErrObjectiveHistoricalStart
 			}
-			actor = user.ID
+			actor = authTx.user.ID
 			requestedAt = timestamp(now)
 		}
-		e = q.InsertSlo(ctx, dbgen.InsertSloParams{ID: pgID, Name: input.Name, DisplayName: input.DisplayName, CreatedAt: timestamp(now)})
+		e = authTx.q.InsertSlo(ctx, dbgen.InsertSloParams{ID: pgID, Name: input.Name, DisplayName: input.DisplayName, CreatedAt: timestamp(now)})
 		if isUniqueViolation(e) {
 			return service, objective, ErrObjectiveConflict
 		}
 		if e != nil {
 			return service, objective, operationError(ctx, "storage: SLO create failed", e)
 		}
-		e = q.InsertSloDefinition(ctx, dbgen.InsertSloDefinitionParams{SloID: pgID, ServiceID: serviceID, SliID: sliID, MeasurementRevision: measurement.MeasurementRevision, Target: input.Target, RollingWindowSeconds: input.RollingWindowSeconds, CadenceSeconds: measurement.PollingIntervalSeconds, ActivatedAt: timestamp(now), EvaluationValidFrom: timestamp(validFrom), HistoricalRequestedBy: actor, HistoricalRequestedAt: requestedAt})
+		e = authTx.q.InsertSloDefinition(ctx, dbgen.InsertSloDefinitionParams{SloID: pgID, ServiceID: serviceID, SliID: sliID, MeasurementRevision: measurement.MeasurementRevision, Target: input.Target, RollingWindowSeconds: input.RollingWindowSeconds, CadenceSeconds: measurement.PollingIntervalSeconds, ActivatedAt: timestamp(now), EvaluationValidFrom: timestamp(validFrom), HistoricalRequestedBy: actor, HistoricalRequestedAt: requestedAt})
 		if e != nil {
 			return service, objective, operationError(ctx, "storage: SLO definition create failed", e)
 		}
-		row, e := q.GetSlo(ctx, pgID)
+		row, e := authTx.q.GetSlo(ctx, pgID)
 		if e != nil {
 			return service, objective, e
 		}
@@ -255,14 +242,14 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 	if err != nil {
 		return service, objective, err
 	}
-	err = q.InsertObjectiveCreateReceipt(ctx, dbgen.InsertObjectiveCreateReceiptParams{ActorID: user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey, RequestDigest: digest[:], ResultID: pgID, Result: raw, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(24 * time.Hour))})
+	err = authTx.q.InsertObjectiveCreateReceipt(ctx, dbgen.InsertObjectiveCreateReceiptParams{ActorID: authTx.user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey, RequestDigest: digest[:], ResultID: pgID, Result: raw, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(24 * time.Hour))})
 	if err != nil {
 		return service, objective, operationError(ctx, "storage: objective receipt create failed", err)
 	}
-	if err = q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: pgID, Action: operation, OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
+	if err = authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: pgID, Action: operation, OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
 		return service, objective, operationError(ctx, "storage: objective audit failed", err)
 	}
-	if err = finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return service, objective, err
 	}
 	return service, objective, nil
@@ -279,21 +266,20 @@ func ReadObjective(ctx context.Context, databaseURL string, proof DatasourceProo
 	if !valid || now == nil || proof.SessionVerifier == ([32]byte{}) {
 		return ServiceRecord{}, SloRecord{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return ServiceRecord{}, SloRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	var service ServiceRecord
 	var objective SloRecord
 	if isSlo {
 		var row dbgen.GetSloRow
-		row, err = q.GetSlo(ctx, id)
+		row, err = authTx.q.GetSlo(ctx, id)
 		objective = sloRecord(row)
 	} else {
 		var row dbgen.AlmanacService
-		row, err = q.GetService(ctx, id)
+		row, err = authTx.q.GetService(ctx, id)
 		service = serviceRecord(row)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -303,12 +289,12 @@ func ReadObjective(ctx context.Context, databaseURL string, proof DatasourceProo
 		return service, objective, operationError(ctx, "storage: objective read failed", err)
 	}
 	if !isSlo {
-		service, err = enrichedService(ctx, q, service, normalizedAgentNow(now))
+		service, err = enrichedService(ctx, authTx.q, service, normalizedAgentNow(now))
 		if err != nil {
 			return service, objective, err
 		}
 	}
-	if err = finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return ServiceRecord{}, SloRecord{}, err
 	}
 	return service, objective, nil
@@ -334,15 +320,14 @@ func ListObjectives(ctx context.Context, databaseURL string, proof DatasourcePro
 	if err != nil || now == nil || proof.SessionVerifier == ([32]byte{}) {
 		return ObjectivePage{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return ObjectivePage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	page := ObjectivePage{Services: []ServiceRecord{}, Slos: []SloRecord{}}
 	if isSlo {
-		rows, e := q.ListSlos(ctx, dbgen.ListSlosParams{CreatedAt: timestamp(position.Time), Column2: uuidOrZero(position.ID), Limit: int32(bounded + 1), ServiceID: filter})
+		rows, e := authTx.q.ListSlos(ctx, dbgen.ListSlosParams{CreatedAt: timestamp(position.Time), Column2: uuidOrZero(position.ID), Limit: int32(bounded + 1), ServiceID: filter})
 		if e != nil {
 			return page, operationError(ctx, "storage: SLO list failed", e)
 		}
@@ -354,7 +339,7 @@ func ListObjectives(ctx context.Context, databaseURL string, proof DatasourcePro
 			page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: kind, AgentID: serviceID, Time: last.CreatedAt, ID: last.ID})
 		}
 	} else {
-		rows, e := q.ListServices(ctx, dbgen.ListServicesParams{CreatedAt: timestamp(position.Time), Column2: uuidOrZero(position.ID), Limit: int32(bounded + 1)})
+		rows, e := authTx.q.ListServices(ctx, dbgen.ListServicesParams{CreatedAt: timestamp(position.Time), Column2: uuidOrZero(position.ID), Limit: int32(bounded + 1)})
 		if e != nil {
 			return page, operationError(ctx, "storage: service list failed", e)
 		}
@@ -370,11 +355,11 @@ func ListObjectives(ctx context.Context, databaseURL string, proof DatasourcePro
 		return ObjectivePage{}, err
 	}
 	if !isSlo {
-		if err = enrichServices(ctx, q, page.Services, normalizedAgentNow(now)); err != nil {
+		if err = enrichServices(ctx, authTx.q, page.Services, normalizedAgentNow(now)); err != nil {
 			return ObjectivePage{}, err
 		}
 	}
-	if err = finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return ObjectivePage{}, err
 	}
 	return page, nil
@@ -385,12 +370,11 @@ func UpdateObjectiveMetadata(ctx context.Context, databaseURL string, proof Data
 	if !valid || !validSliDisplayName(displayName) || version <= 0 || requestID == "" || now == nil || proof.SessionVerifier == ([32]byte{}) {
 		return ServiceRecord{}, SloRecord{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor")
 	if err != nil {
 		return ServiceRecord{}, SloRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	current := normalizedAgentNow(now)
 	var service ServiceRecord
 	var objective SloRecord
@@ -403,7 +387,7 @@ func UpdateObjectiveMetadata(ctx context.Context, databaseURL string, proof Data
 	}
 	var existing string
 	var currentVersion int64
-	err = tx.QueryRow(ctx, "SELECT display_name, version FROM public."+table+" WHERE id=$1 FOR UPDATE", id).Scan(&existing, &currentVersion)
+	err = authTx.tx.QueryRow(ctx, "SELECT display_name, version FROM public."+table+" WHERE id=$1 FOR UPDATE", id).Scan(&existing, &currentVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service, objective, ErrObjectiveNotFound
 	}
@@ -415,36 +399,36 @@ func UpdateObjectiveMetadata(ctx context.Context, databaseURL string, proof Data
 	}
 	if existing != displayName {
 		if isSlo {
-			_, err = q.UpdateSloMetadata(ctx, dbgen.UpdateSloMetadataParams{ID: id, Version: version, DisplayName: displayName, UpdatedAt: timestamp(current)})
+			_, err = authTx.q.UpdateSloMetadata(ctx, dbgen.UpdateSloMetadataParams{ID: id, Version: version, DisplayName: displayName, UpdatedAt: timestamp(current)})
 		} else {
-			_, err = q.UpdateServiceMetadata(ctx, dbgen.UpdateServiceMetadataParams{ID: id, Version: version, DisplayName: displayName, UpdatedAt: timestamp(current)})
+			_, err = authTx.q.UpdateServiceMetadata(ctx, dbgen.UpdateServiceMetadataParams{ID: id, Version: version, DisplayName: displayName, UpdatedAt: timestamp(current)})
 		}
 		if err != nil {
 			return service, objective, operationError(ctx, "storage: objective metadata update failed", err)
 		}
-		if err = q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: id, Action: action, OccurredAt: timestamp(current), RequestID: requestID}); err != nil {
+		if err = authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: id, Action: action, OccurredAt: timestamp(current), RequestID: requestID}); err != nil {
 			return service, objective, err
 		}
 	}
 	if isSlo {
 		var row dbgen.GetSloRow
-		row, err = q.GetSlo(ctx, id)
+		row, err = authTx.q.GetSlo(ctx, id)
 		objective = sloRecord(row)
 	} else {
 		var row dbgen.AlmanacService
-		row, err = q.GetService(ctx, id)
+		row, err = authTx.q.GetService(ctx, id)
 		service = serviceRecord(row)
 	}
 	if err != nil {
 		return service, objective, err
 	}
 	if !isSlo {
-		service, err = enrichedService(ctx, q, service, normalizedAgentNow(now))
+		service, err = enrichedService(ctx, authTx.q, service, normalizedAgentNow(now))
 		if err != nil {
 			return service, objective, err
 		}
 	}
-	if err = finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return ServiceRecord{}, SloRecord{}, err
 	}
 	return service, objective, nil

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/jackc/pgx/v5"
@@ -214,7 +215,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 				input.Runtime.metrics.historyHits.Add(1)
 			}
 			// Display metadata is mutable independently of calculation revisions.
-			result.Objective = sloRecordDTO(sloRecord(row))
+			result.Objective = sloview.Objective(sloRecord(row))
 			result.RequestedAt = bound.requestedAt
 			result.Current.Window.RequestedStart = bound.requestedAt.Add(-time.Duration(row.RollingWindowSeconds) * time.Second)
 			found = true

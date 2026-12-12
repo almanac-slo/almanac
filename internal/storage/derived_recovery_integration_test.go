@@ -218,22 +218,21 @@ FOR EACH ROW EXECUTE FUNCTION public.almanac_test_current_conflict('` + test.cod
 
 func verifyDetachedRetainedSnapshot(t *testing.T, databaseURL string, input OperationalDetailInput, oracle api.SloOperationalDetail) {
 	t.Helper()
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(t.Context(), databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(t.Context(), databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	id, _ := canonicalUUID(input.ID)
-	row, err := q.GetSlo(t.Context(), id)
+	row, err := authTx.q.GetSlo(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := q.GetSloOperationalContext(t.Context(), dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
+	source, err := authTx.q.GetSloOperationalContext(t.Context(), dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := &extremaReader{retainedSeriesReader: retainedSeriesReader{q: q, row: row, source: source, now: input.Now()}}
+	reader := &extremaReader{retainedSeriesReader: retainedSeriesReader{q: authTx.q, row: row, source: source, now: input.Now()}}
 	bound, err := resolveOperationalBounds(input, time.Duration(row.CadenceSeconds)*time.Second, row.RollingWindowSeconds)
 	if err != nil {
 		t.Fatal(err)
@@ -245,10 +244,10 @@ func verifyDetachedRetainedSnapshot(t *testing.T, databaseURL string, input Oper
 	input.retainedReader = &reader.retainedSeriesReader
 	released := false
 	input.releaseSnapshot = func() error {
-		if err := finishAgentRead(t.Context(), tx, input.Now, started, user, installation, session); err != nil {
+		if err := authTx.commit(t.Context()); err != nil {
 			return err
 		}
-		closeInitialOwnerConnection(conn)
+		authTx.close()
 		if input.Runtime.pools[InteractiveTraffic].Stat().AcquiredConns() != 0 {
 			t.Fatal("detached assembly retained a database connection")
 		}
@@ -256,7 +255,7 @@ func verifyDetachedRetainedSnapshot(t *testing.T, databaseURL string, input Oper
 		released = true
 		return nil
 	}
-	actual, err := buildSloOperationalDetail(t.Context(), q, row, source, input)
+	actual, err := buildSloOperationalDetail(t.Context(), authTx.q, row, source, input)
 	if err != nil || !released || !reflect.DeepEqual(actual.Current, oracle.Current) || !reflect.DeepEqual(actual.BudgetSeries, oracle.BudgetSeries) ||
 		!reflect.DeepEqual(actual.BurnSeries, oracle.BurnSeries) || !reflect.DeepEqual(actual.AttainmentSeries, oracle.AttainmentSeries) ||
 		!reflect.DeepEqual(actual.ComplianceSeries, oracle.ComplianceSeries) || !reflect.DeepEqual(actual.ComplianceSummary, oracle.ComplianceSummary) {

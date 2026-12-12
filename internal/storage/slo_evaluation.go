@@ -83,13 +83,12 @@ func EvaluateSlo(ctx context.Context, databaseURL string, input EvaluateSloInput
 }
 
 func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateSloInput, id pgtype.UUID) (api.SloEvaluation, error) {
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return api.SloEvaluation{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	row, err := q.GetSlo(ctx, id)
+	defer authTx.close()
+	row, err := authTx.q.GetSlo(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return api.SloEvaluation{}, ErrObjectiveNotFound
 	}
@@ -97,7 +96,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 		return api.SloEvaluation{}, err
 	}
 	// This increment supports only the one immutable SLI revision captured at creation.
-	measurement, err := q.GetSli(ctx, row.SliID)
+	measurement, err := authTx.q.GetSli(ctx, row.SliID)
 	if err != nil {
 		return api.SloEvaluation{}, err
 	}
@@ -116,7 +115,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
 	end := floorSliBoundary(requested, cadence)
 	if input.At == nil {
-		end, err = liveSloEvaluationEnd(ctx, q, row, requested, measurement.SettlingDelaySeconds)
+		end, err = liveSloEvaluationEnd(ctx, authTx.q, row, requested, measurement.SettlingDelaySeconds)
 		if err != nil {
 			return api.SloEvaluation{}, err
 		}
@@ -148,11 +147,11 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	if row.ExclusionRevision > 0 {
 		return api.SloEvaluation{}, ErrSloEvaluationMaintenanceUnsupported
 	}
-	aggregate, err := q.AggregateSloObservations(ctx, dbgen.AggregateSloObservationsParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(retainedStart), IntervalEnd: timestamp(end)})
+	aggregate, err := authTx.q.AggregateSloObservations(ctx, dbgen.AggregateSloObservationsParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(retainedStart), IntervalEnd: timestamp(end)})
 	if err != nil {
 		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO aggregate failed", err)
 	}
-	facts, err := q.ListSloTimelineFacts(ctx, dbgen.ListSloTimelineFactsParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(maxTime(intervalStart, retainedStart)), IntervalEnd: timestamp(intervalEnd)})
+	facts, err := authTx.q.ListSloTimelineFacts(ctx, dbgen.ListSloTimelineFactsParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(maxTime(intervalStart, retainedStart)), IntervalEnd: timestamp(intervalEnd)})
 	if err != nil {
 		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO timeline failed", err)
 	}
@@ -267,23 +266,23 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	}
 	// Acquire authority only after calculation. In RR a concurrent maintenance
 	// commit rejects this old snapshot with 40001; the retry sees the guard above.
-	revision, err := q.FenceMaintenanceState(ctx, row.ID)
+	revision, err := authTx.q.FenceMaintenanceState(ctx, row.ID)
 	if err != nil {
 		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO evaluation authority fence failed", err)
 	}
 	if revision != 0 {
 		return api.SloEvaluation{}, ErrSloEvaluationMaintenanceUnsupported
 	}
-	if _, err := q.FenceServiceMaintenanceAuthority(ctx); err != nil {
+	if _, err := authTx.q.FenceServiceMaintenanceAuthority(ctx); err != nil {
 		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO evaluation service maintenance fence failed", err)
 	}
-	if err := requireServiceMaintenanceReady(ctx, q, row.ID, start, end); err != nil {
+	if err := requireServiceMaintenanceReady(ctx, authTx.q, row.ID, start, end); err != nil {
 		if errors.Is(err, ErrDerivedPending) {
 			return api.SloEvaluation{}, ErrSloEvaluationMaintenanceUnsupported
 		}
 		return api.SloEvaluation{}, err
 	}
-	if err = finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return api.SloEvaluation{}, err
 	}
 	return result, nil

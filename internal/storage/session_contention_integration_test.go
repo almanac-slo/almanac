@@ -40,7 +40,11 @@ func TestIntegrationInspectSessionConcurrentReadAuthority(t *testing.T) {
 			var err error
 			queryName := "LockSessionUser"
 			if kind == "protected_read_user_conflict" {
-				holder, _, tx, _, _, _, _, err = beginPooledAgentRead(ctx, f.databaseURL, runtime, f.verifier, clock, pgx.TxOptions{}, "administrator")
+				var read *sessionTx
+				read, err = beginPooledSessionTx(ctx, f.databaseURL, runtime, f.verifier, clock, pgx.TxOptions{}, "administrator")
+				if err == nil {
+					holder, tx = read.conn, read.tx
+				}
 			} else {
 				queryName = "LockSession"
 				holder, err = acquireReadConnection(ctx, f.databaseURL, runtime)

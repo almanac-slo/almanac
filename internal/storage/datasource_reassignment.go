@@ -29,9 +29,9 @@ func datasourceAssignmentOnly(current dbgen.AlmanacDatasource, input UpdateDatas
 }
 
 // The caller holds the installation, session, participant and datasource locks.
-func handleDatasourceReassignment(ctx context.Context, q *dbgen.Queries, tx pgx.Tx, current dbgen.AlmanacDatasource, input UpdateDatasourceInput, user dbgen.LockSessionUserRow, installation dbgen.LockSessionInstallationRow, session dbgen.AlmanacSession, now time.Time, secrets *sourcesecret.Adapter) (DatasourceRecord, bool, error) {
+func handleDatasourceReassignment(ctx context.Context, authTx *sessionTx, current dbgen.AlmanacDatasource, input UpdateDatasourceInput, secrets *sourcesecret.Adapter) (DatasourceRecord, bool, error) {
 	target, _ := canonicalUUID(input.Settings.AgentID)
-	pending, pendingErr := q.GetDatasourceReassignment(ctx, current.ID)
+	pending, pendingErr := authTx.q.GetDatasourceReassignment(ctx, current.ID)
 	if pendingErr != nil && !errors.Is(pendingErr, pgx.ErrNoRows) {
 		return DatasourceRecord{}, true, pendingErr
 	}
@@ -43,11 +43,11 @@ func handleDatasourceReassignment(ctx context.Context, q *dbgen.Queries, tx pgx.
 		if !datasourceAssignmentOnly(current, input) {
 			return DatasourceRecord{}, true, ErrReassignmentSettingsConflict
 		}
-		result, err := cancelLegacyDatasourceReassignment(ctx, q, tx, current, pending, user.ID, input.RequestID, now, secrets)
+		result, err := cancelLegacyDatasourceReassignment(ctx, authTx.q, authTx.tx, current, pending, authTx.user.ID, input.RequestID, authTx.started, secrets)
 		if err != nil {
 			return DatasourceRecord{}, true, err
 		}
-		if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return DatasourceRecord{}, true, err
 		}
 		return result, true, nil
@@ -58,11 +58,11 @@ func handleDatasourceReassignment(ctx context.Context, q *dbgen.Queries, tx pgx.
 	if !datasourceAssignmentOnly(current, input) {
 		return DatasourceRecord{}, true, ErrReassignmentSettingsConflict
 	}
-	result, err := transferDatasourceAssignment(ctx, q, tx, current, target, user.ID, input.RequestID, now, secrets)
+	result, err := transferDatasourceAssignment(ctx, authTx.q, authTx.tx, current, target, authTx.user.ID, input.RequestID, authTx.started, secrets)
 	if err != nil {
 		return DatasourceRecord{}, true, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DatasourceRecord{}, true, err
 	}
 	return result, true, nil

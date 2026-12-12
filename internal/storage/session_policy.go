@@ -15,18 +15,17 @@ type SessionPolicy struct {
 }
 
 func GetSessionPolicy(ctx context.Context, databaseURL string, verifier [32]byte, clock func() time.Time) (SessionPolicy, error) {
-	conn, q, tx, user, installation, session, started, err := beginAgentRead(ctx, databaseURL, verifier, clock)
+	authTx, err := beginAdminTx(ctx, databaseURL, verifier, clock)
 	if err != nil {
 		return SessionPolicy{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 
-	row, err := q.ReadSessionPolicy(ctx)
+	row, err := authTx.q.ReadSessionPolicy(ctx)
 	if err != nil {
 		return SessionPolicy{}, operationError(ctx, "storage: session policy read failed", err)
 	}
-	if err := finishAgentRead(ctx, tx, clock, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SessionPolicy{}, err
 	}
 	return SessionPolicy(row), nil
@@ -36,27 +35,26 @@ func UpdateSessionPolicy(ctx context.Context, databaseURL string, verifier [32]b
 	if idleMinutes < 1 || idleMinutes > 720 || version < 1 || !validRequestID(requestID) {
 		return SessionPolicy{}, ErrUserInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentRead(ctx, databaseURL, verifier, clock)
+	authTx, err := beginAdminTx(ctx, databaseURL, verifier, clock)
 	if err != nil {
 		return SessionPolicy{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 
-	row, err := q.UpdateSessionPolicy(ctx, dbgen.UpdateSessionPolicyParams{IdleMinutes: idleMinutes, ExpectedVersion: version})
+	row, err := authTx.q.UpdateSessionPolicy(ctx, dbgen.UpdateSessionPolicyParams{IdleMinutes: idleMinutes, ExpectedVersion: version})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SessionPolicy{}, ErrUserConflict
 	}
 	if err != nil {
 		return SessionPolicy{}, operationError(ctx, "storage: session policy update failed", err)
 	}
-	if err := q.InsertSessionAudit(ctx, dbgen.InsertSessionAuditParams{
-		Actor: user.ID.String(), SubjectID: user.ID, Action: "identity.session_policy.updated",
-		OccurredAt: timestamp(started), RequestID: requestID,
+	if err := authTx.q.InsertSessionAudit(ctx, dbgen.InsertSessionAuditParams{
+		Actor: authTx.user.ID.String(), SubjectID: authTx.user.ID, Action: "identity.session_policy.updated",
+		OccurredAt: timestamp(authTx.started), RequestID: requestID,
 	}); err != nil {
 		return SessionPolicy{}, operationError(ctx, "storage: session policy audit failed", err)
 	}
-	if err := finishAgentRead(ctx, tx, clock, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SessionPolicy{}, err
 	}
 	return SessionPolicy(row), nil

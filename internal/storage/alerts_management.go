@@ -127,16 +127,15 @@ func executeAlertCommand(ctx context.Context, databaseURL string, input AlertCom
 		return empty, err
 	}
 	digest := sha256.Sum256(encoded)
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{}, "administrator", "editor")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{}, "administrator", "editor")
 	if err != nil {
 		return empty, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user.ID.String()+":"+operation+":"+input.IdempotencyKey); err != nil {
+	defer authTx.close()
+	if _, err := authTx.tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", authTx.user.ID.String()+":"+operation+":"+input.IdempotencyKey); err != nil {
 		return empty, err
 	}
-	receipt, err := q.FindAgentLifecycleReceipt(ctx, dbgen.FindAgentLifecycleReceiptParams{ActorID: user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey})
+	receipt, err := authTx.q.FindAgentLifecycleReceipt(ctx, dbgen.FindAgentLifecycleReceiptParams{ActorID: authTx.user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey})
 	now := normalizedAgentNow(input.Now)
 	if now.IsZero() {
 		return empty, ErrAlertInvalid
@@ -152,7 +151,7 @@ func executeAlertCommand(ctx context.Context, databaseURL string, input AlertCom
 		if err := unmarshalAlertData(receipt.Result, &saved); err != nil || saved.FormatVersion != 1 || saved.Operation != operation || saved.RequestID == "" {
 			return empty, ErrAlertInvalid
 		}
-		if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return empty, err
 		}
 		return saved, nil
@@ -160,7 +159,7 @@ func executeAlertCommand(ctx context.Context, databaseURL string, input AlertCom
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return empty, err
 	}
-	result, err := work(ctx, tx, q, user.ID.String())
+	result, err := work(ctx, authTx.tx, authTx.q, authTx.user.ID.String())
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return empty, ErrAlertNotFound
@@ -182,10 +181,10 @@ func executeAlertCommand(ctx context.Context, databaseURL string, input AlertCom
 	if now.IsZero() {
 		return empty, ErrAlertInvalid
 	}
-	if err := q.InsertAgentLifecycleReceipt(ctx, dbgen.InsertAgentLifecycleReceiptParams{ActorID: user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey, Digest: digest[:], Result: saved, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(input.ReceiptLifetime))}); err != nil {
+	if err := authTx.q.InsertAgentLifecycleReceipt(ctx, dbgen.InsertAgentLifecycleReceiptParams{ActorID: authTx.user.ID, Operation: operation, IdempotencyKey: input.IdempotencyKey, Digest: digest[:], Result: saved, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(input.ReceiptLifetime))}); err != nil {
 		return empty, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return empty, err
 	}
 	return result, nil

@@ -44,13 +44,12 @@ func listSloMaintenance(ctx context.Context, databaseURL string, input ListSloMa
 	if err != nil {
 		return MaintenancePage{}, ErrMaintenanceInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, options, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, options, "administrator", "editor", "viewer")
 	if err != nil {
 		return MaintenancePage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if _, err := q.GetSlo(ctx, sloID); err != nil {
+	defer authTx.close()
+	if _, err := authTx.q.GetSlo(ctx, sloID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return MaintenancePage{}, ErrMaintenanceNotFound
 		}
@@ -62,7 +61,7 @@ func listSloMaintenance(ctx context.Context, databaseURL string, input ListSloMa
 		after = time.Unix(-1, 0).UTC()
 	}
 	page := MaintenancePage{}
-	rows, err := maintenanceOverlayRows(ctx, q, input, dbgen.ListScopedSloMaintenanceOverlapsParams{
+	rows, err := maintenanceOverlayRows(ctx, authTx.q, input, dbgen.ListScopedSloMaintenanceOverlapsParams{
 		SloID: sloID, WindowStart: timestamp(input.Start), WindowEnd: timestamp(input.End),
 		AfterTime: timestamp(after), AfterID: uuidOrZero(cursor.ID), PageLimit: int32(limit + 1),
 	}, &page.Pending)
@@ -84,7 +83,7 @@ func listSloMaintenance(ctx context.Context, databaseURL string, input ListSloMa
 				previous := rows[limit-2]
 				afterTime, afterID = previous.StartsAt, previous.ExclusionID
 			}
-			page.Overflow, err = maintenanceOverlayOverflow(ctx, q, input.Scoped, dbgen.SummarizeScopedSloMaintenanceOverflowParams{
+			page.Overflow, err = maintenanceOverlayOverflow(ctx, authTx.q, input.Scoped, dbgen.SummarizeScopedSloMaintenanceOverflowParams{
 				SloID: sloID, WindowStart: timestamp(input.Start), WindowEnd: timestamp(input.End),
 				AfterTime: afterTime, AfterID: afterID,
 			})
@@ -95,7 +94,7 @@ func listSloMaintenance(ctx context.Context, databaseURL string, input ListSloMa
 	}
 	page.Items = make([]MaintenanceRecord, 0, len(rows))
 	for _, row := range rows {
-		record, err := readMaintenanceRecord(ctx, q, row.ExclusionID, row.Revision)
+		record, err := readMaintenanceRecord(ctx, authTx.q, row.ExclusionID, row.Revision)
 		if err != nil {
 			return MaintenancePage{}, err
 		}
@@ -104,7 +103,7 @@ func listSloMaintenance(ctx context.Context, databaseURL string, input ListSloMa
 		}
 		page.Items = append(page.Items, record)
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return MaintenancePage{}, err
 	}
 	return page, nil

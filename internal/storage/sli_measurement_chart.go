@@ -39,28 +39,27 @@ func ReadSliMeasurementChart(ctx context.Context, databaseURL string, runtime *R
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return SliMeasurementChart{}, ErrSliInvalid
 	}
-	conn, queries, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, runtime, proof.SessionVerifier, now, pgx.TxOptions{}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, runtime, proof.SessionVerifier, now, pgx.TxOptions{}, "administrator", "editor", "viewer")
 	if err != nil {
 		return SliMeasurementChart{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 
-	definition, err := queries.GetSli(ctx, id)
+	definition, err := authTx.q.GetSli(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliMeasurementChart{}, ErrSliNotFound
 	}
 	if err != nil {
 		return SliMeasurementChart{}, operationError(ctx, "storage: SLI chart definition read failed", err)
 	}
-	current := started
+	current := authTx.started
 	cadence := time.Duration(definition.PollingIntervalSeconds) * time.Second
 	end := floorSliBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
 	start := maxTime(end.Add(-(span/cadence)*cadence), ceilSliBoundary(current.Add(-sli.ObservationRetention), cadence), ceilSliBoundary(definition.EffectiveFrom.Time, cadence))
 	width := max(1, (span/cadence+sliChartMaxBuckets-1)/sliChartMaxBuckets) * cadence
 	result := SliMeasurementChart{BucketSeconds: int(width / time.Second), Buckets: []api.SliMeasurementBucket{}}
 	if definition.ActivatedAt.Valid && end.After(start) {
-		rows, err := queries.BucketSliMeasurements(ctx, dbgen.BucketSliMeasurementsParams{
+		rows, err := authTx.q.BucketSliMeasurements(ctx, dbgen.BucketSliMeasurementsParams{
 			SliID: id, MeasurementRevision: definition.MeasurementRevision,
 			RangeStart: timestamp(start), RangeEnd: timestamp(end), BucketSeconds: width.Seconds(),
 		})
@@ -84,7 +83,7 @@ func ReadSliMeasurementChart(ctx context.Context, databaseURL string, runtime *R
 			result.Buckets = append(result.Buckets, bucket)
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SliMeasurementChart{}, err
 	}
 	return result, nil
