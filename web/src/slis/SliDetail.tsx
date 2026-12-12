@@ -33,7 +33,14 @@ const measurementPeriods = (['1h', '3h', '6h', '24h', '7d', '30d'] as const).map
 
 type HistoryFilter = 'all' | 'problems';
 
-export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProps & { id: string; listHref: string }) {
+type Period = '1h' | SliMeasurementPeriod;
+
+export function SliDetail({ context, routeGeneration, id, listHref, measurementPeriod, onPeriodChange }: ScreenProps & {
+  id: string;
+  listHref: string;
+  measurementPeriod: Period;
+  onPeriodChange: (period: Period) => void;
+}) {
   const agentClient = useRef<ReturnType<typeof createAgentClient> | null>(null);
   if (!agentClient.current) agentClient.current = createAgentClient();
   const [sources, setSources] = useState<Datasource[]>([]);
@@ -43,8 +50,6 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
   const [agent, setAgent] = useState<Agent | null>(null);
   const [agentError, setAgentError] = useState(false);
   const [etag, setETag] = useState('');
-  const [measurementSelection, setMeasurementSelection] = useState<{id: string; period: '1h' | SliMeasurementPeriod} | null>(null);
-  const measurementPeriod = measurementSelection && measurementSelection.id === id ? measurementSelection.period : '1h';
   const [measurementRefresh, setMeasurementRefresh] = useState(0);
   const [history, setHistory] = useState<SliObservation[]>([]);
   const [missing, setMissing] = useState<SliObservationPage['missing_intervals']>([]);
@@ -74,10 +79,40 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
   const canWrite = roleCanWrite(context);
   const measurements=useMemo(()=>buildMeasurements(history,historyWindow.start,historyWindow.end,sli?.polling_interval_seconds??60),[history,historyWindow,sli?.polling_interval_seconds]);
   const exactRows=useMemo(()=>buildMeasurements(history,historyStart,historyWindow.end,sli?.polling_interval_seconds??60).intervals.reverse(),[history,historyStart,historyWindow.end,sli?.polling_interval_seconds]);
-  useEffect(() => {
-    if (loading) return;
-    if (!historyBusy && (historyLoaded || error || historyError)) journeyContentReady('sli.detail', !!error || !!historyError);
+  const reportReady = useCallback((chartFailed: boolean) => {
+    if (loading || historyBusy || !(historyLoaded || error || historyError)) return;
+    journeyContentReady('sli.detail', chartFailed || !!error || !!historyError);
   }, [loading, historyBusy, historyLoaded, error, historyError]);
+
+  useEffect(() => {
+    // Longer ranges render from a separate request and report their own result.
+    if (!sli || measurementPeriod === '1h') reportReady(false);
+  }, [sli, measurementPeriod, reportReady]);
+
+  const relatedRequest = useRef<AbortController | null>(null);
+  function loadRelated(resource: Sli, generation: number) {
+    relatedRequest.current?.abort();
+    const request = new AbortController();
+    relatedRequest.current = request;
+    const { signal } = request;
+    const current = () => !signal.aborted && generation === routeGeneration.current;
+    if (context.session?.role === 'administrator' && !context.session.restricted) {
+      void agentClient.current!.get(resource.agent_id, { signal }).then(value => {
+        if (current()) { setAgent(value.agent); setAgentError(false); }
+      }).catch(() => { if (current()) setAgentError(true); });
+    }
+    void loadSources(signal).then(value => {
+      if (current()) { setSources(value); setSourceError(''); }
+    }).catch(() => {
+      if (current()) setSourceError(sli
+        ? 'Datasource names could not be loaded. Refresh to try again.'
+        : 'Datasource names could not be loaded.');
+    });
+    // Only the list projection includes linked objectives.
+    void findProjection(resource.name, resource.id, signal).then(found => {
+      if (current()) { setProjection(found); setProjectionMissing(!found); }
+    }).catch(() => { if (current()) setProjectionMissing(true); });
+  }
 
   useEffect(() => {
     const request = new AbortController();
@@ -94,15 +129,10 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
         setDisplayName(resource.sli.display_name);
         setETag(resource.etag);
         setUpdatedAt(clockFormat.format(new Date()));
-        if (context.session?.role === 'administrator' && !context.session.restricted) {
-          void agentClient.current!.get(resource.sli.agent_id, { signal: request.signal }).then((value) => { if (current()) setAgent(value.agent); }).catch(() => { if (current() && !request.signal.aborted) setAgentError(true); });
-        }
+        loadRelated(resource.sli, generation);
         const historyID = ++historyRequest.current;
         setHistoryBusy(true);
         void fetchHistory(id, historyID, generation, '', request.signal, resource.sli.polling_interval_seconds);
-        void loadSources(request.signal).then((value) => { if (current()) setSources(value); }).catch(() => { if (current() && !request.signal.aborted) setSourceError('Datasource names could not be loaded.'); });
-        // The list projection carries the bounded recent strip and linked objectives; the detail read omits them.
-        void findProjection(resource.sli.name, resource.sli.id, request.signal).then((found) => { if (current()) { setProjection(found); setProjectionMissing(!found); } }).catch(() => { if (current() && !request.signal.aborted) setProjectionMissing(true); });
       } catch (failure) {
         if (current() && !request.signal.aborted) {setError(safeError(failure));}
       } finally {
@@ -110,7 +140,7 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
       }
     };
     void load();
-    return () => { active = false; request.abort(); };
+    return () => { active = false; request.abort(); relatedRequest.current?.abort(); };
   }, [context.session?.role, context.session?.restricted, routeGeneration, id]);
 
   const fetchHistory = useCallback(async (id: string, requestID: number, generation: number, cursor: string,
@@ -167,25 +197,22 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
 
   async function refreshDetail() {
     const generation = routeGeneration.current;
+    const signal = detailSignal.current;
     const historyID = ++historyRequest.current;
     setPending(true);
     setHistoryBusy(true);
     setError('');
     setHistoryError('');
     try {
-      const resource = await slis.get(id);
-      if (generation !== routeGeneration.current) return;
+      const resource = await slis.get(id, signal);
+      if (signal?.aborted || generation !== routeGeneration.current) return;
       setSli(resource.sli);
       setDisplayName((current) => current === sli?.display_name ? resource.sli.display_name : current);
       setETag(resource.etag);
       setMeasurementRefresh(value => value + 1);
       setUpdatedAt(clockFormat.format(new Date()));
-      void loadSources().then((value) => { if (generation === routeGeneration.current) { setSources(value); setSourceError(''); } }).catch(() => { if (generation === routeGeneration.current) setSourceError('Datasource names could not be loaded. Refresh to try again.'); });
-      if (context.session?.role === 'administrator' && !context.session.restricted) {
-        void agentClient.current!.get(resource.sli.agent_id).then((value) => { if (generation === routeGeneration.current) { setAgent(value.agent); setAgentError(false); } }).catch(() => { if (generation === routeGeneration.current) setAgentError(true); });
-      }
-      void findProjection(resource.sli.name, resource.sli.id).then((found) => { if (generation === routeGeneration.current) { setProjection(found); setProjectionMissing(!found); } }).catch(() => { if (generation === routeGeneration.current) setProjectionMissing(true); });
-      await fetchHistory(id, historyID, generation, '', undefined, resource.sli.polling_interval_seconds);
+      loadRelated(resource.sli, generation);
+      await fetchHistory(id, historyID, generation, '', signal, resource.sli.polling_interval_seconds);
     } catch (failure) {
       if (generation === routeGeneration.current) setError(safeError(failure));
       if (generation === routeGeneration.current && historyID === historyRequest.current) {
@@ -202,7 +229,7 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
     const historyID = ++historyRequest.current;
     setHistoryBusy(true);
     setHistoryError('');
-    await fetchHistory(id, historyID, generation, nextCursor, undefined, cadence);
+    await fetchHistory(id, historyID, generation, nextCursor, detailSignal.current, cadence);
   }
 
   async function saveMetadata(event: FormEvent<HTMLFormElement>): Promise<boolean> {
@@ -243,13 +270,13 @@ export function SliDetail({ context, routeGeneration, id, listHref }: ScreenProp
     {error&&<p className="sli-error" role="alert">{error}</p>}{sourceError&&<p className="sli-error" role="alert">{sourceError}</p>}{agentError&&<p className="sli-error" role="alert">Agent name could not be refreshed. Refresh to try again.</p>}
     <div className="sli-measurement-ranges">
       <SegmentedControl size="sm" label="Measurement history range" options={measurementPeriods} value={measurementPeriod}
-        onChange={period => setMeasurementSelection({id: sli.id, period})}/>
+        onChange={onPeriodChange}/>
       {datasource?.provider==='prometheus'&&<Button variant="ghost" onClick={()=>openDetails('sli-backfills')}>Review backfill</Button>}
     </div>
     <section className="sli-detail-card sli-measurements-panel" aria-labelledby="sli-measurements-title" aria-busy={historyBusy}>
       <header><h2 id="sli-measurements-title">Measurements</h2><span className="hint">{measurementPeriod!=='1h'?null:date&&measurements.intervals.length?`${date} · ${intervalTime({start:historyWindow.start!,end:historyWindow.end!})}`:'No inspected intervals yet'}</span><div className="tools"><Button variant="ghost" onClick={()=>openDetails('sli-intervals')}>{measurementPeriod==='1h'?'Exact values ↓':'Recent intervals ↓'}</Button></div></header>
       {measurementPeriod !== '1h'
-        ? <div className="sli-measurements-body"><SliMeasurementHistory key={`${sli.id}:${measurementPeriod}`} id={sli.id} period={measurementPeriod} cadence={sli.polling_interval_seconds} refresh={measurementRefresh} latest={latestMeasurement}/></div>
+        ? <div className="sli-measurements-body"><SliMeasurementHistory key={`${sli.id}:${measurementPeriod}`} id={sli.id} period={measurementPeriod} cadence={sli.polling_interval_seconds} refresh={measurementRefresh} latest={latestMeasurement} onReady={reportReady}/></div>
         : <>
       <div className="sli-measurements-body">
         <dl className="sli-measurement-summary">{latestMeasurement}<div><dt>{`Observed requests · ${wholeHour?'this hour':'shown period'}`}</dt><dd>{measurements.ratio!==null?`${measurements.ratio}%`:'—'}</dd><p>{measurements.total!=='0'?`${countText(measurements.bad)} unsuccessful / ${countText(measurements.total)} total`:'No observed traffic in this period.'}</p></div><div><dt>{`Data coverage · ${wholeHour?'this hour':'shown period'}`}</dt><dd className={measurements.counts.failed+measurements.counts.missing+measurements.counts.partial?'is-warning':''}>{measurements.counts.observed+measurements.counts.zero+measurements.counts.empty} <small>/ {measurements.intervals.length} {sli.polling_interval_seconds===60?'min':'intervals'}</small></dd><p>{measurements.counts.failed} query errors · {measurements.counts.missing} missing{measurements.counts.partial?` · ${measurements.counts.partial} partial`:''}{measurements.counts.empty?` · ${measurements.counts.empty} known empty`:''}{measurements.counts.zero?` · ${measurements.counts.zero} zero traffic`:''}</p></div></dl>
