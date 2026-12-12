@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { AuthContext } from '../auth/client.ts';
 import { AgentFailure, createAgentClient, type Agent, type AgentCredential, type AgentDetail, type RotationIssuance } from './client.ts';
-import type { AgentLifecycleIntent, SessionRecheck } from './AgentsPage.tsx';
+import type { AgentLifecycleIntent, SessionRecheck } from './useAgentRecovery.ts';
 import { DurationControl, describeDuration } from './DurationControl.tsx';
 import { Button, Dialog } from '../components/ui/index.ts';
 
