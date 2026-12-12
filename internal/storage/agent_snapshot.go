@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"strconv"
-	"time"
 
 	"github.com/dsolsona/almanac/internal/agentprotocol"
 	"github.com/dsolsona/almanac/internal/sourcesecret"
@@ -13,24 +12,19 @@ import (
 )
 
 func buildDatasourceConfigurationSnapshot(ctx context.Context, queries *dbgen.Queries, installationID string, agentID pgtype.UUID, revision int64, adapter *sourcesecret.Adapter) ([]byte, error) {
-	rows, err := queries.ListDatasources(ctx, dbgen.ListDatasourcesParams{
-		AgentID: agentID, AfterCreatedAt: timestamp(time.Time{}), AfterID: pgtype.UUID{Valid: true}, RowLimit: agentprotocol.MaxDatasourceAssignments + 1,
+	rows, err := queries.ListAgentConfigurationDatasources(ctx, dbgen.ListAgentConfigurationDatasourcesParams{
+		AgentID: agentID, RowLimit: agentprotocol.MaxDatasourceAssignments + 1,
 	})
 	if err != nil {
 		return nil, operationError(ctx, "storage: agent datasource configuration read failed", err)
 	}
-	moves, err := datasourceReassignments(ctx, queries, rows)
-	if err != nil {
-		return nil, err
+	if len(rows) > agentprotocol.MaxDatasourceAssignments {
+		return nil, ErrDatasourceConfigurationTooLarge
 	}
 	assignments := make([]agentprotocol.DatasourceAssignment, 0, len(rows))
-	for _, row := range rows {
-		if transition, ok := moves[row.ID]; ok && transition.SourceAgentID == agentID {
-			if transition.UsesV2Removal {
-				continue
-			}
-			row.Version = transition.SourceConfigVersion
-		}
+	for _, item := range rows {
+		row := item.AlmanacDatasource
+		row.Version = item.ConfigVersion
 		assignment, assignmentErr := releaseDatasourceAssignment(installationID, row, adapter)
 		if assignmentErr != nil {
 			return nil, ErrAgentOwnershipDenied

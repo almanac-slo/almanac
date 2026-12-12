@@ -326,3 +326,61 @@ func TestIntegrationOfflineV2WithUnappliedConfigurationTransfersImmediately(t *t
 		t.Fatalf("offline replacement=%+v err=%v", active, err)
 	}
 }
+
+func TestIntegrationConfigurationLimitAfterLegacyRemoval(t *testing.T) {
+	t.Parallel()
+	f := newAgentFixture(t)
+	source, err := CreateAgent(t.Context(), f.databaseURL, f.input("limit-source", "limit-source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := f.input("limit-target", "limit-target")
+	input.CredentialID = "abcdefab-cdef-4abc-8def-abcdefabcdeb"
+	input.CredentialVerifier = [32]byte{92}
+	target, err := CreateAgent(t.Context(), f.databaseURL, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The oldest assignment is already removed from the v2 configuration but
+	// still belongs to the source until the legacy handoff finishes.
+	runtime, counter := tracedRuntime(t, f.databaseURL, InteractiveTraffic)
+	conn := runtime.pools[InteractiveTraffic]
+	ctx := t.Context()
+	agentID := mustPGUUID(source.Agent.ID)
+	_, err = conn.Exec(ctx, `WITH seeded AS (
+		INSERT INTO public.almanac_datasources
+		(id,name,display_name,provider,configuration_format,endpoint,tls,authentication_mode,
+		 polling_interval_seconds,settling_delay_seconds,agent_id,created_at,updated_at)
+		SELECT gen_random_uuid(),'limit-'||i,'Limit '||i,'prometheus','prometheus-http-v1',
+		       'https://metrics.example.test','{}','none',60,60,$1,$2::timestamptz + i * interval '1 second',$2
+		FROM generate_series(0,257) i RETURNING id,name
+	)
+	INSERT INTO public.almanac_datasource_reassignments
+	(datasource_id,source_agent_id,target_agent_id,requested_at,authority_expires_at,removal_revision,
+	 source_config_version,uses_v2_removal,retry_at,state,actor_id,request_id)
+	SELECT id,$1,$3,$2,$2,1,1,true,$2,'waiting_for_previous_agent',$4,'legacy-limit'
+	FROM seeded WHERE name='limit-0'`, agentID, f.base, target.Agent.ID, f.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := dbgen.New(conn)
+	if snapshot, err := buildDatasourceConfigurationSnapshot(ctx, q, "", agentID, 2, nil); !errors.Is(err, ErrDatasourceConfigurationTooLarge) || len(snapshot) != 0 {
+		t.Fatalf("257 active assignments after removal: %d snapshot bytes, error %v", len(snapshot), err)
+	}
+	if _, err := conn.Exec(ctx, "DELETE FROM public.almanac_datasources WHERE name='limit-1'"); err != nil {
+		t.Fatal(err)
+	}
+	counter.reassignmentReads.Store(0)
+	snapshot, err := buildDatasourceConfigurationSnapshot(ctx, q, "", agentID, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := agentprotocol.DecodeConfigurationSnapshot(snapshot)
+	if err != nil || len(config.Assignments) != 256 || config.Assignments[0].Name != "limit-2" || config.Assignments[255].Name != "limit-257" {
+		t.Fatalf("expected all 256 active assignments in order, error %v", err)
+	}
+	if reads := counter.reassignmentReads.Load(); reads != 0 {
+		t.Fatalf("configuration made %d extra reassignment queries", reads)
+	}
+}

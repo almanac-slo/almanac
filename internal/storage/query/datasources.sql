@@ -22,9 +22,18 @@ SELECT * FROM public.almanac_datasources WHERE id = sqlc.arg(id) FOR UPDATE;
 
 -- name: ListDatasources :many
 SELECT * FROM public.almanac_datasources
-WHERE (sqlc.narg(agent_id)::uuid IS NULL OR agent_id = sqlc.narg(agent_id))
-  AND (created_at, id) > (sqlc.arg(after_created_at)::timestamptz, sqlc.arg(after_id)::uuid)
+WHERE (created_at, id) > (sqlc.arg(after_created_at)::timestamptz, sqlc.arg(after_id)::uuid)
 ORDER BY created_at, id
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListAgentConfigurationDatasources :many
+-- Exclude legacy removals before applying the configuration lookahead.
+SELECT sqlc.embed(d), COALESCE(r.source_config_version, d.version)::bigint AS config_version
+FROM public.almanac_datasources d
+LEFT JOIN public.almanac_datasource_reassignments r
+  ON r.datasource_id = d.id AND r.source_agent_id = d.agent_id
+WHERE d.agent_id = sqlc.arg(agent_id) AND r.uses_v2_removal IS NOT TRUE
+ORDER BY d.created_at, d.id
 LIMIT sqlc.arg(row_limit);
 
 -- name: UpdateDatasource :one

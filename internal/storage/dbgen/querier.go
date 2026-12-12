@@ -254,6 +254,8 @@ type Querier interface {
 	LeaseMaintenanceAuthority(ctx context.Context, arg LeaseMaintenanceAuthorityParams) (AlmanacSloExclusionWork, error)
 	LeaseMaintenanceBuild(ctx context.Context, arg LeaseMaintenanceBuildParams) error
 	LeaseMaintenancePreparation(ctx context.Context, arg LeaseMaintenancePreparationParams) (AlmanacMaintenancePreparation, error)
+	// Exclude legacy removals before applying the configuration lookahead.
+	ListAgentConfigurationDatasources(ctx context.Context, arg ListAgentConfigurationDatasourcesParams) ([]ListAgentConfigurationDatasourcesRow, error)
 	ListAgentCredentials(ctx context.Context, arg ListAgentCredentialsParams) ([]ListAgentCredentialsRow, error)
 	ListAgentDatasourceDependencies(ctx context.Context, arg ListAgentDatasourceDependenciesParams) ([]AlmanacDatasource, error)
 	ListAgents(ctx context.Context, arg ListAgentsParams) ([]AlmanacAgent, error)
