@@ -1,12 +1,15 @@
 # Design review guide
 
-This package covers the presently defined Almanac product: **17 specifications and
-17 ADRs**. SPEC-0001–0003 and ADR-0001–0003 are accepted from completed reviews.
+Use the [spec index](specs/README.md) and [ADR index](adr/README.md) for
+current records and acceptance status. Follow accepted amendments for the
+specific behavior under review. See [delivery status](status.md) for evidence.
+
+## Original design reviews
+
+SPEC-0001–0003 and ADR-0001–0003 are accepted from completed reviews.
 SPEC-0004–0015 and ADR-0004–0013 were accepted in Crit review `7fd22977b6c0`
 on 2026-10-24 after all comments were resolved. The maintainer subsequently accepted
 [ADR-0016](adr/0016-authentication-retry-behavior.md) for authentication recovery.
-Design acceptance alone makes no implementation or deployment claim; current
-verified delivery is recorded in [status](status.md).
 Inline REVIEW notes are retained as decision traceability;
 wording such as “propose” or “confirm” records the reviewed choice, not a request to
 repeat approval. Initial numerical limits still require implementation evidence.
@@ -30,6 +33,11 @@ REVIEW-E01–E03 and REVIEW-N01–N03 retain the accepted review context. ADR-00
 supersedes only ADR-0005's initial exclusion deferral; original measurement rationale
 is preserved. Calculation, alerting, UI and delivery specs incorporate the amendment.
 
+For service maintenance, [SPEC-0023](specs/0023-maintenance-management.md)
+and [ADR-0053](adr/0053-service-maintenance-workflow.md) amend scope selection
+and automatically suppress SLO notifications within active maintenance scope.
+Manual silences apply independently. Excluded evaluations do not imply recovery.
+
 ## Recommended reading order
 
 1. [Delivery scope](specs/0014-delivery-and-verification.md): first preview, initial
@@ -49,6 +57,14 @@ is preserved. Calculation, alerting, UI and delivery specs incorporate the amend
    [providers](specs/0015-datasource-providers.md).
 6. Review the linked ADRs for alternatives and consequences. The
    [ADR index](adr/README.md) and [spec index](specs/README.md) show every record's status.
+
+For UI acceptance use the [design system](../web/DESIGN_SYSTEM.md) and the
+approved [mocks](design/mocks/README.md) under [ADR-0028](adr/0028-unified-operational-ui.md).
+Follow [ADR-0031](adr/0031-list-grammar-and-button-roles.md) and
+[ADR-0032](adr/0032-centred-list-tables-and-data-state-vocabulary.md) for lists,
+[ADR-0046](adr/0046-sli-measurements-and-collection-detail.md) for SLI detail E
+and [ADR-0049](adr/0049-slo-budget-in-context-detail.md) for SLO detail B.
+The older slo-tracker screenshots provide historical context only.
 
 ## Decisions with the largest product impact
 
@@ -111,7 +127,7 @@ This table makes hidden comments and related choices visible in one place.
 - Scoped administrator automation exists for unattended management, without allowing
   limited user-admin permissions to mint unrestricted administrator authority.
 
-## What remains before implementation
+## Applying the reviewed decisions
 
 Produce implementation tasks using the accepted records. Follow ADR-0017 for the
 selected encryption dependency and key/ciphertext format. Detailed
