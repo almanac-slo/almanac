@@ -569,3 +569,18 @@ func TestWelcomeAcceptsNegotiatedDrainProtocol(t *testing.T) {
 		t.Fatalf("negotiated v2 welcome rejected: %v", err)
 	}
 }
+
+func TestDecodeMessageDispatchesCheckedEnvelope(t *testing.T) {
+	message, err := DecodeMessage([]byte(validHello))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello, ok := message.(Envelope[Hello])
+	if !ok || hello.Payload.SoftwareVersion != "1.2.3" || hello.MessageID != "hello-1" {
+		t.Fatalf("unexpected decoded message %T", message)
+	}
+	hello.Kind = KindHeartbeat
+	if hello.Validate() == nil {
+		t.Fatal("accepted hello under a heartbeat kind")
+	}
+}

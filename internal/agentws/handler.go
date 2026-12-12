@@ -128,21 +128,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusPolicyViolation, "hello required")
 		return
 	}
-	envelope, err := agentprotocol.Decode(data)
-	if err != nil || envelope.Kind != agentprotocol.KindHello {
+	message, err := agentprotocol.DecodeMessage(data)
+	hello, ok := message.(agentprotocol.Envelope[agentprotocol.Hello])
+	if err != nil || !ok {
 		_ = conn.Close(websocket.StatusPolicyViolation, "invalid hello")
 		return
 	}
-	var hello agentprotocol.Hello
-	if json.Unmarshal(envelope.Payload, &hello) != nil {
-		_ = conn.Close(websocket.StatusPolicyViolation, "invalid hello")
-		return
-	}
-	control.supportsOwnerReplaced = hello.SupportsOwnerReplaced
-	accepted, err := h.runtime.OpenProtocol(ctx, token, agentprotocol.Envelope[agentprotocol.Hello]{
-		Kind: envelope.Kind, MessageID: envelope.MessageID,
-		SessionGeneration: envelope.SessionGeneration, Payload: hello,
-	}, conn.Subprotocol())
+	control.supportsOwnerReplaced = hello.Payload.SupportsOwnerReplaced
+	accepted, err := h.runtime.OpenProtocol(ctx, token, hello, conn.Subprotocol())
 	if err != nil {
 		code, reason := openFailure(err)
 		if reason == "owner_replaced" {
@@ -187,7 +180,7 @@ func (h *Handler) readLoop(ctx context.Context, control *sessionControl, token s
 			_ = control.conn.Close(websocket.StatusUnsupportedData, "text messages required")
 			return
 		}
-		envelope, err := agentprotocol.Decode(data)
+		message, err := agentprotocol.DecodeMessage(data)
 		if err != nil {
 			_ = control.conn.Close(websocket.StatusPolicyViolation, "invalid protocol message")
 			return
@@ -195,16 +188,9 @@ func (h *Handler) readLoop(ctx context.Context, control *sessionControl, token s
 		control.readyMu.RLock()
 		session := *control.session
 		control.readyMu.RUnlock()
-		switch envelope.Kind {
-		case agentprotocol.KindHeartbeat:
-			var heartbeat agentprotocol.Heartbeat
-			if json.Unmarshal(envelope.Payload, &heartbeat) != nil {
-				_ = control.conn.Close(websocket.StatusPolicyViolation, "invalid heartbeat")
-				return
-			}
-			ack, err := h.runtime.Renew(ctx, token, session,
-				agentprotocol.Envelope[agentprotocol.Heartbeat]{Kind: envelope.Kind, MessageID: envelope.MessageID,
-					SessionGeneration: envelope.SessionGeneration, Payload: heartbeat}, time.Now().UTC())
+		switch envelope := message.(type) {
+		case agentprotocol.Envelope[agentprotocol.Heartbeat]:
+			ack, err := h.runtime.Renew(ctx, token, session, envelope, time.Now().UTC())
 			if err != nil {
 				reason := "heartbeat rejected"
 				if errors.Is(err, agentownership.ErrReplaced) {
@@ -218,25 +204,18 @@ func (h *Handler) readLoop(ctx context.Context, control *sessionControl, token s
 				_ = control.conn.Close(websocket.StatusTryAgainLater, "session overloaded")
 				return
 			}
-		case agentprotocol.KindConfigurationApplied:
-			var applied agentprotocol.ConfigurationApplied
-			if json.Unmarshal(envelope.Payload, &applied) != nil || h.runtime.Applied(ctx, token, session,
-				agentprotocol.Envelope[agentprotocol.ConfigurationApplied]{Kind: envelope.Kind, MessageID: envelope.MessageID,
-					SessionGeneration: envelope.SessionGeneration, Payload: applied}) != nil {
+		case agentprotocol.Envelope[agentprotocol.ConfigurationApplied]:
+			if h.runtime.Applied(ctx, token, session, envelope) != nil {
 				_ = control.conn.Close(websocket.StatusPolicyViolation, "configuration acknowledgement rejected")
 				return
 			}
-		case agentprotocol.KindConfigurationFailed:
-			var failed agentprotocol.ConfigurationFailed
-			if json.Unmarshal(envelope.Payload, &failed) != nil || h.runtime.Failed(ctx, token, session,
-				agentprotocol.Envelope[agentprotocol.ConfigurationFailed]{Kind: envelope.Kind, MessageID: envelope.MessageID,
-					SessionGeneration: envelope.SessionGeneration, Payload: failed}) != nil {
+		case agentprotocol.Envelope[agentprotocol.ConfigurationFailed]:
+			if h.runtime.Failed(ctx, token, session, envelope) != nil {
 				_ = control.conn.Close(websocket.StatusPolicyViolation, "configuration failure rejected")
 				return
 			}
-		case agentprotocol.KindDiagnosticResult:
-			var result agentprotocol.DiagnosticResult
-			if json.Unmarshal(envelope.Payload, &result) != nil || envelope.SessionGeneration != strconv.FormatInt(session.Generation, 10) || h.diagnosticResult == nil || h.diagnosticResult(ctx, token, session.Generation, result) != nil {
+		case agentprotocol.Envelope[agentprotocol.DiagnosticResult]:
+			if envelope.SessionGeneration != strconv.FormatInt(session.Generation, 10) || h.diagnosticResult == nil || h.diagnosticResult(ctx, token, session.Generation, envelope.Payload) != nil {
 				_ = control.conn.Close(websocket.StatusPolicyViolation, "diagnostic result rejected")
 				return
 			}
