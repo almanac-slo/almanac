@@ -265,7 +265,7 @@ export function SliBackfills({ sli, datasourceName, context, canWrite, onMeasure
             <tbody>{orderedGaps.map(gap => <tr key={gap.start}><td>{utc(gap.start)} – {utc(gap.end)}</td><td>{elapsed(gap.intervals * history.cadence_seconds)} · {gap.intervals} intervals</td><td>{gapStates[gap.state]}</td></tr>)}</tbody>
           </table>
         </div> : <p>No settled intervals are missing in this period.</p>}
-        {history.gap_count > history.gaps.length && <p className="sli-muted">Showing {history.gaps.length} of {history.gap_count} gaps from the most recent part of this period.</p>}
+        {history.gap_count > history.gaps.length && <p className="sli-muted">Showing {history.gaps.length} of {history.gap_count} gaps, with eligible gaps first.</p>}
       </>}
       {activeJobs.length > 0 && <section className="sli-backfill-active">
         <h3>Active backfills</h3>

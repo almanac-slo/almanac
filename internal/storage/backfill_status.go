@@ -41,7 +41,13 @@ SELECT j.id, j.requested_start, j.requested_end, j.requested_by IS NULL, count(c
             ELSE 'completed' END,
        sum(extract(epoch FROM c.range_end-c.range_start)::bigint / c.cadence_seconds),
        sum((SELECT count(*) FROM public.almanac_sli_observations o WHERE o.backfill_chunk_id=c.id)), bool_or(c.canonical_conflict)
-FROM (SELECT * FROM public.almanac_backfill_jobs WHERE sli_id=$1 ORDER BY created_at DESC, id LIMIT 20) j
+FROM (
+  SELECT job.* FROM public.almanac_backfill_jobs job WHERE job.sli_id=$1
+  ORDER BY EXISTS (SELECT 1 FROM public.almanac_backfill_chunks active
+                   WHERE active.job_id=job.id AND active.state IN ('queued','leased','retry-wait')) DESC,
+           job.created_at DESC, job.id
+  LIMIT 20
+) j
 JOIN public.almanac_backfill_chunks c ON c.job_id=j.id
 GROUP BY j.id, j.requested_start, j.requested_end, j.cancelled_at, j.requested_by, j.created_at
 ORDER BY j.created_at DESC, j.id`, sliID)

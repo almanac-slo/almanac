@@ -84,6 +84,8 @@ sql:
       - internal/storage/migrations/0079_datasource_historical_retention.sql
       - internal/storage/migrations/0080_backfill_queue.sql
       - internal/storage/migrations/0081_validate_datasource_historical_retention.sql
+      - internal/storage/migrations/0082_setup_backfill.sql
+      - internal/storage/migrations/0083_storage_integrity.sql
     gen:
       go:
         package: dbgen

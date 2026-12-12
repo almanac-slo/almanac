@@ -38,38 +38,42 @@ func TestIntegrationOverviewIncompletePerformanceNeverCountsHealthy(t *testing.T
 	if err := s.conn.QueryRow(t.Context(), `SELECT payload FROM public.almanac_slo_current_projections WHERE slo_id=$1`, broken).Scan(&original); err != nil {
 		t.Fatal(err)
 	}
+	paths := []string{"generation.source_generation", "generation.generation_id", "generation.published_at", "current.evaluation_at"}
 	for _, window := range []string{"current", "burn_1h", "burn_6h"} {
 		for _, field := range []string{"good", "total", "bad", "attainment", "allowed_budget", "remaining_budget", "consumed_fraction", "remaining_fraction", "burn"} {
-			t.Run(window+"/"+field, func(t *testing.T) {
-				if _, err := s.conn.Exec(t.Context(), `UPDATE public.almanac_slo_current_projections SET payload=$2::jsonb #- string_to_array($3,'.') WHERE slo_id=$1`, broken, original, window+".performance."+field); err != nil {
-					t.Fatal(err)
-				}
-				page, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, input)
-				if err != nil || len(page.Items) != 2 || page.GroupCounts != (api.SloUrgencyCounts{Healthy: 1, Watch: 1}) {
-					t.Fatalf("incomplete projection remained Healthy or broke other rows: counts=%+v err=%v", page.GroupCounts, err)
-				}
-				for _, item := range page.Items {
-					if item.Slo.Id.String() == broken && (item.CurrentState == nil || *item.CurrentState != "unavailable" || item.Current.Performance.Total != nil) {
-						t.Fatalf("incomplete evidence retained usable numbers: %+v", item.CurrentState)
-					}
-				}
-				filtered := input
-				filtered.Urgency = "healthy"
-				only, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, filtered)
-				if err != nil || len(only.Items) != 1 || only.Items[0].Slo.Id.String() != healthy {
-					t.Fatalf("global Healthy filtering retained corrupt evidence: %v", err)
-				}
-				q := dbgen.New(s.conn)
-				due, err := q.ReadDerivedDue(t.Context(), dbgen.ReadDerivedDueParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(s.now), MetricsAt: timestamp(s.now.Add(time.Hour))})
-				if err != nil || !due.CurrentDue {
-					t.Fatalf("incomplete performance escaped repair due scan: %+v %v", due, err)
-				}
-				ids, err := q.ListDueDerivedObjectives(t.Context(), dbgen.ListDueDerivedObjectivesParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(s.now), BatchLimit: 100})
-				if err != nil || !slices.Contains(ids, mustPGUUID(broken)) {
-					t.Fatalf("incomplete performance was not scheduled for repair: %v", err)
-				}
-			})
+			paths = append(paths, window+".performance."+field)
 		}
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			if _, err := s.conn.Exec(t.Context(), `UPDATE public.almanac_slo_current_projections SET payload=$2::jsonb #- string_to_array($3,'.') WHERE slo_id=$1`, broken, original, path); err != nil {
+				t.Fatal(err)
+			}
+			page, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, input)
+			if err != nil || len(page.Items) != 2 || page.GroupCounts != (api.SloUrgencyCounts{Healthy: 1, Watch: 1}) {
+				t.Fatalf("incomplete projection remained Healthy or broke other rows: counts=%+v err=%v", page.GroupCounts, err)
+			}
+			for _, item := range page.Items {
+				if item.Slo.Id.String() == broken && (item.CurrentState == nil || *item.CurrentState != "unavailable" || item.Current.Performance.Total != nil) {
+					t.Fatalf("incomplete evidence retained usable numbers: %+v", item.CurrentState)
+				}
+			}
+			filtered := input
+			filtered.Urgency = "healthy"
+			only, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, filtered)
+			if err != nil || len(only.Items) != 1 || only.Items[0].Slo.Id.String() != healthy {
+				t.Fatalf("global Healthy filtering retained corrupt evidence: %v", err)
+			}
+			q := dbgen.New(s.conn)
+			due, err := q.ReadDerivedDue(t.Context(), dbgen.ReadDerivedDueParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(s.now), MetricsAt: timestamp(s.now.Add(time.Hour))})
+			if err != nil || !due.CurrentDue {
+				t.Fatalf("incomplete performance escaped repair due scan: %+v %v", due, err)
+			}
+			ids, err := q.ListDueDerivedObjectives(t.Context(), dbgen.ListDueDerivedObjectivesParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(s.now), BatchLimit: 100})
+			if err != nil || !slices.Contains(ids, mustPGUUID(broken)) {
+				t.Fatalf("incomplete performance was not scheduled for repair: %v", err)
+			}
+		})
 	}
 	if _, err := s.conn.Exec(t.Context(), `UPDATE public.almanac_slo_current_projections SET payload=$2::jsonb WHERE slo_id=$1`, broken, original); err != nil {
 		t.Fatal(err)

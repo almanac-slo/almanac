@@ -388,15 +388,17 @@ func TestIntegrationBackfillFencesOwnerAndTrimsMovingRetention(t *testing.T) {
 WHERE id=(SELECT datasource_id FROM almanac_sli_measurements WHERE sli_id=$1)`, s.sliID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RequestBackfill(ctx, s.f.databaseURL, BackfillRequest{
+	input := BackfillRequest{
 		Proof: DatasourceProof{SessionVerifier: s.f.verifier}, SLIID: s.sliID, Start: start, End: end,
 		RequestKey: "retention-moving", Now: s.clock,
-	}); err != nil {
+	}
+	original, err := RequestBackfill(ctx, s.f.databaseURL, input)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var proof BackfillAgentProof
 	var credentialVerifier []byte
-	err := s.conn.QueryRow(ctx, `SELECT c.id,c.verifier FROM almanac_agent_credentials c
+	err = s.conn.QueryRow(ctx, `SELECT c.id,c.verifier FROM almanac_agent_credentials c
 JOIN almanac_sli_measurements m ON m.agent_id=c.agent_id WHERE m.sli_id=$1`, s.sliID).Scan(&proof.CredentialID, &credentialVerifier)
 	if err != nil {
 		t.Fatal(err)
@@ -422,6 +424,9 @@ JOIN almanac_sli_measurements m ON m.agent_id=c.agent_id WHERE m.sli_id=$1`, s.s
 	claim, err := ClaimBackfill(ctx, s.f.databaseURL, proof, s.clock, s.runtime)
 	if err != nil || claim.ID == "" || !claim.Start.Equal(start.Add(time.Minute)) || !claim.End.Equal(end) {
 		t.Fatalf("retained suffix = %+v, %v", claim, err)
+	}
+	if replay, err := RequestBackfill(ctx, s.f.databaseURL, input); err != nil || replay != original {
+		t.Fatalf("receipt after split = %+v, %v, want %+v", replay, err, original)
 	}
 	observed := sli.ExecutionOutcome{State: sli.OutcomeObserved, GoodCount: "99", TotalCount: "100"}
 	result := sli.BackfillChunkResult{ChunkID: claim.ID, Generation: claim.Generation, Outcomes: []sli.ExecutionOutcome{observed, observed}}
@@ -693,5 +698,45 @@ func TestIntegrationBackfillRetryAfterPausesOtherDatasourceChunks(t *testing.T) 
 	second, err := claim(s.at.Add(2 * time.Minute))
 	if err != nil || second.ChunkID == first.ChunkID {
 		t.Fatalf("queued chunk did not resume after cooldown: %+v, %v", second, err)
+	}
+}
+
+func TestIntegrationBackfillPrioritizesActiveJobsAndEligibleGaps(t *testing.T) {
+	t.Parallel()
+	s := newSelfHealFixture(t, "backfill-priority", true)
+	ctx := t.Context()
+	start := s.at.Add(-12 * time.Hour)
+	if _, err := s.conn.Exec(ctx, `UPDATE almanac_sli_measurements SET effective_from=$2 WHERE sli_id=$1`, s.sliID, start); err != nil {
+		t.Fatal(err)
+	}
+	// Leave the oldest gap recoverable, followed by alternating active and failed ranges.
+	if _, err := s.conn.Exec(ctx, `
+WITH jobs AS (
+ INSERT INTO almanac_backfill_jobs(sli_id,requested_start,requested_end,request_key,created_at)
+ SELECT $1,$2::timestamptz+i*interval '1 min',$2::timestamptz+(i+1)*interval '1 min',i::text,$2::timestamptz+i*interval '1 min'
+ FROM generate_series(1,240) i RETURNING *
+)
+INSERT INTO almanac_backfill_chunks(job_id,sli_id,measurement_revision,agent_id,range_start,range_end,cadence_seconds,next_attempt_at,source_version,state,finished_at,reason)
+SELECT j.id,j.sli_id,m.revision,d.agent_id,j.requested_start,j.requested_end,60,j.created_at,d.historical_configuration_version,
+ CASE WHEN j.request_key::int%2=0 THEN 'failed' ELSE 'queued' END,
+ CASE WHEN j.request_key::int%2=0 THEN j.created_at END,
+ CASE WHEN j.request_key::int%2=0 THEN 'deadline' END
+FROM jobs j JOIN almanac_sli_measurements m ON m.sli_id=j.sli_id JOIN almanac_datasources d ON d.id=m.datasource_id`, s.sliID, start); err != nil {
+		t.Fatal(err)
+	}
+	proof := DatasourceProof{SessionVerifier: s.f.verifier}
+	jobs, err := ListBackfills(ctx, s.f.databaseURL, proof, s.sliID, s.clock)
+	if err != nil || len(jobs) != 20 {
+		t.Fatalf("jobs = %d, %v", len(jobs), err)
+	}
+	for _, job := range jobs {
+		if job.State != "queued" {
+			t.Errorf("finished job displaced active work")
+			break
+		}
+	}
+	preview, err := RequestBackfill(ctx, s.f.databaseURL, BackfillRequest{Proof: proof, SLIID: s.sliID, Start: start, End: start.Add(241 * time.Minute), RequestKey: "priority", Preview: true, Now: s.clock})
+	if err != nil || preview.Plan == nil || preview.Plan.Eligible != 1 || len(preview.Plan.Gaps) != 200 || preview.Plan.Gaps[0].State != "eligible" {
+		t.Fatalf("oldest eligible gap missing from bounded preview, err %v", err)
 	}
 }

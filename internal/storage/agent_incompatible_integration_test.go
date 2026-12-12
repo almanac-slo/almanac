@@ -88,6 +88,14 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 		t.Fatalf("heartbeat timestamp preservation fixture incomplete: %+v", connected.Runtime)
 	}
 
+	if _, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
+		ownershipVerifier(proof), 0, clock); err != nil {
+		t.Fatal(err)
+	}
+	if tied := read(now); tied.Runtime == nil || tied.Runtime.Reachability != "connected" {
+		t.Fatalf("equal attempt superseded heartbeat: %+v", tied.Runtime)
+	}
+
 	// Generation zero with the matching proof is allowed for a lost-welcome
 	// replay; it represents the same owner, not a copied-token takeover.
 	now = now.Add(time.Second)

@@ -97,3 +97,10 @@ func TestMigrationSQLStateDiagnosticRejectsUntrustedText(t *testing.T) {
 		}
 	}
 }
+
+func TestSliIncompatibleAttemptMustBeNewer(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	if got := sliAgentReachability(true, timestamp(now), timestamp(now), timestamp(now), now); got != "connected" {
+		t.Fatalf("equal timestamps gave %q", got)
+	}
+}

@@ -79,7 +79,7 @@ func (q *Queries) DeferCurrentPreparation(ctx context.Context, arg DeferCurrentP
 }
 
 const getPublishedCurrentProjection = `-- name: GetPublishedCurrentProjection :one
-SELECT s.id AS slo_id, ((p.payload-'budget_sparkline'-'budget_history_generation'-'budget_history_state') ||
+SELECT s.id AS slo_id, ((CASE WHEN p.performance_complete THEN p.payload END-'budget_sparkline'-'budget_history_generation'-'budget_history_state') ||
        jsonb_build_object('slo',(p.payload->'slo')||jsonb_build_object(
            'display_name',s.display_name,'version',s.version::text,'updated_at',s.updated_at,
            'service_display_name',service.display_name,'sli_display_name',measurement.display_name)))::jsonb AS payload,
