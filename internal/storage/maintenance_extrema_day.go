@@ -52,7 +52,7 @@ func composeMaintenanceExtremaDay(ctx context.Context, row dbgen.GetSloRow, base
 		}
 		input := base
 		input.RetentionStart = part.RetentionStart
-		first, final := floorSliBoundary(hour, base.Cadence).Add(base.Cadence), floorSliBoundary(hourEnd, base.Cadence)
+		first, final := sli.FloorBoundary(hour, base.Cadence).Add(base.Cadence), sli.FloorBoundary(hourEnd, base.Cadence)
 		for laneIndex, lane := range part.Lanes.list() {
 			duration := [4]time.Duration{base.Duration, base.Cadence, time.Hour, 6 * time.Hour}[laneIndex]
 			if duration%base.Cadence != 0 {
@@ -77,7 +77,7 @@ func composeMaintenanceExtremaDay(ctx context.Context, row dbgen.GetSloRow, base
 			window := input
 			window.Duration = duration
 			for _, mark := range lane.Marks {
-				if !mark.At.Equal(floorSliBoundary(mark.At, base.Cadence)) {
+				if !mark.At.Equal(sli.FloorBoundary(mark.At, base.Cadence)) {
 					return extremaLanes{}, ErrDerivedFailed
 				}
 				if err := mark.validateMaintenanceRowAuthority(window, part.Row); err != nil {
@@ -132,7 +132,7 @@ func composeMaintenanceExtremaDay(ctx context.Context, row dbgen.GetSloRow, base
 			lane.Marks[i] = mark
 		}
 	}
-	if last == nil || !last.At.Equal(floorSliBoundary(end, base.Cadence)) {
+	if last == nil || !last.At.Equal(sli.FloorBoundary(end, base.Cadence)) {
 		return extremaLanes{}, ErrDerivedPending
 	}
 	last.Labels = slices.Clone(last.Labels)

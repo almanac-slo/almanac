@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -20,73 +21,53 @@ func (r *Runtime) DerivedWork(logger *slog.Logger, clock func() time.Time) func(
 
 // runDerivedTurn returns the next metrics deadline and scheduler wakeup.
 func (r *Runtime) runDerivedTurn(ctx context.Context, logger *slog.Logger, clock func() time.Time, nextMetrics time.Time) (time.Time, time.Time) {
-	now := clock().UTC()
 	if profile := r.maintenanceConsumers.Load(); profile != nil && profile.pauseSource != nil && profile.pauseSource() {
-		return nextMetrics, now.Add(time.Second)
+		return nextMetrics, clock().UTC().Add(time.Second)
 	}
+	work := processing.DerivedWork{
+		Due: func(now, metricsAt time.Time) (processing.Due, error) {
+			due, err := r.readDerivedDue(ctx, now, metricsAt)
+			if err != nil && ctx.Err() == nil {
+				logger.ErrorContext(ctx, "derived scheduling failed", "error", derivedErrorDetail(err))
+			}
+			return due, err
+		},
+		Rebuild: func() bool {
+			count, sourceErr := r.rebuildDerivedBatch(ctx, clock)
+			if sourceErr != nil && ctx.Err() == nil && !derivedTemporary(ctx, sourceErr) {
+				r.metrics.preparationErrors[0].Add(1)
+				logger.ErrorContext(ctx, "derived aggregate rebuild failed", "error", derivedErrorDetail(sourceErr))
+			}
+			return count == 100 && sourceErr == nil
+		},
+		Refresh: func() {
+			if err := r.refreshCurrentProjections(ctx, clock); err != nil && ctx.Err() == nil && !derivedTemporary(ctx, err) {
+				logger.ErrorContext(ctx, "current SLO preparation failed", "error", derivedErrorDetail(err))
+			}
+		},
+		Sample: func(now time.Time) {
+			if err := r.sampleDerivedMetrics(ctx, now); err != nil && ctx.Err() == nil {
+				logger.ErrorContext(ctx, "derived metrics sampling failed", "error", derivedErrorDetail(err))
+			}
+		},
+		Repair: func() {
+			if r.claimReceiptRepair(clock().UTC()) {
+				if _, err := r.repairCanonicalReceipt(ctx); err != nil && ctx.Err() == nil && !derivedTemporary(ctx, err) {
+					logger.ErrorContext(ctx, "canonical receipt repair failed", "error", derivedErrorDetail(err))
+				}
+			}
+		},
+	}
+	return work.Turn(ctx, clock, nextMetrics)
+}
+
+func (r *Runtime) readDerivedDue(ctx context.Context, now, metricsAt time.Time) (processing.Due, error) {
 	conn, err := r.Acquire(ctx, DerivedTraffic)
 	if err != nil {
-		if ctx.Err() == nil {
-			logger.ErrorContext(ctx, "derived scheduling failed", "error", derivedErrorDetail(err))
-		}
-		return nextMetrics, now.Add(time.Second)
+		return processing.Due{}, err
 	}
-	due, err := dbgen.New(conn).ReadDerivedDue(ctx, dbgen.ReadDerivedDueParams{Now: timestamp(now), CalculationVersion: operationalCalculationVersion, MetricsAt: timestamp(nextMetrics)})
-	conn.Release()
-	if err != nil {
-		if ctx.Err() == nil {
-			logger.ErrorContext(ctx, "derived scheduling failed", "error", derivedErrorDetail(err))
-		}
-		return nextMetrics, now.Add(time.Second)
-	}
-	moreSource := false
-	if due.AggregateDue {
-		count, sourceErr := r.rebuildDerivedBatch(ctx, clock)
-		if sourceErr != nil && ctx.Err() == nil && !derivedTemporary(ctx, sourceErr) {
-			r.metrics.preparationErrors[0].Add(1)
-			logger.ErrorContext(ctx, "derived aggregate rebuild failed", "error", derivedErrorDetail(sourceErr))
-		}
-		moreSource = count == 100 && sourceErr == nil
-		// A source batch can publish prerequisites or cross a current deadline.
-		// Re-read eligibility after releasing its connection, even on failure.
-		now = clock().UTC()
-		conn, err := r.Acquire(ctx, DerivedTraffic)
-		if err != nil {
-			if ctx.Err() == nil {
-				logger.ErrorContext(ctx, "derived scheduling failed", "error", derivedErrorDetail(err))
-			}
-			return nextMetrics, now.Add(time.Second)
-		}
-		due, err = dbgen.New(conn).ReadDerivedDue(ctx, dbgen.ReadDerivedDueParams{Now: timestamp(now), CalculationVersion: operationalCalculationVersion, MetricsAt: timestamp(nextMetrics)})
-		conn.Release()
-		if err != nil {
-			if ctx.Err() == nil {
-				logger.ErrorContext(ctx, "derived scheduling failed", "error", derivedErrorDetail(err))
-			}
-			return nextMetrics, now.Add(time.Second)
-		}
-	}
-	if due.CurrentDue {
-		if err := r.refreshCurrentProjections(ctx, clock); err != nil && ctx.Err() == nil && !derivedTemporary(ctx, err) {
-			logger.ErrorContext(ctx, "current SLO preparation failed", "error", derivedErrorDetail(err))
-		}
-	}
-	if due.MetricsDue {
-		if err := r.sampleDerivedMetrics(ctx, now); err != nil && ctx.Err() == nil {
-			logger.ErrorContext(ctx, "derived metrics sampling failed", "error", derivedErrorDetail(err))
-		}
-		nextMetrics = now.Add(30 * time.Second)
-	}
-	// Optional legacy metadata repair follows source/current/metrics work and
-	// cannot turn a busy source loop into an unbounded repair drain.
-	if ctx.Err() == nil && r.claimReceiptRepair(clock().UTC()) {
-		if _, err := r.repairCanonicalReceipt(ctx); err != nil && ctx.Err() == nil && !derivedTemporary(ctx, err) {
-			logger.ErrorContext(ctx, "canonical receipt repair failed", "error", derivedErrorDetail(err))
-		}
-	}
-	// A full source batch must not skip current work or metrics before draining more.
-	if moreSource {
-		return nextMetrics, now
-	}
-	return nextMetrics, maxTime(due.NextDue.Time, now.Add(10*time.Millisecond))
+	defer conn.Release()
+	due, err := dbgen.New(conn).ReadDerivedDue(ctx, dbgen.ReadDerivedDueParams{Now: timestamp(now), CalculationVersion: operationalCalculationVersion, MetricsAt: timestamp(metricsAt)})
+
+	return processing.Due{Aggregate: due.AggregateDue, Current: due.CurrentDue, Metrics: due.MetricsDue, Next: due.NextDue.Time}, err
 }

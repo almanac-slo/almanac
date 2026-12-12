@@ -3,16 +3,18 @@ package storage
 import (
 	"context"
 	"errors"
+	"time"
+
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"time"
 )
 
 // Execute one immutable day target. Read/calculation releases its RR connection
 // before RC resource capture and publication; the outer worker owns the ACK.
 func (r *Runtime) executeMaintenanceExtremaDay(ctx context.Context, job dbgen.AlmanacMaintenancePreparation, o maintenancePreparationTurnOptions, clock func() time.Time) (string, error) {
-	if r == nil || clock == nil || !o.valid() || job.Kind != "extrema_day" || !job.SloID.Valid || !job.SliID.Valid || !job.BuildID.Valid || !job.DefinitionRevision.Valid || job.DefinitionRevision.Int64 < 1 || !job.MeasurementRevision.Valid || job.MeasurementRevision.Int64 < 1 || !job.SourceGeneration.Valid || job.SourceGeneration.Int64 < 0 || !job.HourStart.Valid || !validMaintenanceTime(job.HourStart.Time) || !job.HourStart.Time.Equal(job.HourStart.Time.Truncate(24*time.Hour)) || !validMaintenanceTime(job.HourStart.Time.Add(24*time.Hour)) || job.SecondBuild.Valid {
+	if r == nil || clock == nil || !o.valid() || job.Kind != "extrema_day" || !job.SloID.Valid || !job.SliID.Valid || !job.BuildID.Valid || !job.DefinitionRevision.Valid || job.DefinitionRevision.Int64 < 1 || !job.MeasurementRevision.Valid || job.MeasurementRevision.Int64 < 1 || !job.SourceGeneration.Valid || job.SourceGeneration.Int64 < 0 || !job.HourStart.Valid || !maintenance.ValidTime(job.HourStart.Time) || !job.HourStart.Time.Equal(job.HourStart.Time.Truncate(24*time.Hour)) || !maintenance.ValidTime(job.HourStart.Time.Add(24*time.Hour)) || job.SecondBuild.Valid {
 		return "", ErrMaintenanceInvalid
 	}
 	now := normalizedAgentNow(clock)

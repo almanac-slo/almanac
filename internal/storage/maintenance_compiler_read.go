@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -23,7 +24,7 @@ type maintenanceCoverage struct {
 // Two predecessor seeks replace scanning a fragmented population for duration.
 func readMaintenanceCoverage(ctx context.Context, q *dbgen.Queries, id pgtype.UUID, start, end time.Time) (maintenanceCoverage, error) {
 	var empty maintenanceCoverage
-	if !id.Valid || !validMaintenanceTime(start) || !validMaintenanceTime(end) || !start.Before(end) {
+	if !id.Valid || !maintenance.ValidTime(start) || !maintenance.ValidTime(end) || !start.Before(end) {
 		return empty, ErrMaintenanceInvalid
 	}
 	b, err := q.ReadMaintenanceBuild(ctx, id)

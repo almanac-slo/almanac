@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"go.opentelemetry.io/otel/attribute"
@@ -32,7 +33,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 	var err error
 	parts := make([]retainedReadPart, 0, len(plan.stored))
 	valid := maxTime(base.ValidFrom, base.SliValidFrom)
-	unobservedThrough := maxTime(valid, ceilSliBoundary(base.RetentionStart, base.Cadence))
+	unobservedThrough := maxTime(valid, sli.CeilBoundary(base.RetentionStart, base.Cadence))
 	for _, part := range plan.stored {
 		if part.end.After(valid) {
 			parts = append(parts, part)
@@ -89,17 +90,17 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 			return err
 		}
 		// The first partial day displays only endpoints produced after activation.
-		if !plan.partialDay.IsZero() && !part.start.Before(plan.partialDay) && !part.end.After(ceilSliBoundary(valid, base.Cadence)) {
+		if !plan.partialDay.IsZero() && !part.start.Before(plan.partialDay) && !part.end.After(sli.CeilBoundary(valid, base.Cadence)) {
 			r.readySeconds += int64(part.end.Sub(part.start) / time.Second)
 			continue
 		}
 		var tile projection.Tile
 		row := stored[part]
 		switch {
-		case !floorSliBoundary(part.end, base.Cadence).After(floorSliBoundary(part.start, base.Cadence)):
+		case !sli.FloorBoundary(part.end, base.Cadence).After(sli.FloorBoundary(part.start, base.Cadence)):
 		case row.Ready:
 			tile, err = r.decode(ctx, base, part, row)
-		case !floorSliBoundary(part.end, base.Cadence).After(valid) || !row.RetentionStart.Valid && !floorSliBoundary(part.end, base.Cadence).After(unobservedThrough):
+		case !sli.FloorBoundary(part.end, base.Cadence).After(valid) || !row.RetentionStart.Valid && !sli.FloorBoundary(part.end, base.Cadence).After(unobservedThrough):
 			tile, err = r.beforeValidity(ctx, base, part)
 		case row.Failing:
 			r.failed = true
@@ -124,7 +125,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 			lanes := [4]*[]projection.Sample{&tile.Budget, &tile.Attainment, &tile.Burn1h, &tile.Burn6h}
 			for _, lane := range lanes {
 				first := 0
-				for first < len(*lane) && !(*lane)[first].EvaluationAt.After(ceilSliBoundary(valid, base.Cadence)) {
+				for first < len(*lane) && !(*lane)[first].EvaluationAt.After(sli.CeilBoundary(valid, base.Cadence)) {
 					first++
 				}
 				*lane = (*lane)[first:]
@@ -163,8 +164,8 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 	for _, part := range plan.days {
 		var day projection.DailyComplianceDay
 		row := stored[part]
-		if !floorSliBoundary(part.end, base.Cadence).After(valid) || !row.RetentionStart.Valid && !floorSliBoundary(part.end, base.Cadence).After(unobservedThrough) {
-			value, err := evaluateOperationalAt(ctx, base, floorSliBoundary(part.end, base.Cadence), base.Duration)
+		if !sli.FloorBoundary(part.end, base.Cadence).After(valid) || !row.RetentionStart.Valid && !sli.FloorBoundary(part.end, base.Cadence).After(unobservedThrough) {
+			value, err := evaluateOperationalAt(ctx, base, sli.FloorBoundary(part.end, base.Cadence), base.Duration)
 			if err != nil {
 				return err
 			}
@@ -172,7 +173,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 		} else if row.Ready {
 			var lanes extremaLanes
 			if unmarshalReceiptMetadata(row.Lanes, &lanes) != nil || lanes.Compliance == nil || !lanes.Compliance.DayEnd.Equal(part.end) ||
-				!lanes.Compliance.Mark.At.Equal(floorSliBoundary(part.end, base.Cadence)) || !row.RetentionStart.Valid {
+				!lanes.Compliance.Mark.At.Equal(sli.FloorBoundary(part.end, base.Cadence)) || !row.RetentionStart.Valid {
 				return ErrDerivedFailed
 			}
 			input := base
@@ -220,7 +221,7 @@ func (r *extremaReader) decode(ctx context.Context, base slo.WindowInput, part r
 		(time.Hour%base.Cadence == 0) != (lanes.Burn1h != nil) || (6*time.Hour%base.Cadence == 0) != (lanes.Burn6h != nil) {
 		return projection.Tile{}, ErrDerivedFailed
 	}
-	if floorSliBoundary(part.end, base.Cadence).After(floorSliBoundary(part.start, base.Cadence)) && len(lanes.Window.Marks) == 0 {
+	if sli.FloorBoundary(part.end, base.Cadence).After(sli.FloorBoundary(part.start, base.Cadence)) && len(lanes.Window.Marks) == 0 {
 		return projection.Tile{}, ErrDerivedFailed
 	}
 	base.RetentionStart = row.RetentionStart.Time.UTC()
@@ -258,7 +259,7 @@ func (r *extremaReader) livePoints(ctx context.Context, base slo.WindowInput, st
 }
 
 func (r *extremaReader) live(ctx context.Context, base slo.WindowInput, part retainedReadPart) (projection.Tile, error) {
-	points, err := r.livePoints(ctx, base, floorSliBoundary(part.start, base.Cadence), floorSliBoundary(part.end, base.Cadence))
+	points, err := r.livePoints(ctx, base, sli.FloorBoundary(part.start, base.Cadence), sli.FloorBoundary(part.end, base.Cadence))
 	if err != nil {
 		return projection.Tile{}, err
 	}
@@ -281,7 +282,7 @@ func planExtremaRead(input slo.WindowInput, bound operationalBounds) (extremaRea
 	plan := extremaReadPlan{}
 	var graph []retainedReadPart
 	for _, part := range parts {
-		if part.resolution == 86400 && part.start.Before(valid) && floorSliBoundary(part.end, input.Cadence).After(ceilSliBoundary(valid, input.Cadence)) {
+		if part.resolution == 86400 && part.start.Before(valid) && sli.FloorBoundary(part.end, input.Cadence).After(sli.CeilBoundary(valid, input.Cadence)) {
 			// Hourly marks preserve the first eligible endpoint even when the
 			// daily reducer discarded transitions before activation.
 			for start := part.start; start.Before(part.end); start = start.Add(time.Hour) {
@@ -337,7 +338,7 @@ func planExtremaRead(input slo.WindowInput, bound operationalBounds) (extremaRea
 	live := 1
 	for _, part := range parts {
 		if part.resolution == 0 {
-			live += int(floorSliBoundary(part.end, input.Cadence).Sub(floorSliBoundary(part.start, input.Cadence)) / input.Cadence)
+			live += int(sli.FloorBoundary(part.end, input.Cadence).Sub(sli.FloorBoundary(part.start, input.Cadence)) / input.Cadence)
 		}
 	}
 	if live > 7200 {

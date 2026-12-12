@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -22,7 +23,7 @@ type maintenancePreparationTurnOptions struct {
 type maintenancePreparationTurnResult struct{ Claimed, Complete, Pending, Unavailable, Obsolete, Failed, Stale int }
 
 func (o maintenancePreparationTurnOptions) valid() bool {
-	if o.MaxLive < 0 || o.MaxHistorical < 0 || o.MaxLive+o.MaxHistorical < 1 || o.MaxLive > 1000 || o.MaxHistorical > 1000 || o.Concurrency < 1 || o.Concurrency > 2 || o.PageLimit < 1 || o.PageLimit > 1000 || o.MaxAttempts < 1 || o.MaxAttempts > 1000 || !validMaintenanceTime(o.RetentionStart) {
+	if o.MaxLive < 0 || o.MaxHistorical < 0 || o.MaxLive+o.MaxHistorical < 1 || o.MaxLive > 1000 || o.MaxHistorical > 1000 || o.Concurrency < 1 || o.Concurrency > 2 || o.PageLimit < 1 || o.PageLimit > 1000 || o.MaxAttempts < 1 || o.MaxAttempts > 1000 || !maintenance.ValidTime(o.RetentionStart) {
 		return false
 	}
 	if o.Lease > 5*time.Minute || o.OperationBudget > 5*time.Second || o.OperationBudget > o.Lease || o.PendingRetry > 24*time.Hour || o.FailureRetry > 24*time.Hour {

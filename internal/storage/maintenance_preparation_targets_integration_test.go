@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -444,14 +445,14 @@ func TestIntegrationMaintenanceUpgradePreservesUnknownHistoricalGrid(t *testing.
 	straddling := input
 	straddling.IdempotencyKey = "published-straddling-grid"
 	straddling.Start = f.at.Add(30 * time.Minute)
-	straddling.End = ceilSliBoundary(scheduledClock.Add(time.Hour), time.Minute)
+	straddling.End = sli.CeilBoundary(scheduledClock.Add(time.Hour), time.Minute)
 	allWindow, err := CreateMaintenance(t.Context(), f.f.databaseURL, straddling)
 	if err != nil {
 		t.Fatal(err)
 	}
 	straddling.IdempotencyKey = "published-after-grid-switch"
 	straddling.Start = f.at.Add(35 * time.Minute)
-	if ceilSliBoundary(straddling.Start, 61*time.Second).Unix()%60 == 0 {
+	if sli.CeilBoundary(straddling.Start, 61*time.Second).Unix()%60 == 0 {
 		straddling.Start = straddling.Start.Add(time.Minute)
 	}
 	laterWindow, err := CreateMaintenance(t.Context(), f.f.databaseURL, straddling)
@@ -567,7 +568,7 @@ func TestIntegrationMaintenanceUpgradePreservesUnknownHistoricalGrid(t *testing.
 	// A window published on the old 60s grid spans the repair. The known
 	// 67s grid must take effect immediately, including a later departure.
 	const currentCadence = 67 * time.Second
-	firstKnown := ceilSliBoundary(repairedAt, currentCadence)
+	firstKnown := sli.CeilBoundary(repairedAt, currentCadence)
 	departure := firstKnown.Add(4 * currentCadence)
 	f.now = departure
 	stage(4, 67, departure, unselected.ID)
@@ -586,9 +587,9 @@ func TestIntegrationMaintenanceUpgradePreservesUnknownHistoricalGrid(t *testing.
 		{allWindow, time.Minute},
 		{laterWindow, 61 * time.Second},
 	} {
-		oldFirst := ceilSliBoundary(legacyScope.window.Start, legacyScope.cadence)
+		oldFirst := sli.CeilBoundary(legacyScope.window.Start, legacyScope.cadence)
 		assertProjectedMaintenanceCoverage(t, f, legacyScope.window.ID,
-			[2]time.Time{oldFirst, floorSliBoundary(repairedAt, legacyScope.cadence)},
+			[2]time.Time{oldFirst, sli.FloorBoundary(repairedAt, legacyScope.cadence)},
 			[2]time.Time{firstKnown, departure},
 		)
 	}
@@ -621,7 +622,7 @@ func TestIntegrationMaintenanceUpgradeIntersectsAmbiguousPublishedGrids(t *testi
 	}
 	input := f.input("ambiguous-published-coverage")
 	input.ScopeKind, input.SloIDs = MaintenanceScopeAllServices, nil
-	input.Start = ceilSliBoundary(f.at.Add(20*time.Minute), 120*time.Second)
+	input.Start = sli.CeilBoundary(f.at.Add(20*time.Minute), 120*time.Second)
 	input.End = input.Start.Add(10 * time.Minute)
 	window, err := CreateMaintenance(t.Context(), f.f.databaseURL, input)
 	if err != nil {
@@ -675,7 +676,7 @@ func TestIntegrationMaintenanceUpgradeReprojectsAfterReturnToOriginalGrid(t *tes
 	if err := f.conn.QueryRow(t.Context(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		t.Fatal(err)
 	}
-	base := ceilSliBoundary(now.Add(time.Hour), 120*time.Second)
+	base := sli.CeilBoundary(now.Add(time.Hour), 120*time.Second)
 	input := f.input("legacy-reverted-grid")
 	input.ScopeKind, input.SloIDs = MaintenanceScopeAllServices, nil
 	input.Start, input.End = base.Add(time.Minute), base.Add(4*time.Minute)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -14,7 +15,7 @@ import (
 func TestOperationalPeriodsUseServerBoundsAndPreserveExplicitRequests(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 34, 56, 0, time.UTC)
 	cadence := 7 * time.Minute
-	end := floorSliBoundary(now, cadence)
+	end := sli.FloorBoundary(now, cadence)
 	for _, test := range []struct {
 		period string
 		window int64
@@ -27,7 +28,7 @@ func TestOperationalPeriodsUseServerBoundsAndPreserveExplicitRequests(t *testing
 		t.Run(test.period+"/"+time.Duration(test.window*int64(time.Second)).String(), func(t *testing.T) {
 			input := OperationalDetailInput{Period: test.period, Now: func() time.Time { return now }}
 			got, err := resolveOperationalBounds(input, cadence, test.window)
-			start := ceilSliBoundary(end.Add(-time.Duration(test.days)*24*time.Hour), cadence)
+			start := sli.CeilBoundary(end.Add(-time.Duration(test.days)*24*time.Hour), cadence)
 			if err != nil || !got.requestedAt.Equal(now) || !got.end.Equal(end) || !got.start.Equal(start) || got.end.Sub(got.start) > 365*24*time.Hour {
 				t.Fatalf("period %q: %+v, %v", test.period, got, err)
 			}
@@ -39,7 +40,7 @@ func TestOperationalPeriodsUseServerBoundsAndPreserveExplicitRequests(t *testing
 	}
 	base := OperationalDetailInput{Now: func() time.Time { return now }}
 	legacy, err := resolveOperationalBounds(base, cadence, 0)
-	if err != nil || !legacy.start.Equal(floorSliBoundary(end.Add(-7*24*time.Hour), cadence)) {
+	if err != nil || !legacy.start.Equal(sli.FloorBoundary(end.Add(-7*24*time.Hour), cadence)) {
 		t.Fatalf("legacy default changed: %+v, %v", legacy, err)
 	}
 	for _, invalid := range []OperationalDetailInput{

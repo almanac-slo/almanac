@@ -215,7 +215,7 @@ func CreateObjective(ctx context.Context, databaseURL string, input CreateObject
 			_, offset := input.EvaluationValidFrom.Zone()
 			validFrom = input.EvaluationValidFrom.UTC()
 			cadence := time.Duration(measurement.PollingIntervalSeconds) * time.Second
-			if offset != 0 || validFrom.IsZero() || validFrom.Nanosecond()%1000 != 0 || !floorSliBoundary(validFrom, cadence).Equal(validFrom) || validFrom.Before(measurement.EffectiveFrom.Time) || validFrom.Before(ceilSliBoundary(now.Add(-sli.ObservationRetention), cadence)) || validFrom.After(now) {
+			if offset != 0 || validFrom.IsZero() || validFrom.Nanosecond()%1000 != 0 || !sli.FloorBoundary(validFrom, cadence).Equal(validFrom) || validFrom.Before(measurement.EffectiveFrom.Time) || validFrom.Before(sli.CeilBoundary(now.Add(-sli.ObservationRetention), cadence)) || validFrom.After(now) {
 				return service, objective, ErrObjectiveHistoricalStart
 			}
 			actor = authTx.user.ID

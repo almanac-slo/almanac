@@ -91,7 +91,7 @@ func (r *Runtime) buildSloExtrema(ctx context.Context, clock func() time.Time) (
 	} else if err != nil {
 		return true, err
 	}
-	retention := ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second)
+	retention := sli.CeilBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second)
 	built := maxTime(work.BuiltThrough.Time, retention.Truncate(time.Hour))
 	start := built
 	if work.DirtyFrom.Valid && work.DirtyFrom.Time.Before(start) {
@@ -99,7 +99,7 @@ func (r *Runtime) buildSloExtrema(ctx context.Context, clock func() time.Time) (
 	}
 	end := extremaBuildEnd(start, closed, time.Duration(row.RollingWindowSeconds)*time.Second, time.Duration(row.CadenceSeconds)*time.Second)
 	if work.DirtyFrom.Valid && !start.Before(work.DirtyFrom.Time) && work.DirtyTo.Time.Before(end) {
-		end = ceilSliBoundary(work.DirtyTo.Time, time.Hour)
+		end = sli.CeilBoundary(work.DirtyTo.Time, time.Hour)
 	}
 	facts = derivedFactsRange{sli: row.SliID, revision: row.MeasurementRevision, from: start.Add(-max(time.Duration(row.RollingWindowSeconds)*time.Second, 6*time.Hour)), to: end}
 	base := extremaWindowInput(row, source, now, retention)
@@ -255,7 +255,7 @@ func buildExtremaHour(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow
 	}
 	durations := retainedRepairDurations(base.Duration, base.Cadence)
 	var inputs []slo.WindowInput
-	for at := floorSliBoundary(start, base.Cadence).Add(base.Cadence); !at.After(end); at = at.Add(base.Cadence) {
+	for at := sli.FloorBoundary(start, base.Cadence).Add(base.Cadence); !at.After(end); at = at.Add(base.Cadence) {
 		for _, duration := range durations {
 			input := base
 			input.At, input.Duration = at, duration
@@ -386,7 +386,7 @@ func buildExtremaDay(ctx context.Context, q *dbgen.Queries, work dbgen.ClaimSloE
 			}
 		}
 	}
-	if last == nil || !last.At.Equal(floorSliBoundary(end, base.Cadence)) {
+	if last == nil || !last.At.Equal(sli.FloorBoundary(end, base.Cadence)) {
 		return ErrDerivedPending
 	}
 	lanes.Compliance = &extremaCompliance{DayEnd: end, Mark: *last}

@@ -53,8 +53,8 @@ func ReadSliMeasurementChart(ctx context.Context, databaseURL string, runtime *R
 	}
 	current := authTx.started
 	cadence := time.Duration(definition.PollingIntervalSeconds) * time.Second
-	end := floorSliBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
-	start := maxTime(end.Add(-(span/cadence)*cadence), ceilSliBoundary(current.Add(-sli.ObservationRetention), cadence), ceilSliBoundary(definition.EffectiveFrom.Time, cadence))
+	end := sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
+	start := maxTime(end.Add(-(span/cadence)*cadence), sli.CeilBoundary(current.Add(-sli.ObservationRetention), cadence), sli.CeilBoundary(definition.EffectiveFrom.Time, cadence))
 	width := max(1, (span/cadence+sliChartMaxBuckets-1)/sliChartMaxBuckets) * cadence
 	result := SliMeasurementChart{BucketSeconds: int(width / time.Second), Buckets: []projection.SliMeasurementBucket{}}
 	if definition.ActivatedAt.Valid && end.After(start) {

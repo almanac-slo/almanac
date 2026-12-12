@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -63,11 +64,11 @@ func TestIntegrationMaintenanceEvaluationSeventySecondInterior(t *testing.T) {
 	f := maintenanceFixture{selfHealFixture: s, ids: []string{id}, proof: DatasourceProof{SessionVerifier: verifier}}
 	// The independent fixture explicitly chooses one full common-grid block,
 	// not an hour rounded on only one of the two grids: 7h / 70s = 360 starts.
-	start := ceilSliBoundary(f.at, 7*time.Hour)
+	start := sli.CeilBoundary(f.at, 7*time.Hour)
 	end := start.Add(7 * time.Hour)
 	hour := start.Add(2 * time.Hour)
 	m := f.input("interior-mask")
-	m.Start = ceilSliBoundary(hour.Add(10*time.Minute), cadence)
+	m.Start = sli.CeilBoundary(hour.Add(10*time.Minute), cadence)
 	m.End = m.Start.Add(7 * cadence)
 	if _, err := CreateMaintenance(t.Context(), f.f.databaseURL, m); err != nil {
 		t.Fatal(err)

@@ -62,7 +62,7 @@ func TestIntegrationMaintenanceExtremaProducerGrids(t *testing.T) {
 				input := base
 				input.Duration = []time.Duration{base.Duration, cadence, time.Hour, 6 * time.Hour}[index]
 				var values []slo.WindowResult
-				for at := floorSliBoundary(h.HourStart, cadence).Add(cadence); !at.After(h.HourStart.Add(time.Hour)); at = at.Add(cadence) {
+				for at := sli.FloorBoundary(h.HourStart, cadence).Add(cadence); !at.After(h.HourStart.Add(time.Hour)); at = at.Add(cadence) {
 					input.At = at
 					values = append(values, evaluationRawWindow(t, input, mask))
 				}
@@ -79,12 +79,12 @@ func TestIntegrationMaintenanceExtremaProducerGrids(t *testing.T) {
 					}
 				}
 			}
-			start := floorSliBoundary(h.HourStart, cadence)
+			start := sli.FloorBoundary(h.HourStart, cadence)
 			points, err := buildMaintenanceRetainedRepairPoints(t.Context(), session, row, source, start, h.HourStart.Add(time.Hour), f.now)
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantPoints := int(floorSliBoundary(h.HourStart.Add(time.Hour), cadence).Sub(start) / cadence)
+			wantPoints := int(sli.FloorBoundary(h.HourStart.Add(time.Hour), cadence).Sub(start) / cadence)
 			if len(points) != wantPoints {
 				t.Fatalf("points=%d want=%d", len(points), wantPoints)
 			}

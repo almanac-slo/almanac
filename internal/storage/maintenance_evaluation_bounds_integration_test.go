@@ -8,13 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
 func TestIntegrationMaintenanceEvaluationEdgeOverflow(t *testing.T) {
 	t.Parallel()
 	f, h, _ := hourGridFixture(t, 15*time.Second)
-	at := ceilSliBoundary(h.HourStart.Add(30*time.Minute), 15*time.Second)
+	at := sli.CeilBoundary(h.HourStart.Add(30*time.Minute), 15*time.Second)
 	// Corrupt fixture deliberately exceeds the admitted physical start count;
 	// even failed rows count before any outcome/grid filtering.
 	if _, err := execObservationFixture(t, f.conn, f.sliID, `INSERT INTO almanac_sli_observations(interval_start,sli_id,measurement_revision,outcome,good_count,total_count,result_digest,missing_components,error_code,execution_id,delivery_id,agent_id,session_generation,configuration_revision,lease_id,agent_created_at,recorded_at)

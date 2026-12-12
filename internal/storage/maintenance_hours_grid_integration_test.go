@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -21,8 +22,8 @@ func hourGridFixture(t *testing.T, cadence time.Duration) (maintenanceFixture, m
 	f := maintenanceFixture{selfHealFixture: s, ids: []string{id}, proof: DatasourceProof{SessionVerifier: verifier}}
 	h := s.historyStart.Add(time.Hour).Truncate(time.Hour)
 	m := f.input("grid-mask")
-	m.Start = ceilSliBoundary(h.Add(10*time.Minute), cadence)
-	m.End = ceilSliBoundary(h.Add(20*time.Minute), cadence)
+	m.Start = sli.CeilBoundary(h.Add(10*time.Minute), cadence)
+	m.End = sli.CeilBoundary(h.Add(20*time.Minute), cadence)
 	if _, err := CreateMaintenance(t.Context(), f.f.databaseURL, m); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func TestIntegrationMaintenanceHourGridAndBound(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			start, end := ceilSliBoundary(in.HourStart, cadence), ceilSliBoundary(in.HourStart.Add(time.Hour), cadence)
+			start, end := sli.CeilBoundary(in.HourStart, cadence), sli.CeilBoundary(in.HourStart.Add(time.Hour), cadence)
 			var facts []slo.Observation
 			for at := start; at.Before(in.HourStart.Add(time.Hour)); at = at.Add(cadence) {
 				facts = append(facts, slo.Observation{Start: at, End: at.Add(cadence), Received: at.Add(cadence), Outcome: "observed", Good: "990", Total: "1000"})

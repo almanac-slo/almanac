@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -74,7 +76,7 @@ func reconcileMaintenanceRetainedBatch(ctx context.Context, tx pgx.Tx, inputs []
 	builds := map[int64]string{}
 	addProof := func(plan *maintenanceRetainedReusePlan, c int64, start, end time.Time) (int, error) {
 		key := maintenanceRetainedProofKey{computed: c, start: start.UTC(), end: end.UTC()}
-		if !validMaintenanceTime(key.start) || !validMaintenanceTime(key.end) || !key.start.Before(key.end) {
+		if !maintenance.ValidTime(key.start) || !maintenance.ValidTime(key.end) || !key.start.Before(key.end) {
 			return 0, ErrDerivedFailed
 		}
 		position, ok := positions[key]
@@ -93,7 +95,7 @@ func reconcileMaintenanceRetainedBatch(ctx context.Context, tx pgx.Tx, inputs []
 	}
 	for i, in := range inputs {
 		row, base := in.Row, in.Base
-		if row.Scope != scope || row.SourceGeneration < 0 || row.RequestedRevision < 0 || requestedRevision < row.RequestedRevision || base.Cadence <= 0 || base.Cadence%time.Microsecond != 0 || base.Duration <= 0 || !validMaintenanceTime(in.Start) || !validMaintenanceTime(in.End) || !in.Start.Before(in.End) {
+		if row.Scope != scope || row.SourceGeneration < 0 || row.RequestedRevision < 0 || requestedRevision < row.RequestedRevision || base.Cadence <= 0 || base.Cadence%time.Microsecond != 0 || base.Duration <= 0 || !maintenance.ValidTime(in.Start) || !maintenance.ValidTime(in.End) || !in.Start.Before(in.End) {
 			return nil, ErrMaintenanceInvalid
 		}
 		for _, lane := range in.Lanes.list() {
@@ -152,14 +154,14 @@ func reconcileMaintenanceRetainedBatch(ctx context.Context, tx pgx.Tx, inputs []
 			}
 			window := base
 			window.Duration = [4]time.Duration{base.Duration, base.Cadence, time.Hour, 6 * time.Hour}[laneIndex]
-			first, last := floorSliBoundary(in.Start, base.Cadence).Add(base.Cadence), floorSliBoundary(in.End, base.Cadence)
+			first, last := sli.FloorBoundary(in.Start, base.Cadence).Add(base.Cadence), sli.FloorBoundary(in.End, base.Cadence)
 			if first.After(last) && len(lane.Marks) > 0 {
 				return nil, ErrDerivedFailed
 			}
 			// Every evaluated endpoint has a window of at least one cadence. Their
 			// union is contiguous, even for non-hour-dividing grids. Original row R
 			// authenticates the selection; selected marks retain their own actual C.
-			if requestedRevision != row.RequestedRevision && !first.After(last) && ceilSliBoundary(maxTime(last.Add(-window.Duration), base.ValidFrom, base.SliValidFrom), base.Cadence).Before(last) {
+			if requestedRevision != row.RequestedRevision && !first.After(last) && sli.CeilBoundary(maxTime(last.Add(-window.Duration), base.ValidFrom, base.SliValidFrom), base.Cadence).Before(last) {
 				if _, err := addProof(plan, row.RequestedRevision, first.Add(-window.Duration), last); err != nil {
 					return nil, err
 				}
@@ -175,7 +177,7 @@ func reconcileMaintenanceRetainedBatch(ctx context.Context, tx pgx.Tx, inputs []
 		}
 		if plan.owned.Compliance != nil {
 			c := plan.owned.Compliance
-			if !validMaintenanceTime(c.DayEnd) || !c.Mark.At.Equal(floorSliBoundary(c.DayEnd, base.Cadence)) {
+			if !maintenance.ValidTime(c.DayEnd) || !c.Mark.At.Equal(sli.FloorBoundary(c.DayEnd, base.Cadence)) {
 				return nil, ErrDerivedFailed
 			}
 			if err := inspect(&c.Mark, base); err != nil {

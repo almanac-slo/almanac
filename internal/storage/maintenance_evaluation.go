@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -102,7 +104,7 @@ func evaluateMaintenanceWindows(ctx context.Context, tx pgx.Tx, in maintenanceEv
 	if len(all) == 0 {
 		return result, nil
 	}
-	if _, err = planMaintenanceWindows(ctx, all, in.Limits); err != nil {
+	if _, err = maintenance.PlanWindows(ctx, all, in.Limits); err != nil {
 		return
 	}
 	q := dbgen.New(tx)
@@ -143,7 +145,7 @@ func evaluateMaintenanceWindows(ctx context.Context, tx pgx.Tx, in maintenanceEv
 				work[i].windows = append(work[i].windows, window)
 			}
 		}
-		work[i].plan, err = planMaintenanceWindows(ctx, work[i].windows, in.Limits)
+		work[i].plan, err = maintenance.PlanWindows(ctx, work[i].windows, in.Limits)
 		if err != nil {
 			return
 		}
@@ -152,7 +154,7 @@ func evaluateMaintenanceWindows(ctx context.Context, tx pgx.Tx, in maintenanceEv
 		}
 	}
 
-	shared, err := planMaintenanceWindows(ctx, nonzero, in.Limits)
+	shared, err := maintenance.PlanWindows(ctx, nonzero, in.Limits)
 	if err != nil {
 		return result, err
 	}
@@ -243,7 +245,7 @@ func chooseMaintenanceEvaluationMask(ctx context.Context, tx pgx.Tx, id pgtype.U
 				start = b
 			}
 		}
-		if ceilSliBoundary(start, w.Cadence).Before(w.At) {
+		if sli.CeilBoundary(start, w.Cadence).Before(w.At) {
 			nonempty = true
 		}
 	}
@@ -340,7 +342,7 @@ func readMaintenanceEvaluationProofs(ctx context.Context, tx pgx.Tx, id pgtype.U
 	var positions []int
 	for i := range proofs {
 		v := &proofs[i]
-		if v.ComputedRevision < 0 || v.RequestedRevision < v.ComputedRevision || v.RequestedRevision > authority.CurrentRevision || !validMaintenanceTime(v.Start) || !validMaintenanceTime(v.End) || !v.Start.Before(v.End) {
+		if v.ComputedRevision < 0 || v.RequestedRevision < v.ComputedRevision || v.RequestedRevision > authority.CurrentRevision || !maintenance.ValidTime(v.Start) || !maintenance.ValidTime(v.End) || !v.Start.Before(v.End) {
 			return nil, ErrMaintenanceInvalid
 		}
 		v.IndexedThrough = authority.IndexedThrough

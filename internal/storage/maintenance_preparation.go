@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -64,7 +65,7 @@ func prepareMaintenanceEnqueue(ctx context.Context, tx pgx.Tx, scope maintenance
 			if r.Kind == "extrema_day" {
 				duration = 24 * time.Hour
 			}
-			if k.SloID != scope.SloID || k.SliID != scope.SliID || k.DefinitionRevision != scope.DefinitionRevision || k.MeasurementRevision != scope.MeasurementRevision || k.SourceGeneration < 0 || !validMaintenanceTime(k.HourStart) || !k.HourStart.Equal(k.HourStart.UTC().Truncate(duration)) || !validMaintenanceTime(k.HourStart.Add(duration)) || r.Comparison != nil || !r.Start.IsZero() || !r.End.IsZero() || (r.BuildID.Valid && k.BuildID.Valid && r.BuildID != k.BuildID) {
+			if k.SloID != scope.SloID || k.SliID != scope.SliID || k.DefinitionRevision != scope.DefinitionRevision || k.MeasurementRevision != scope.MeasurementRevision || k.SourceGeneration < 0 || !maintenance.ValidTime(k.HourStart) || !k.HourStart.Equal(k.HourStart.UTC().Truncate(duration)) || !maintenance.ValidTime(k.HourStart.Add(duration)) || r.Comparison != nil || !r.Start.IsZero() || !r.End.IsZero() || (r.BuildID.Valid && k.BuildID.Valid && r.BuildID != k.BuildID) {
 				return out, ErrMaintenanceInvalid
 			}
 		case "scoped_hour", "source_hour":
@@ -76,7 +77,7 @@ func prepareMaintenanceEnqueue(ctx context.Context, tx pgx.Tx, scope maintenance
 				hours[k.HourStart.UnixMicro()] = k.HourStart.UTC()
 			}
 		case "source_window":
-			if !validMaintenanceTime(r.Start) || !validMaintenanceTime(r.End) || !r.Start.Before(r.End) || !r.Start.Equal(r.Start.Truncate(time.Hour)) || !r.End.Equal(r.End.Truncate(time.Hour)) {
+			if !maintenance.ValidTime(r.Start) || !maintenance.ValidTime(r.End) || !r.Start.Before(r.End) || !r.Start.Equal(r.Start.Truncate(time.Hour)) || !r.End.Equal(r.End.Truncate(time.Hour)) {
 				return out, ErrMaintenanceInvalid
 			}
 			n := (r.End.UnixMicro() - r.Start.UnixMicro()) / time.Hour.Microseconds()

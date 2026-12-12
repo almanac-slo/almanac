@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -16,7 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-var ErrDerivedFailed = errors.New("storage: derived preparation exhausted")
+var ErrDerivedFailed = processing.ErrDerivedFailed
 
 // Treat a syntactically valid but incomplete or wrongly addressed cache entry as
 // corrupt too. None of these provenance fields can be inferred from empty JSON.
@@ -54,7 +55,7 @@ func resolveOperationalBounds(input OperationalDetailInput, cadence time.Duratio
 			return operationalBounds{}, ErrObjectiveEvaluationTime
 		}
 	}
-	bound := operationalBounds{requestedAt: at, effectiveAt: floorSliBoundary(at, cadence)}
+	bound := operationalBounds{requestedAt: at, effectiveAt: sli.FloorBoundary(at, cadence)}
 	if input.Start == nil {
 		bound.end = bound.effectiveAt
 		days := int64(7)
@@ -74,16 +75,16 @@ func resolveOperationalBounds(input OperationalDetailInput, cadence time.Duratio
 		}
 		bound.start = bound.end.Add(-time.Duration(days) * 24 * time.Hour)
 		if input.Period == "" {
-			bound.start = floorSliBoundary(bound.start, cadence)
+			bound.start = sli.FloorBoundary(bound.start, cadence)
 		} else {
-			bound.start = ceilSliBoundary(bound.start, cadence)
+			bound.start = sli.CeilBoundary(bound.start, cadence)
 		}
 	} else {
 		_, startOffset := input.Start.Zone()
 		_, endOffset := input.End.Zone()
 		bound.start, bound.end = input.Start.UTC(), input.End.UTC()
 		if startOffset != 0 || endOffset != 0 || bound.start.IsZero() || bound.end.IsZero() || bound.start.Nanosecond()%1000 != 0 || bound.end.Nanosecond()%1000 != 0 ||
-			!floorSliBoundary(bound.start, cadence).Equal(bound.start) || !floorSliBoundary(bound.end, cadence).Equal(bound.end) || bound.end.After(bound.effectiveAt) || bound.end.Sub(bound.start) > 365*24*time.Hour {
+			!sli.FloorBoundary(bound.start, cadence).Equal(bound.start) || !sli.FloorBoundary(bound.end, cadence).Equal(bound.end) || bound.end.After(bound.effectiveAt) || bound.end.Sub(bound.start) > 365*24*time.Hour {
 			return operationalBounds{}, ErrOperationalRange
 		}
 	}
@@ -191,7 +192,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 	} else if err != nil {
 		return projection.Detail{}, err
 	}
-	retention := timestamp(ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
+	retention := timestamp(sli.CeilBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
 	if input.maintenance != nil {
 		input.maintenance.sourceGeneration, input.maintenance.sourceCaptured = sourceGeneration, true
 	}

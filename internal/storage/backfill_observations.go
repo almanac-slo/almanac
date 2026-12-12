@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/backfill"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/google/uuid"
@@ -91,7 +92,7 @@ FOR UPDATE OF c`, result.ChunkID, agentID, result.Generation).Scan(&sliID, &revi
 	if err != nil {
 		return operationError(ctx, "storage: historical coverage read failed", err)
 	}
-	cutoff := now.Add(-backfillRecoveryLookback(retentionDays))
+	cutoff := now.Add(-backfill.RecoveryLookback(retentionDays))
 	state, reason := "committed", ""
 	conflict := false
 	var starts []time.Time
@@ -115,12 +116,8 @@ FOR UPDATE OF c`, result.ChunkID, agentID, result.Generation).Scan(&sliID, &revi
 			continue
 		}
 		if outcome.State == sli.OutcomeFailed {
-			if reason == "" || reason == "expired" || outcome.ErrorCode == "authentication" || outcome.ErrorCode == "unsupported" {
-				state, reason = "retry-wait", outcome.ErrorCode
-				if reason == "authentication" || reason == "unsupported" || reason == "assignment_revoked" {
-					state = "unavailable"
-				}
-			}
+			reason = backfill.FailureReason(reason, outcome.ErrorCode)
+			state = backfill.FailureState(reason)
 			continue
 		}
 		item := sli.ObservationItem{SLIID: sliID.String(), MeasurementRevision: strconv.FormatInt(revision, 10),

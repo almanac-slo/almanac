@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/google/uuid"
@@ -65,8 +66,8 @@ func appendRetainedTile(to *projection.Tile, from projection.Tile) {
 func (c *retainedSeriesReader) beforeValidity(ctx context.Context, base slo.WindowInput, part retainedReadPart) (projection.Tile, error) {
 	revision := strconv.FormatInt(c.row.DefinitionRevision, 10)
 	points := []projection.Point{}
-	first, last := floorSliBoundary(part.start, base.Cadence).Add(base.Cadence), floorSliBoundary(part.end, base.Cadence)
-	valid := ceilSliBoundary(maxTime(base.ValidFrom, base.SliValidFrom), base.Cadence)
+	first, last := sli.FloorBoundary(part.start, base.Cadence).Add(base.Cadence), sli.FloorBoundary(part.end, base.Cadence)
+	valid := sli.CeilBoundary(maxTime(base.ValidFrom, base.SliValidFrom), base.Cadence)
 	endpoints := []time.Time{first, last, valid, valid.Add(base.Cadence)}
 	slices.SortFunc(endpoints, time.Time.Compare)
 	for _, at := range slices.Compact(endpoints) {
@@ -186,7 +187,7 @@ func (c *retainedSeriesReader) unpreparedDay(part retainedReadPart, validFrom ti
 	if c.failed {
 		reason = "history_preparation_failed"
 	}
-	day := projection.ComplianceDay(slo.WindowResult{End: floorSliBoundary(part.end, cadence), State: "unavailable", Freshness: "unknown", Performance: "unknown"}, part.end, validFrom, id, revision, target, window, cadence)
+	day := projection.ComplianceDay(slo.WindowResult{End: sli.FloorBoundary(part.end, cadence), State: "unavailable", Freshness: "unknown", Performance: "unknown"}, part.end, validFrom, id, revision, target, window, cadence)
 	day.Status, day.Explanation = "unknown", reason
 	day.Quality.Reason, day.Performance.Reason = &reason, &reason
 	return day

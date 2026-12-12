@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
@@ -36,7 +37,7 @@ func TestExtremaBuildEndBoundsEvaluationWork(t *testing.T) {
 				t.Fatalf("build ends at %s, want %d hours after %s", end, test.wantHours, start)
 			}
 			inputs := 0
-			for at := floorSliBoundary(start, test.cadence).Add(test.cadence); !at.After(end); at = at.Add(test.cadence) {
+			for at := sli.FloorBoundary(start, test.cadence).Add(test.cadence); !at.After(end); at = at.Add(test.cadence) {
 				inputs += len(retainedRepairDurations(28*24*time.Hour, test.cadence))
 			}
 			if inputs > derivedWindowBatchLimit {
@@ -78,7 +79,7 @@ func TestExtremaMarksReproduceCanonicalSamples(t *testing.T) {
 			base := slo.WindowInput{Now: end, Cadence: cadence, ValidFrom: start.Add(-24 * time.Hour),
 				SliValidFrom: start.Add(-24 * time.Hour), RetentionStart: start.Add(-24 * time.Hour), Target: "0.999", FreshnessGrace: 2 * cadence}
 			random := rand.New(rand.NewPCG(17, 29))
-			for from := floorSliBoundary(start.Add(-24*time.Hour), cadence); from.Before(end); from = from.Add(cadence) {
+			for from := sli.FloorBoundary(start.Add(-24*time.Hour), cadence); from.Before(end); from = from.Add(cadence) {
 				fact := slo.Observation{Start: from, End: from.Add(cadence), Received: from.Add(3 * cadence),
 					Outcome: "observed", Good: "12345678901234567890123455.123456789012", Total: "12345678901234567890123456.123456789012"}
 				switch random.IntN(10) {
@@ -105,7 +106,7 @@ func TestExtremaMarksReproduceCanonicalSamples(t *testing.T) {
 					t.Fatal(err)
 				}
 				var samples []projection.Sample
-				for at := floorSliBoundary(start, cadence).Add(cadence); !at.After(end); at = at.Add(cadence) {
+				for at := sli.FloorBoundary(start, cadence).Add(cadence); !at.After(end); at = at.Add(cadence) {
 					value, err := sweep.AtContext(t.Context(), at)
 					if err != nil {
 						t.Fatal(err)

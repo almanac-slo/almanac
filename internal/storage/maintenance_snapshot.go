@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -40,7 +41,7 @@ func readSloExclusionSnapshot(ctx context.Context, q *dbgen.Queries, id pgtype.U
 
 func readSloExclusionSnapshotAt(ctx context.Context, q *dbgen.Queries, id pgtype.UUID, revision int64, start, end time.Time) (sloExclusionSnapshot, error) {
 	result := sloExclusionSnapshot{SloID: id.String(), Revision: revision, Start: start, End: end}
-	if revision < 0 || !validMaintenanceTime(start) || !validMaintenanceTime(end) || !start.Before(end) {
+	if revision < 0 || !maintenance.ValidTime(start) || !maintenance.ValidTime(end) || !start.Before(end) {
 		return result, ErrMaintenanceInvalid
 	}
 	current, err := q.ReadMaintenanceState(ctx, id)

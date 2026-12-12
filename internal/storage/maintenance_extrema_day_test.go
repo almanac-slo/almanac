@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -42,7 +43,7 @@ func maintenanceDayFixture(t *testing.T, cadence time.Duration, masked bool) (db
 			input.RetentionStart = part.RetentionStart
 			var values []slo.WindowResult
 			var originals []extremaMark
-			first, last := floorSliBoundary(at, cadence).Add(cadence), floorSliBoundary(at.Add(time.Hour), cadence)
+			first, last := sli.FloorBoundary(at, cadence).Add(cadence), sli.FloorBoundary(at.Add(time.Hour), cadence)
 			endpoints := []time.Time{first, last}
 			if first.Equal(last) {
 				endpoints = endpoints[:1]
@@ -146,7 +147,7 @@ func TestMaintenanceExtremaDayCompose(t *testing.T) {
 			if string(before) != string(after) {
 				t.Fatal("composer mutated hourly evidence")
 			}
-			if got.Compliance == nil || !got.Compliance.Mark.At.Equal(floorSliBoundary(end, cadence)) || !got.Compliance.DayEnd.Equal(end) {
+			if got.Compliance == nil || !got.Compliance.Mark.At.Equal(sli.FloorBoundary(end, cadence)) || !got.Compliance.DayEnd.Equal(end) {
 				t.Fatal("compliance did not use actual final cadence endpoint")
 			}
 			for lane, result := range got.list() {

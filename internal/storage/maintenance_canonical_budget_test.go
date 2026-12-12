@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 )
@@ -24,7 +25,7 @@ func TestCanonicalMaintenanceHistoryUsesDistinctInteriors(t *testing.T) {
 		}
 	}
 	limits := maintenanceWindowLimits{MaxSourceHours: int(sli.ObservationRetention/time.Hour) + 2, MaxRawRows: sloOperationalFactsLimit, MaxFragments: sloOperationalFactsLimit}
-	plan, err := planMaintenanceWindows(t.Context(), inputs, limits)
+	plan, err := maintenance.PlanWindows(t.Context(), inputs, limits)
 	if err != nil {
 		t.Fatal(err)
 	}

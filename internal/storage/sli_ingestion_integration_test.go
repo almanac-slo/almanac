@@ -654,7 +654,7 @@ FROM public.almanac_sli_execution_attempts WHERE sli_id=$1 LIMIT 1`, record.ID, 
 	now = secondSLI.CreatedAt.Add(61 * time.Second)
 	fresh := item
 	fresh.DeliveryID, fresh.ExecutionID, fresh.CreatedAt = uuid.NewString(), uuid.NewString(), now
-	fresh.IntervalEnd = floorSliBoundary(now.Add(-time.Minute), 15*time.Second)
+	fresh.IntervalEnd = sli.FloorBoundary(now.Add(-time.Minute), 15*time.Second)
 	fresh.IntervalStart = fresh.IntervalEnd.Add(-15 * time.Second)
 	fresh.Outcome = sli.ExecutionOutcome{State: sli.OutcomeObserved, GoodCount: "1", TotalCount: "1"}
 	if result := ingest(fresh); result.Status != "accepted" {
@@ -761,7 +761,7 @@ FROM public.almanac_sli_execution_attempts WHERE sli_id=$1 LIMIT 1`, record.ID, 
 		t.Fatalf("future session: %v", err)
 	}
 	chartStart := longStart.Add(-15 * time.Second)
-	chartEnd := ceilSliBoundary(futureNow.Add(-sli.ObservationRetention), 15*time.Second).Add(15 * time.Second)
+	chartEnd := sli.CeilBoundary(futureNow.Add(-sli.ObservationRetention), 15*time.Second).Add(15 * time.Second)
 	futureClock := func() time.Time { return futureNow }
 	expiredEvaluation, err := EvaluateSlo(t.Context(), f.databaseURL, EvaluateSloInput{Proof: DatasourceProof{SessionVerifier: futureVerifier}, ID: longSlo.ID, TimelineStart: &chartStart, TimelineEnd: &chartEnd, Now: futureClock})
 	if err != nil || expiredEvaluation.Quality.State != "expired_history" || expiredEvaluation.Quality.ExpiredIntervals == 0 || len(expiredEvaluation.Timeline.Items) < 2 || expiredEvaluation.Timeline.Items[0].State != "not_applicable" || expiredEvaluation.Timeline.Items[1].State != "expired" {

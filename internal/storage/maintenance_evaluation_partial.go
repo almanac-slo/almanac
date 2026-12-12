@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -45,8 +47,8 @@ func evaluationPartialHours(ctx context.Context, tx pgx.Tx, in maintenanceEvalua
 			return nil, err
 		}
 		combined := emptyMaintenancePopulation()
-		addEvaluationPopulation(&combined, record.Eligible)
-		addEvaluationPopulation(&combined, record.Excluded)
+		maintenance.AddPopulation(&combined, record.Eligible)
+		maintenance.AddPopulation(&combined, record.Excluded)
 		canonical := sources[h.UnixMicro()].population
 		combined.LatestReceipt = canonical.LatestReceipt
 		if !equalMaintenancePopulation(combined, canonical) {
@@ -59,7 +61,7 @@ func evaluationPartialHours(ctx context.Context, tx pgx.Tx, in maintenanceEvalua
 			populations[h.UnixMicro()] = record
 		} else {
 			candidates = append(candidates, record)
-			proofs = append(proofs, maintenanceCompatibilityProof{SloID: in.SloID.String(), ComputedRevision: r.ExclusionRevision, RequestedRevision: mask.Revision, Start: ceilSliBoundary(h, cadence), End: ceilSliBoundary(h.Add(time.Hour), cadence)})
+			proofs = append(proofs, maintenanceCompatibilityProof{SloID: in.SloID.String(), ComputedRevision: r.ExclusionRevision, RequestedRevision: mask.Revision, Start: sli.CeilBoundary(h, cadence), End: sli.CeilBoundary(h.Add(time.Hour), cadence)})
 		}
 	}
 	if len(proofs) > 0 {
@@ -77,7 +79,7 @@ func evaluationPartialHours(ctx context.Context, tx pgx.Tx, in maintenanceEvalua
 					for _, candidate := range candidates {
 						h := candidate.Key.HourStart
 						reusePending[h.UnixMicro()] = true
-						*preparation = append(*preparation, maintenanceEvaluationPreparation{Kind: "compatibility", RequestedRevision: mask.Revision, BuildID: mask.BuildID, Hour: candidate.Key, Start: ceilSliBoundary(h, cadence), End: ceilSliBoundary(h.Add(time.Hour), cadence)})
+						*preparation = append(*preparation, maintenanceEvaluationPreparation{Kind: "compatibility", RequestedRevision: mask.Revision, BuildID: mask.BuildID, Hour: candidate.Key, Start: sli.CeilBoundary(h, cadence), End: sli.CeilBoundary(h.Add(time.Hour), cadence)})
 					}
 				}
 			}

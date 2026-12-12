@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/sli"
 )
@@ -36,7 +37,7 @@ func (c processingControls) retentionStart(now time.Time) time.Time {
 }
 
 func (r *Runtime) startProcessing(ctx context.Context, logger *slog.Logger, alerts bool, controls processingControls, clock func() time.Time) (func(), error) {
-	if r == nil || ctx == nil || logger == nil || clock == nil || (!controls.RetentionStart.IsZero() && !validMaintenanceTime(controls.RetentionStart)) || r.pools[DerivedTraffic] == nil || !r.compatible.Load() {
+	if r == nil || ctx == nil || logger == nil || clock == nil || (!controls.RetentionStart.IsZero() && !maintenance.ValidTime(controls.RetentionStart)) || r.pools[DerivedTraffic] == nil || !r.compatible.Load() {
 		return nil, ErrAlertInvalid
 	}
 	if err := ctx.Err(); err != nil {

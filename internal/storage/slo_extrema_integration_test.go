@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -170,7 +171,7 @@ func TestIntegrationExtremaDailyCompositionMatchesFullCanonicalSweep(t *testing.
 				if err != nil {
 					t.Fatal(err)
 				}
-				for at := floorSliBoundary(start, cadence).Add(cadence); !at.After(end); at = at.Add(cadence) {
+				for at := sli.FloorBoundary(start, cadence).Add(cadence); !at.After(end); at = at.Add(cadence) {
 					value, err := sweep.AtContext(t.Context(), at)
 					if err != nil {
 						t.Fatal(err)
@@ -201,7 +202,7 @@ func TestIntegrationExtremaDailyCompositionMatchesFullCanonicalSweep(t *testing.
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("daily composition changed canonical samples at %ds cadence: %v", seconds, err)
 			}
-			if lanes.Compliance == nil || !lanes.Compliance.DayEnd.Equal(end) || !lanes.Compliance.Mark.At.Equal(floorSliBoundary(end, cadence)) {
+			if lanes.Compliance == nil || !lanes.Compliance.DayEnd.Equal(end) || !lanes.Compliance.Mark.At.Equal(sli.FloorBoundary(end, cadence)) {
 				t.Fatalf("compliance used midnight instead of its actual cadence endpoint: %+v", lanes.Compliance)
 			}
 			found := false
@@ -248,7 +249,7 @@ FROM public.almanac_slo_extrema_cursor WHERE slo_id=$1`, id).Scan(&through, &hou
 			start := s.historyStart.Truncate(time.Hour)
 			inputs := 0
 			window := ((time.Hour + cadence - 1) / cadence) * cadence
-			for at := floorSliBoundary(start, cadence).Add(cadence); !at.After(through); at = at.Add(cadence) {
+			for at := sli.FloorBoundary(start, cadence).Add(cadence); !at.After(through); at = at.Add(cadence) {
 				inputs += len(retainedRepairDurations(window, cadence))
 			}
 			if !through.After(start) || inputs > derivedWindowBatchLimit || hours != int(through.Sub(start)/time.Hour) {
@@ -272,7 +273,7 @@ FROM public.almanac_slo_extrema_cursor WHERE slo_id=$1`, id).Scan(&through, &hou
 		t.Fatalf("closed history missing or open hour persisted: %d, %v", len(hours), err)
 	}
 	for _, hour := range hours {
-		points, err := buildRetainedRepairPoints(t.Context(), q, row, source, floorSliBoundary(hour.RangeStart.Time, cadence), hour.RangeEnd.Time, s.now)
+		points, err := buildRetainedRepairPoints(t.Context(), q, row, source, sli.FloorBoundary(hour.RangeStart.Time, cadence), hour.RangeEnd.Time, s.now)
 		if err != nil {
 			t.Fatal(err)
 		}

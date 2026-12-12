@@ -2,35 +2,23 @@ package storage
 
 import (
 	"context"
-	"errors"
 	"math/big"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-var ErrDerivedPending = errors.New("storage: derived data preparation pending")
-var ErrDerivedSourceFailed = errors.Join(ErrDerivedFailed, errors.New("storage: source aggregate preparation exhausted"))
+var ErrDerivedPending = processing.ErrDerivedPending
+var ErrDerivedSourceFailed = processing.ErrDerivedSourceFailed
 
-const derivedWindowBatchLimit = 960
-
-// Whole-hour sums are safe only when both boundaries also lie on the source
-// cadence. The common grid leaves at most 7,200 raw intervals in both edges,
-// even for a cadence that does not divide an hour or exceeds an hour.
-func derivedAggregateBounds(start, end time.Time, cadence time.Duration) (time.Time, time.Time) {
-	a, b := time.Hour, cadence
-	for b != 0 {
-		a, b = b, a%b
-	}
-	grid := time.Hour / a * cadence
-	return ceilSliBoundary(start, grid), floorSliBoundary(end, grid)
-}
+const derivedWindowBatchLimit = slo.WindowBatchLimit
 
 func evaluateDerivedWindow(ctx context.Context, q *dbgen.Queries, sliID pgtype.UUID, revision int64, input slo.WindowInput) (slo.WindowResult, error) {
-	if input.Cadence <= 0 || input.Duration <= 0 || input.Duration%input.Cadence != 0 || input.At.IsZero() {
+	if !input.ValidGeometry() {
 		return slo.WindowResult{}, slo.ErrInvalidCalculation
 	}
 	params := derivedWindowParams(sliID, revision, input)
@@ -50,7 +38,7 @@ func derivedWindowBatchParams(sliID pgtype.UUID, revision int64, inputs []slo.Wi
 	}
 	params := dbgen.ReadRetainedWindowBatchParams{SliID: sliID, MeasurementRevision: revision, Now: timestamp(inputs[0].Now)}
 	for _, input := range inputs {
-		if input.Cadence <= 0 || input.Duration <= 0 || input.Duration%input.Cadence != 0 || input.At.IsZero() || !input.Now.Equal(inputs[0].Now) || input.Cadence != inputs[0].Cadence {
+		if !input.CompatibleWith(inputs[0]) {
 			return params, slo.ErrInvalidCalculation
 		}
 		p := derivedWindowParams(sliID, revision, input)
@@ -152,33 +140,13 @@ func evaluateDerivedCountsUsing(ctx context.Context, input slo.WindowInput, coun
 }
 
 func derivedWindowParams(sliID pgtype.UUID, revision int64, input slo.WindowInput) dbgen.ReadDerivedWindowTotalsParams {
-	start := input.At.Add(-input.Duration)
-	for _, bound := range []time.Time{input.ValidFrom, input.SliValidFrom, input.RetentionStart} {
-		if bound.After(start) {
-			start = bound
-		}
-	}
-	start = ceilSliBoundary(start, input.Cadence)
-	if start.After(input.At) {
-		start = input.At
-	}
-	fullStart, fullEnd := derivedAggregateBounds(start, input.At, input.Cadence)
 	params := dbgen.ReadDerivedWindowTotalsParams{SliID: sliID, MeasurementRevision: revision, WindowEnd: timestamp(input.At), Now: timestamp(input.Now)}
-	addEdge := func(from, to time.Time) {
-		if !from.Before(to) {
-			return
-		}
-		params.EdgeStarts = append(params.EdgeStarts, timestamp(from))
-		params.EdgeEnds = append(params.EdgeEnds, timestamp(to))
-	}
-	if fullStart.After(fullEnd) {
-		fullStart, fullEnd = input.At, input.At
-		addEdge(start, input.At)
-	} else {
-		addEdge(start, fullStart)
-		addEdge(fullEnd, input.At)
-	}
+	fullStart, fullEnd, edges := slo.SplitWindow(input)
 	params.FullStart, params.FullEnd = timestamp(fullStart), timestamp(fullEnd)
+	for _, edge := range edges {
+		params.EdgeStarts = append(params.EdgeStarts, timestamp(edge.Start))
+		params.EdgeEnds = append(params.EdgeEnds, timestamp(edge.End))
+	}
 	return params
 }
 

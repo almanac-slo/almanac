@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -110,7 +111,7 @@ func advanceMaintenanceCompatibility(ctx context.Context, tx pgx.Tx, id pgtype.U
 // the caller's responsibility. Every read participates in its source RR snapshot.
 func readMaintenanceCompatibility(ctx context.Context, tx pgx.Tx, id pgtype.UUID, computed, requested int64, start, end time.Time) (maintenanceCompatibilityProof, error) {
 	p := maintenanceCompatibilityProof{SloID: id.String(), ComputedRevision: computed, RequestedRevision: requested, Start: start, End: end}
-	if !id.Valid || computed < 0 || requested < computed || !validMaintenanceTime(start) || !validMaintenanceTime(end) || !start.Before(end) {
+	if !id.Valid || computed < 0 || requested < computed || !maintenance.ValidTime(start) || !maintenance.ValidTime(end) || !start.Before(end) {
 		return p, ErrMaintenanceInvalid
 	}
 	q := dbgen.New(tx)

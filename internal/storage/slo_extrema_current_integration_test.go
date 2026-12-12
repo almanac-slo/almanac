@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -126,7 +127,7 @@ FROM public.almanac_slo_extrema WHERE slo_id=$1 AND resolution_seconds=3600 LIMI
 	if !reflect.DeepEqual(oldClosed, newClosed) {
 		t.Fatal("cadence refresh changed closed buckets")
 	}
-	if !item.BudgetSparkline[len(item.BudgetSparkline)-1].EvaluationAt.Equal(floorSliBoundary(s.now, s.cadence)) {
+	if !item.BudgetSparkline[len(item.BudgetSparkline)-1].EvaluationAt.Equal(sli.FloorBoundary(s.now, s.cadence)) {
 		t.Fatal("cadence refresh failed to replace the last bucket at the cadence boundary")
 	}
 	verifyFixtureSparkline(t, s, item)

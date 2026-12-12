@@ -29,7 +29,7 @@ func buildMaintenanceExtremaHour(ctx context.Context, session *maintenanceConsum
 	durations := retainedRepairDurations(base.Duration, base.Cadence)
 	var inputs []slo.WindowInput
 	var indices [4][]int
-	for at := floorSliBoundary(start, base.Cadence).Add(base.Cadence); !at.After(end); at = at.Add(base.Cadence) {
+	for at := sli.FloorBoundary(start, base.Cadence).Add(base.Cadence); !at.After(end); at = at.Add(base.Cadence) {
 		if len(inputs)+len(durations) > derivedWindowBatchLimit {
 			return extremaLanes{}, ErrOperationalResource
 		}

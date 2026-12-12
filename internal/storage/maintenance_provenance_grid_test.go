@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/sli"
 )
 
 func TestMaintenanceReusedHourGridGeometry(t *testing.T) {
@@ -21,7 +22,7 @@ func TestMaintenanceReusedHourGridGeometry(t *testing.T) {
 		cadence := time.Duration(seconds) * time.Second
 		for _, phase := range []time.Duration{0, time.Hour, 23 * time.Hour} {
 			hour := base.Add(phase)
-			start, end := ceilSliBoundary(hour, cadence), ceilSliBoundary(hour.Add(time.Hour), cadence)
+			start, end := sli.CeilBoundary(hour, cadence), sli.CeilBoundary(hour.Add(time.Hour), cadence)
 			owned := end.Sub(start) / cadence
 			if cadence >= time.Hour && owned > 1 {
 				t.Fatalf("coarse hour has partial population: cadence=%s hour=%s owned=%d", cadence, hour, owned)

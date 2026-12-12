@@ -68,7 +68,7 @@ func buildCanonicalDailyCompliance(ctx context.Context, base slo.WindowInput, ra
 			}
 		}
 		end := firstDayEnd.Add(time.Duration(index) * 24 * time.Hour)
-		evaluationAt := floorSliBoundary(end, cadence)
+		evaluationAt := sli.FloorBoundary(end, cadence)
 		result, evalErr := sweep.AtContext(ctx, evaluationAt)
 		if evalErr != nil {
 			return projection.DailyComplianceSeries{}, projection.DailyComplianceSummary{}, evalErr
@@ -132,8 +132,8 @@ func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, 
 				}
 			}
 			fact := base.Observations[index]
-			eligibleStart := ceilSliBoundary(maxTime(bucketStart, base.ValidFrom, base.SliValidFrom), cadence)
-			retainedStart := maxTime(eligibleStart, ceilSliBoundary(base.Now.Add(-sli.ObservationRetention), cadence))
+			eligibleStart := sli.CeilBoundary(maxTime(bucketStart, base.ValidFrom, base.SliValidFrom), cadence)
+			retainedStart := maxTime(eligibleStart, sli.CeilBoundary(base.Now.Add(-sli.ObservationRetention), cadence))
 			if fact.Start.Before(bucketEnd) && !fact.Start.Before(retainedStart) && !fact.End.After(bucketEnd) {
 				switch fact.Outcome {
 				case "observed":
@@ -166,12 +166,12 @@ func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, 
 			index++
 		}
 		factIndex = index
-		eligibleStart := ceilSliBoundary(maxTime(bucketStart, base.ValidFrom, base.SliValidFrom), cadence)
+		eligibleStart := sli.CeilBoundary(maxTime(bucketStart, base.ValidFrom, base.SliValidFrom), cadence)
 		if eligibleStart.After(bucketEnd) {
 			eligibleStart = bucketEnd
 		}
 		expected := int64(bucketEnd.Sub(eligibleStart) / cadence)
-		retainedStart := maxTime(eligibleStart, ceilSliBoundary(base.Now.Add(-sli.ObservationRetention), cadence))
+		retainedStart := maxTime(eligibleStart, sli.CeilBoundary(base.Now.Add(-sli.ObservationRetention), cadence))
 		if retainedStart.After(bucketEnd) {
 			retainedStart = bucketEnd
 		}
@@ -250,7 +250,7 @@ func canonicalFactsStart(currentAt time.Time, currentWindow, currentBurn time.Du
 	if chartHorizon.Before(horizon) {
 		horizon = chartHorizon
 	}
-	return ceilSliBoundary(maxTime(horizon, validFrom, sliValidFrom, retentionStart), cadence)
+	return sli.CeilBoundary(maxTime(horizon, validFrom, sliValidFrom, retentionStart), cadence)
 }
 
 func buildCanonicalSamples(ctx context.Context, base slo.WindowInput, start, end time.Time, duration, cadence time.Duration, revision, metric string, maxBuckets int) ([]projection.Sample, error) {
@@ -293,7 +293,7 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 			}
 		}
 		if factIndex > 0 && base.Observations[factIndex-1].End.Before(fact.Start) {
-			gapEntry := ceilSliBoundary(base.Observations[factIndex-1].End.Add(cadence), cadence)
+			gapEntry := sli.CeilBoundary(base.Observations[factIndex-1].End.Add(cadence), cadence)
 			if gapEntry.After(start) && !gapEntry.After(end) {
 				events = append(events, gapEntry.UnixMicro())
 			}
@@ -311,7 +311,7 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 			}
 			freshnessExpiry := fact.End.Add(base.FreshnessGrace)
 			if nextObservedIndex == len(base.Observations) || base.Observations[nextObservedIndex].End.After(freshnessExpiry) {
-				freshnessChange := ceilSliBoundary(freshnessExpiry, cadence)
+				freshnessChange := sli.CeilBoundary(freshnessExpiry, cadence)
 				if !freshnessChange.After(freshnessExpiry) {
 					freshnessChange = freshnessChange.Add(cadence)
 				}
@@ -321,9 +321,9 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 			}
 		}
 	}
-	validityPoints := []time.Time{ceilSliBoundary(base.ValidFrom.Add(duration), cadence), ceilSliBoundary(base.SliValidFrom.Add(duration), cadence), ceilSliBoundary(base.RetentionStart.Add(duration), cadence), ceilSliBoundary(base.RetentionStart, cadence)}
+	validityPoints := []time.Time{sli.CeilBoundary(base.ValidFrom.Add(duration), cadence), sli.CeilBoundary(base.SliValidFrom.Add(duration), cadence), sli.CeilBoundary(base.RetentionStart.Add(duration), cadence), sli.CeilBoundary(base.RetentionStart, cadence)}
 	for _, point := range validityPoints {
-		if point.After(start) && !point.After(end) && floorSliBoundary(point, cadence).Equal(point) {
+		if point.After(start) && !point.After(end) && sli.FloorBoundary(point, cadence).Equal(point) {
 			events = append(events, point.UnixMicro())
 		}
 	}
@@ -492,7 +492,7 @@ func buildCanonicalOperationalDetail(ctx context.Context, facts []slo.Observatio
 	rolling, attainment, daily := buildCanonicalSamples, buildCanonicalAttainmentSamples, buildCanonicalDailyCompliance
 	measurementEnd := effectiveAt
 	if input.At == nil {
-		measurementEnd = floorSliBoundary(effectiveAt.Add(-base.FreshnessGrace), cadence)
+		measurementEnd = sli.FloorBoundary(effectiveAt.Add(-base.FreshnessGrace), cadence)
 		for _, fact := range facts {
 			if (fact.Outcome == "observed" || fact.Outcome == "complete_empty") && !fact.End.After(effectiveAt) && fact.End.After(measurementEnd) {
 				measurementEnd = fact.End

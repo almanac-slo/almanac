@@ -63,7 +63,7 @@ func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input Current
 		if readErr != nil {
 			return projection.CurrentStatus{}, readErr
 		}
-		failed, readErr := hasFailedSourceAt(ctx, authTx.q, definition, now, floorSliBoundary(now, time.Duration(definition.CadenceSeconds)*time.Second))
+		failed, readErr := hasFailedSourceAt(ctx, authTx.q, definition, now, sli.FloorBoundary(now, time.Duration(definition.CadenceSeconds)*time.Second))
 		if readErr != nil {
 			return projection.CurrentStatus{}, readErr
 		}
@@ -235,7 +235,7 @@ func currentReadGeneration(ctx context.Context, q *dbgen.Queries, row dbgen.GetS
 		return projection.DerivedGeneration{}, err
 	}
 	stamp := generationStamp(pgtype.UUID{Bytes: id, Valid: true}, generation, row.DefinitionRevision, row.MeasurementRevision,
-		operationalCalculationVersion, at, now, ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
+		operationalCalculationVersion, at, now, sli.CeilBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
 	stamp.ExclusionRevision = strconv.FormatInt(row.ExclusionRevision, 10)
 	return stamp, nil
 }
@@ -401,12 +401,12 @@ func (r *Runtime) refreshCurrentProjection(ctx context.Context, id pgtype.UUID, 
 	}
 	generationID, err := q.InsertDerivedGeneration(bounded, dbgen.InsertDerivedGenerationParams{
 		SloID: id, DefinitionRevision: row.DefinitionRevision, MeasurementRevision: row.MeasurementRevision, SourceGeneration: sourceGeneration, ExclusionRevision: row.ExclusionRevision,
-		CalculationVersion: detail.CalculationVersion, EvaluatedThrough: timestamp(detail.EffectiveAt), RetentionStart: timestamp(ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second)), PublishedAt: timestamp(now),
+		CalculationVersion: detail.CalculationVersion, EvaluatedThrough: timestamp(detail.EffectiveAt), RetentionStart: timestamp(sli.CeilBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second)), PublishedAt: timestamp(now),
 	})
 	if err != nil {
 		return err
 	}
-	stamp := generationStamp(generationID, sourceGeneration, row.DefinitionRevision, row.MeasurementRevision, detail.CalculationVersion, detail.EffectiveAt, timestamp(now).Time, ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
+	stamp := generationStamp(generationID, sourceGeneration, row.DefinitionRevision, row.MeasurementRevision, detail.CalculationVersion, detail.EffectiveAt, timestamp(now).Time, sli.CeilBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
 	stamp.ExclusionRevision = strconv.FormatInt(row.ExclusionRevision, 10)
 	item.Generation = &stamp
 	item.BudgetHistoryGeneration = &stamp

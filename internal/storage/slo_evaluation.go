@@ -113,7 +113,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 		}
 	}
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
-	end := floorSliBoundary(requested, cadence)
+	end := sli.FloorBoundary(requested, cadence)
 	if input.At == nil {
 		end, err = liveSloEvaluationEnd(ctx, authTx.q, row, requested, measurement.SettlingDelaySeconds)
 		if err != nil {
@@ -123,11 +123,11 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	windowDuration := time.Duration(row.RollingWindowSeconds) * time.Second
 	start := end.Add(-windowDuration)
 	requestedStart := requested.Add(-windowDuration)
-	eligible := ceilSliBoundary(maxTime(start, row.EvaluationValidFrom.Time, row.SliValidFrom.Time), cadence)
+	eligible := sli.CeilBoundary(maxTime(start, row.EvaluationValidFrom.Time, row.SliValidFrom.Time), cadence)
 	if eligible.After(end) {
 		eligible = end
 	}
-	retention := ceilSliBoundary(now.Add(-sli.ObservationRetention), cadence)
+	retention := sli.CeilBoundary(now.Add(-sli.ObservationRetention), cadence)
 	retainedStart := maxTime(eligible, retention)
 	if retainedStart.After(end) {
 		retainedStart = end
@@ -140,7 +140,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 		_, endOffset := input.TimelineEnd.Zone()
 		intervalStart = input.TimelineStart.UTC()
 		intervalEnd = input.TimelineEnd.UTC()
-		if startOffset != 0 || endOffset != 0 || intervalStart.IsZero() || intervalEnd.IsZero() || intervalStart.Before(start) || intervalEnd.After(end) || !intervalEnd.After(intervalStart) || !floorSliBoundary(intervalStart, cadence).Equal(intervalStart) || !floorSliBoundary(intervalEnd, cadence).Equal(intervalEnd) || intervalEnd.Sub(intervalStart) > 1500*cadence {
+		if startOffset != 0 || endOffset != 0 || intervalStart.IsZero() || intervalEnd.IsZero() || intervalStart.Before(start) || intervalEnd.After(end) || !intervalEnd.After(intervalStart) || !sli.FloorBoundary(intervalStart, cadence).Equal(intervalStart) || !sli.FloorBoundary(intervalEnd, cadence).Equal(intervalEnd) || intervalEnd.Sub(intervalStart) > 1500*cadence {
 			return projection.Evaluation{}, ErrObjectiveTimelineRange
 		}
 	}
