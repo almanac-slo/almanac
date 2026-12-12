@@ -349,13 +349,20 @@ describe('datasource page', () => {
   it('keeps First page available while viewing the last page', async () => {
     const user = userEvent.setup();
     history.replaceState({}, '', '/datasources');
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).includes('cursor=')
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith(sourceID) ? response(source(), 200, { ETag: `"datasource:${sourceID}:4"` })
+      : String(input).includes('cursor=')
       ? response({ items: [source()], next_cursor: '' })
       : response({ items: [source()], next_cursor: 'after-first' }));
     vi.stubGlobal('fetch', fetcher);
     render(<DatasourcesPage context={viewer} />);
     await user.click(await screen.findByRole('button', { name: 'Next ›' }));
     expect(await screen.findByRole('button', { name: '‹ Previous' })).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Production metrics' }));
+    await screen.findByRole('heading', { name: 'Production metrics' });
+    await user.click(screen.getByRole('link', { name: 'Datasources' }));
+    await screen.findByRole('button', { name: '‹ Previous' });
+    await waitFor(() => expect(fetcher.mock.calls.at(-1)?.[0]).toContain('cursor=after-first'));
     await user.click(screen.getByRole('button', { name: '‹ Previous' }));
     expect(fetcher.mock.calls.at(-1)?.[0]).not.toContain('cursor=');
   });
