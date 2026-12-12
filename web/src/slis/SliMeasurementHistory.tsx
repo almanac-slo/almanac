@@ -6,7 +6,14 @@ import { summarizeMeasurementBuckets } from './measurements.ts';
 const client = createSliClient();
 const periodHours: Record<SliMeasurementPeriod, number> = { '3h': 3, '6h': 6, '24h': 24, '7d': 7 * 24, '30d': 30 * 24 };
 
-export function SliMeasurementHistory({ id, period, cadence, refresh, latest }: { id: string; period: SliMeasurementPeriod; cadence: number; refresh: number; latest: ReactNode }) {
+export function SliMeasurementHistory({ id, period, cadence, refresh, latest, onReady }: {
+  id: string;
+  period: SliMeasurementPeriod;
+  cadence: number;
+  refresh: number;
+  latest: ReactNode;
+  onReady?: (failed: boolean) => void;
+}) {
   const [series, setSeries] = useState<SliMeasurementSeries | null>(null);
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(true);
@@ -23,6 +30,10 @@ export function SliMeasurementHistory({ id, period, cadence, refresh, latest }: 
     });
     return () => request.abort();
   }, [id, period, refresh]);
+  useEffect(() => {
+    if (!pending) onReady?.(failed);
+  }, [pending, failed, onReady]);
+
   const summary = useMemo(() => series && summarizeMeasurementBuckets(series.buckets), [series]);
   const end = summary?.intervals.at(-1)?.end;
   const spanSeconds = Math.floor(periodHours[period] * 3600 / cadence) * cadence;

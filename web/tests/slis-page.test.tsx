@@ -253,13 +253,15 @@ describe('SLI page', () => {
     expect(screen.queryByText('Refreshing observation history')).not.toBeInTheDocument();
   });
 
-  it('restores the chosen range only for the same SLI', async () => {
+  it.each([200, 503])('waits for the restored range on the same SLI before reporting readiness (%i)', async status => {
+    const chart = deferredResponse();
+    let measurementReads = 0;
     const otherID = 'c2e0739a-3c86-4a7f-b7e5-c15e9626e71c';
     history.replaceState({}, '', `/slis/${sliID}`);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/observations')) return response(historyPage([]));
-      if (url.includes('/measurements')) return response({ bucket_seconds: 10800, buckets: [] });
+      if (url.includes('/measurements')) return ++measurementReads === 2 ? chart.promise : response({ bucket_seconds: 10800, buckets: [] });
       if (url.startsWith('/api/v1/datasources')) return response({ items: [source()], next_cursor: '' });
       if (url.startsWith('/api/v1/slis?')) return response({ items: [sli()], next_cursor: '' });
       const id = url.includes(otherID) ? otherID : sliID;
@@ -273,8 +275,17 @@ describe('SLI page', () => {
     await userEvent.click(await screen.findByRole('radio', { name: '30d' }));
     visit('/slis');
     await screen.findByRole('link', { name: 'Request success' });
-    visit(`/slis/${sliID}`);
-    expect(await screen.findByRole('radio', { name: '30d' })).toBeChecked();
+    const ready = vi.spyOn(telemetry, 'journeyContentReady');
+    try {
+      visit(`/slis/${sliID}`);
+      expect(await screen.findByRole('radio', { name: '30d' })).toBeChecked();
+      await screen.findByText('Loading measurements…');
+      await waitFor(() => expect(screen.queryByText('Refreshing observation history')).toBeNull());
+      expect(ready).not.toHaveBeenCalledWith('sli.detail', expect.anything());
+      await act(async () => chart.resolve(response({ bucket_seconds: 10800, buckets: [] }, status)));
+      await waitFor(() => expect(ready).toHaveBeenCalledWith('sli.detail', status !== 200));
+      expect(ready).not.toHaveBeenCalledWith('sli.detail', status === 200);
+    } finally { ready.mockRestore(); }
     visit(`/slis/${otherID}`);
     expect(await screen.findByRole('radio', { name: '1h' })).toBeChecked();
   });

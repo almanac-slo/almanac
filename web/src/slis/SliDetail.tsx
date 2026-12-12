@@ -79,10 +79,15 @@ export function SliDetail({ context, routeGeneration, id, listHref, measurementP
   const canWrite = roleCanWrite(context);
   const measurements=useMemo(()=>buildMeasurements(history,historyWindow.start,historyWindow.end,sli?.polling_interval_seconds??60),[history,historyWindow,sli?.polling_interval_seconds]);
   const exactRows=useMemo(()=>buildMeasurements(history,historyStart,historyWindow.end,sli?.polling_interval_seconds??60).intervals.reverse(),[history,historyStart,historyWindow.end,sli?.polling_interval_seconds]);
-  useEffect(() => {
-    if (loading) return;
-    if (!historyBusy && (historyLoaded || error || historyError)) journeyContentReady('sli.detail', !!error || !!historyError);
+  const reportReady = useCallback((chartFailed: boolean) => {
+    if (loading || historyBusy || !(historyLoaded || error || historyError)) return;
+    journeyContentReady('sli.detail', chartFailed || !!error || !!historyError);
   }, [loading, historyBusy, historyLoaded, error, historyError]);
+
+  useEffect(() => {
+    // Longer ranges render from a separate request and report their own result.
+    if (!sli || measurementPeriod === '1h') reportReady(false);
+  }, [sli, measurementPeriod, reportReady]);
 
   const relatedRequest = useRef<AbortController | null>(null);
   function loadRelated(resource: Sli, generation: number) {
@@ -271,7 +276,7 @@ export function SliDetail({ context, routeGeneration, id, listHref, measurementP
     <section className="sli-detail-card sli-measurements-panel" aria-labelledby="sli-measurements-title" aria-busy={historyBusy}>
       <header><h2 id="sli-measurements-title">Measurements</h2><span className="hint">{measurementPeriod!=='1h'?null:date&&measurements.intervals.length?`${date} · ${intervalTime({start:historyWindow.start!,end:historyWindow.end!})}`:'No inspected intervals yet'}</span><div className="tools"><Button variant="ghost" onClick={()=>openDetails('sli-intervals')}>{measurementPeriod==='1h'?'Exact values ↓':'Recent intervals ↓'}</Button></div></header>
       {measurementPeriod !== '1h'
-        ? <div className="sli-measurements-body"><SliMeasurementHistory key={`${sli.id}:${measurementPeriod}`} id={sli.id} period={measurementPeriod} cadence={sli.polling_interval_seconds} refresh={measurementRefresh} latest={latestMeasurement}/></div>
+        ? <div className="sli-measurements-body"><SliMeasurementHistory key={`${sli.id}:${measurementPeriod}`} id={sli.id} period={measurementPeriod} cadence={sli.polling_interval_seconds} refresh={measurementRefresh} latest={latestMeasurement} onReady={reportReady}/></div>
         : <>
       <div className="sli-measurements-body">
         <dl className="sli-measurement-summary">{latestMeasurement}<div><dt>{`Observed requests · ${wholeHour?'this hour':'shown period'}`}</dt><dd>{measurements.ratio!==null?`${measurements.ratio}%`:'—'}</dd><p>{measurements.total!=='0'?`${countText(measurements.bad)} unsuccessful / ${countText(measurements.total)} total`:'No observed traffic in this period.'}</p></div><div><dt>{`Data coverage · ${wholeHour?'this hour':'shown period'}`}</dt><dd className={measurements.counts.failed+measurements.counts.missing+measurements.counts.partial?'is-warning':''}>{measurements.counts.observed+measurements.counts.zero+measurements.counts.empty} <small>/ {measurements.intervals.length} {sli.polling_interval_seconds===60?'min':'intervals'}</small></dd><p>{measurements.counts.failed} query errors · {measurements.counts.missing} missing{measurements.counts.partial?` · ${measurements.counts.partial} partial`:''}{measurements.counts.empty?` · ${measurements.counts.empty} known empty`:''}{measurements.counts.zero?` · ${measurements.counts.zero} zero traffic`:''}</p></div></dl>
