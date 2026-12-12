@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
-
 	"github.com/google/uuid"
 )
 
@@ -87,7 +87,7 @@ func (h *Handler) maintenanceImpact(w http.ResponseWriter, r *http.Request, requ
 	}
 	revision, validRevision := maintenanceRevisionQuery(query)
 	limit, cursor, _, validPage := pageQuery(query, false)
-	if !validPage || !validRevision || hasConditional(r) || hasBody(r) {
+	if !validPage || !validRevision || hasConditional(r) || httpwire.HasBody(r) {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -115,7 +115,7 @@ func writeMaintenanceImpact(w http.ResponseWriter, page storage.MaintenanceImpac
 	if page.NextCursor != "" {
 		out.NextCursor = new(page.NextCursor)
 	}
-	write(w, 200, out)
+	httpwire.WriteJSON(w, 200, out)
 }
 
 func scopedMaintenanceDTO(record storage.MaintenanceRecord) api.ScopedMaintenanceWindow {
@@ -153,7 +153,7 @@ func writeScopedMaintenancePage(w http.ResponseWriter, page storage.MaintenanceP
 	if page.NextCursor != "" {
 		out.NextCursor = new(page.NextCursor)
 	}
-	write(w, 200, out)
+	httpwire.WriteJSON(w, 200, out)
 }
 
 func writeScopedMaintenanceTimeline(w http.ResponseWriter, page storage.MaintenancePage, err error, requestID string) {
@@ -173,5 +173,5 @@ func writeScopedMaintenanceTimeline(w http.ResponseWriter, page storage.Maintena
 	if page.NextCursor != "" {
 		out.NextCursor = new(page.NextCursor)
 	}
-	write(w, 200, out)
+	httpwire.WriteJSON(w, 200, out)
 }

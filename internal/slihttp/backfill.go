@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
 )
 
@@ -15,19 +16,19 @@ func (h *Handler) backfillJobs(w http.ResponseWriter, r *http.Request, requestID
 		return
 	}
 	switch {
-	case len(parts) == 2 && r.Method == http.MethodGet && !hasBody(r):
+	case len(parts) == 2 && r.Method == http.MethodGet && !httpwire.HasBody(r):
 		jobs, err := storage.ListBackfills(r.Context(), h.databaseURL, proof, parts[0], h.now)
 		if err != nil {
 			h.writeStorageError(w, err, requestID)
 			return
 		}
-		h.writeJSON(w, http.StatusOK, jobs)
+		httpwire.WriteJSON(w, http.StatusOK, jobs)
 	case len(parts) == 2 && r.Method == http.MethodPost:
-		if !singlePrintableHeader(r.Header, "Idempotency-Key", 1, 128) {
+		if !httpwire.HasIdempotencyKey(r.Header) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
-		body, status := readBody(w, r, managementBodyLimit)
+		body, status := httpwire.ReadJSON(w, r, managementBodyLimit)
 		if status != 0 {
 			h.bodyError(w, status, requestID)
 			return
@@ -68,9 +69,9 @@ func (h *Handler) backfillJobs(w http.ResponseWriter, r *http.Request, requestID
 			if *input.Preview {
 				status = http.StatusOK
 			}
-			h.writeJSON(w, status, admitted)
+			httpwire.WriteJSON(w, status, admitted)
 		}
-	case len(parts) == 3 && canonicalID(parts[2]) && r.Method == http.MethodDelete && !hasBody(r):
+	case len(parts) == 3 && canonicalID(parts[2]) && r.Method == http.MethodDelete && !httpwire.HasBody(r):
 		if err := storage.CancelBackfill(r.Context(), h.databaseURL, proof, parts[0], parts[2], h.now); err != nil {
 			h.writeStorageError(w, err, requestID)
 			return

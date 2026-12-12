@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"mime"
 	"net/http"
@@ -20,10 +19,10 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authhttp"
 	"github.com/dsolsona/almanac/internal/datasource"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/sourcesecret"
 	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/oapi-codegen/runtime/types"
 )
@@ -130,7 +129,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if hasBody(r) || hasMutationHeaders(r) || !onlyQueryKeys(query, "limit", "cursor") {
+		if httpwire.HasBody(r) || hasMutationHeaders(r) || !onlyQueryKeys(query, "limit", "cursor") {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
@@ -161,9 +160,9 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		for _, record := range page.Items {
 			items = append(items, datasourceDTO(record))
 		}
-		h.writeJSON(w, http.StatusOK, api.DatasourcePage{Items: items, NextCursor: page.NextCursor})
+		httpwire.WriteJSON(w, http.StatusOK, api.DatasourcePage{Items: items, NextCursor: page.NextCursor})
 	case http.MethodPost:
-		if r.URL.RawQuery != "" || r.URL.ForceQuery || hasConditionalHeaders(r) || !singlePrintableHeader(r.Header, "Idempotency-Key", 1, 128) || !jsonContent(r) {
+		if r.URL.RawQuery != "" || r.URL.ForceQuery || hasConditionalHeaders(r) || !httpwire.HasIdempotencyKey(r.Header) || !jsonContent(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
@@ -191,8 +190,8 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 			return
 		}
 		h.notifyConfiguration(r.Context(), created.Settings.AgentID, created.ConfigurationRevision)
-		w.Header().Set("ETag", datasourceETag(created.ID, created.Version))
-		h.writeJSON(w, http.StatusCreated, datasourceDTO(created))
+		w.Header().Set("ETag", httpwire.ETag("datasource", created.ID, created.Version))
+		httpwire.WriteJSON(w, http.StatusCreated, datasourceDTO(created))
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		h.writeProblem(w, http.StatusMethodNotAllowed, "method_not_allowed", requestID)
@@ -206,7 +205,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if r.URL.RawQuery != "" || r.URL.ForceQuery || hasBody(r) || hasConditionalHeaders(r) {
+		if r.URL.RawQuery != "" || r.URL.ForceQuery || httpwire.HasBody(r) || hasConditionalHeaders(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
@@ -215,8 +214,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 			h.writeStorageError(w, err, requestID)
 			return
 		}
-		w.Header().Set("ETag", datasourceETag(record.ID, record.Version))
-		h.writeJSON(w, http.StatusOK, datasourceDTO(record))
+		w.Header().Set("ETag", httpwire.ETag("datasource", record.ID, record.Version))
+		httpwire.WriteJSON(w, http.StatusOK, datasourceDTO(record))
 	case http.MethodPut:
 		if r.URL.RawQuery != "" || r.URL.ForceQuery || !singleETag(r.Header.Values("If-Match"), datasourceID) || !jsonContent(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
@@ -252,8 +251,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 			h.notifyConfiguration(r.Context(), updated.PreviousAgentID, updated.PreviousConfigurationRevision)
 		}
 		h.notifyConfiguration(r.Context(), updated.Settings.AgentID, updated.ConfigurationRevision)
-		w.Header().Set("ETag", datasourceETag(updated.ID, updated.Version))
-		h.writeJSON(w, http.StatusOK, datasourceDTO(updated))
+		w.Header().Set("ETag", httpwire.ETag("datasource", updated.ID, updated.Version))
+		httpwire.WriteJSON(w, http.StatusOK, datasourceDTO(updated))
 	default:
 		w.Header().Set("Allow", "GET, PUT")
 		h.writeProblem(w, http.StatusMethodNotAllowed, "method_not_allowed", requestID)
@@ -277,7 +276,7 @@ func (h *Handler) providers(w http.ResponseWriter, r *http.Request, requestID st
 		return
 	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || !onlyQueryKeys(query, "agent_id") || len(query["agent_id"]) > 1 || hasBody(r) || hasConditionalHeaders(r) {
+	if err != nil || !onlyQueryKeys(query, "agent_id") || len(query["agent_id"]) > 1 || httpwire.HasBody(r) || hasConditionalHeaders(r) {
 		h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 		return
 	}
@@ -332,7 +331,7 @@ func (h *Handler) providers(w http.ResponseWriter, r *http.Request, requestID st
 		items = append(items, api.ProviderDescriptor{Provider: api.ProviderDescriptorProvider(provider), ConfigurationFormat: api.ProviderDescriptorConfigurationFormat(provider + "-http-v1"), Operations: operations, Availability: availability,
 			DesiredConfigurationRevision: desiredRevision, AppliedConfigurationRevision: appliedRevision, ConfigurationFailureCode: failureCode, ConfigurationFailureRevision: failureRevision})
 	}
-	h.writeJSON(w, http.StatusOK, api.ProviderPage{Items: items})
+	httpwire.WriteJSON(w, http.StatusOK, api.ProviderPage{Items: items})
 }
 
 func providerAvailability(capability storage.DatasourceAgentCapability, operationCount int) api.ProviderDescriptorAvailability {
@@ -425,7 +424,7 @@ func (h *Handler) savedConnectionTest(w http.ResponseWriter, r *http.Request, re
 	}
 	if !canonicalDiagnosticID(datasourceID) || r.URL.RawQuery != "" || r.URL.ForceQuery ||
 		!singleETag(r.Header.Values("If-Match"), datasourceID) ||
-		!singlePrintableHeader(r.Header, "Idempotency-Key", 1, 128) || !jsonContent(r) {
+		!httpwire.HasIdempotencyKey(r.Header) || !jsonContent(r) {
 		h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 		return
 	}
@@ -444,7 +443,7 @@ func (h *Handler) savedConnectionTest(w http.ResponseWriter, r *http.Request, re
 	}
 	if found {
 		w.Header().Set("Location", "/api/v1/diagnostics/"+replayed.ID)
-		h.writeJSON(w, http.StatusAccepted, diagnosticDTO(replayed))
+		httpwire.WriteJSON(w, http.StatusAccepted, diagnosticDTO(replayed))
 		return
 	}
 	source, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, h.now)
@@ -484,7 +483,7 @@ func (h *Handler) startDiagnostic(w http.ResponseWriter, r *http.Request, reques
 	}
 	if record.Replayed {
 		w.Header().Set("Location", "/api/v1/diagnostics/"+record.ID)
-		h.writeJSON(w, http.StatusAccepted, diagnosticDTO(record))
+		httpwire.WriteJSON(w, http.StatusAccepted, diagnosticDTO(record))
 		return
 	}
 	if err := h.agentSessions.SendDiagnostic(r.Context(), record.AgentID, record.SessionGeneration, diagnosticRequest); err != nil {
@@ -497,14 +496,14 @@ func (h *Handler) startDiagnostic(w http.ResponseWriter, r *http.Request, reques
 			record.Message = "The assigned agent session became unavailable"
 		}
 		w.Header().Set("Location", "/api/v1/diagnostics/"+record.ID)
-		h.writeJSON(w, http.StatusAccepted, diagnosticDTO(record))
+		httpwire.WriteJSON(w, http.StatusAccepted, diagnosticDTO(record))
 		return
 	}
 	if err := storage.MarkDatasourceDiagnosticRunning(r.Context(), h.databaseURL, record.ID, record.AgentID, record.SessionGeneration, h.now()); err != nil {
 		log.Printf("datasource diagnostic running state update failed for %s", record.ID)
 	}
 	w.Header().Set("Location", "/api/v1/diagnostics/"+record.ID)
-	h.writeJSON(w, http.StatusAccepted, diagnosticDTO(record))
+	httpwire.WriteJSON(w, http.StatusAccepted, diagnosticDTO(record))
 }
 
 func (h *Handler) diagnostic(w http.ResponseWriter, r *http.Request, requestID string, proof storage.DatasourceProof, path string) {
@@ -539,7 +538,7 @@ func (h *Handler) diagnostic(w http.ResponseWriter, r *http.Request, requestID s
 				log.Printf("datasource diagnostic cancel notification failed for %s", record.ID)
 			}
 		}
-		h.writeJSON(w, http.StatusOK, diagnosticDTO(record))
+		httpwire.WriteJSON(w, http.StatusOK, diagnosticDTO(record))
 		return
 	}
 	if strings.Contains(path, "/") || !canonicalDiagnosticID(path) {
@@ -551,7 +550,7 @@ func (h *Handler) diagnostic(w http.ResponseWriter, r *http.Request, requestID s
 		h.writeProblem(w, http.StatusMethodNotAllowed, "method_not_allowed", requestID)
 		return
 	}
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || hasBody(r) || hasConditionalHeaders(r) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || httpwire.HasBody(r) || hasConditionalHeaders(r) {
 		h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 		return
 	}
@@ -560,7 +559,7 @@ func (h *Handler) diagnostic(w http.ResponseWriter, r *http.Request, requestID s
 		h.writeStorageError(w, err, requestID)
 		return
 	}
-	h.writeJSON(w, http.StatusOK, diagnosticDTO(record))
+	httpwire.WriteJSON(w, http.StatusOK, diagnosticDTO(record))
 }
 
 func mapConnectionTest(request api.ConnectionTestRequest) (datasource.Settings, datasource.SecretAction, datasource.SecretAction, bool) {
@@ -709,23 +708,6 @@ func datasourceDTO(record storage.DatasourceRecord) api.Datasource {
 		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt}
 }
 
-func datasourceETag(id string, version int64) string {
-	return `"datasource:` + id + `:` + strconv.FormatInt(version, 10) + `"`
-}
-
-func singleETag(values []string, id string) bool {
-	if len(values) != 1 {
-		return false
-	}
-	value := values[0]
-	if strings.ContainsAny(value, "\r\n") || !strings.HasPrefix(value, `"datasource:`+id+":") || !strings.HasSuffix(value, `"`) {
-		return false
-	}
-	version := strings.TrimSuffix(strings.TrimPrefix(value, "\"datasource:"+id+":"), "\"")
-	number, err := strconv.ParseInt(version, 10, 64)
-	return err == nil && number > 0 && strconv.FormatInt(number, 10) == version
-}
-
 func (h *Handler) writeStorageError(w http.ResponseWriter, err error, requestID string) {
 	switch {
 	case errors.Is(err, storage.ErrInvalidSession):
@@ -778,13 +760,6 @@ func (h *Handler) writeAuthError(w http.ResponseWriter, err error, requestID str
 	}
 }
 
-func (h *Handler) writeJSON(w http.ResponseWriter, status int, value any) {
-	defer telemetry.ResponseEncoding(w)()
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.MarshalWrite(w, value)
-}
-
 func (h *Handler) writeProblem(w http.ResponseWriter, status int, code, requestID string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
@@ -809,7 +784,6 @@ func newRequestID() (string, error) {
 	}
 	return id.String(), nil
 }
-func hasBody(r *http.Request) bool { return r.ContentLength > 0 || len(r.TransferEncoding) > 0 }
 func hasConditionalHeaders(r *http.Request) bool {
 	return len(r.Header.Values("If-Match")) > 0 || len(r.Header.Values("If-None-Match")) > 0
 }
@@ -826,8 +800,8 @@ func jsonContent(r *http.Request) bool {
 
 func readBody(r *http.Request) ([]byte, error) {
 	defer r.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxRequestBytes {
+	data, status := httpwire.ReadBody(r, maxRequestBytes)
+	if status != 0 || len(data) == 0 {
 		return nil, fmt.Errorf("datasource request body invalid")
 	}
 	return data, nil
@@ -842,15 +816,10 @@ func onlyQueryKeys(query url.Values, allowed ...string) bool {
 	return true
 }
 
-func singlePrintableHeader(header http.Header, name string, min, max int) bool {
-	values := header.Values(name)
-	if len(values) != 1 || len(values[0]) < min || len(values[0]) > max {
+func singleETag(values []string, id string) bool {
+	if strings.ContainsAny(id, "\r\n") {
 		return false
 	}
-	for _, r := range values[0] {
-		if r < 0x21 || r > 0x7e {
-			return false
-		}
-	}
-	return true
+	_, ok := httpwire.ParseETag(values, "datasource", id)
+	return ok
 }

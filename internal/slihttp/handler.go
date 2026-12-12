@@ -7,8 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,11 +16,11 @@ import (
 	"github.com/dsolsona/almanac/internal/agentaccess"
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/sourcesecret"
 	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
 )
 
@@ -135,7 +133,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 	switch r.Method {
 	case http.MethodGet:
 		limit, cursor, search, datasourceID, valid := sliListPageQuery(query)
-		if !valid || hasBody(r) || hasMutationHeaders(r) {
+		if !valid || httpwire.HasBody(r) || hasMutationHeaders(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
@@ -153,14 +151,14 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 			h.writeProblem(w, http.StatusServiceUnavailable, "sli_unavailable", requestID)
 			return
 		}
-		h.writeJSON(w, http.StatusOK, response)
+		httpwire.WriteJSON(w, http.StatusOK, response)
 	case http.MethodPost:
 		if len(query) != 0 || r.URL.ForceQuery || len(r.Header.Values("If-Match")) != 0 || len(r.Header.Values("If-None-Match")) != 0 ||
-			!singlePrintableHeader(r.Header, "Idempotency-Key", 1, 128) {
+			!httpwire.HasIdempotencyKey(r.Header) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
-		body, status := readBody(w, r, managementBodyLimit)
+		body, status := httpwire.ReadJSON(w, r, managementBodyLimit)
 		if status != 0 {
 			h.bodyError(w, status, requestID)
 			return
@@ -181,8 +179,8 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 			return
 		}
 		w.Header().Set("Location", "/api/v1/slis/"+result.ID)
-		w.Header().Set("ETag", sliETag(result.ID, result.Version))
-		h.writeJSON(w, http.StatusCreated, sliDTO(result))
+		w.Header().Set("ETag", httpwire.ETag("sli", result.ID, result.Version))
+		httpwire.WriteJSON(w, http.StatusCreated, sliDTO(result))
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		h.writeProblem(w, http.StatusMethodNotAllowed, "method_not_allowed", requestID)
@@ -271,7 +269,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if hasBody(r) || hasConditionalHeaders(r) {
+		if httpwire.HasBody(r) || hasConditionalHeaders(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
@@ -280,15 +278,15 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 			h.writeStorageError(w, err, requestID)
 			return
 		}
-		w.Header().Set("ETag", sliETag(value.ID, value.Version))
-		h.writeJSON(w, http.StatusOK, sliDTO(value))
+		w.Header().Set("ETag", httpwire.ETag("sli", value.ID, value.Version))
+		httpwire.WriteJSON(w, http.StatusOK, sliDTO(value))
 	case http.MethodPatch:
-		version, valid := parseSliETag(r.Header.Values("If-Match"), sliID)
-		if !valid || len(r.Header.Values("If-None-Match")) != 0 || len(r.Header.Values("Idempotency-Key")) != 0 || !jsonContent(r) {
+		version, valid := httpwire.ParseETag(r.Header.Values("If-Match"), "sli", sliID)
+		if !valid || len(r.Header.Values("If-None-Match")) != 0 || len(r.Header.Values("Idempotency-Key")) != 0 || !httpwire.JSONContent(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
-		body, status := readBody(w, r, managementBodyLimit)
+		body, status := httpwire.ReadJSON(w, r, managementBodyLimit)
 		if status != 0 {
 			h.bodyError(w, status, requestID)
 			return
@@ -305,8 +303,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 			h.writeStorageError(w, err, requestID)
 			return
 		}
-		w.Header().Set("ETag", sliETag(value.ID, value.Version))
-		h.writeJSON(w, http.StatusOK, sliDTO(value))
+		w.Header().Set("ETag", httpwire.ETag("sli", value.ID, value.Version))
+		httpwire.WriteJSON(w, http.StatusOK, sliDTO(value))
 	default:
 		w.Header().Set("Allow", "GET, PATCH")
 		h.writeProblem(w, http.StatusMethodNotAllowed, "method_not_allowed", requestID)
@@ -320,7 +318,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request, requestID stri
 		return
 	}
 	limit, cursor, valid := pageQuery(query)
-	if !valid || r.URL.ForceQuery || hasBody(r) || hasConditionalHeaders(r) {
+	if !valid || r.URL.ForceQuery || httpwire.HasBody(r) || hasConditionalHeaders(r) {
 		h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 		return
 	}
@@ -337,7 +335,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request, requestID stri
 	for _, interval := range page.MissingIntervals {
 		missing = append(missing, api.SliMissingInterval{IntervalStart: interval.IntervalStart, IntervalEnd: interval.IntervalEnd})
 	}
-	h.writeJSON(w, http.StatusOK, api.SliObservationPage{Items: items, NextCursor: page.NextCursor,
+	httpwire.WriteJSON(w, http.StatusOK, api.SliObservationPage{Items: items, NextCursor: page.NextCursor,
 		EarliestQueryableIntervalStart: page.EarliestQueryableIntervalStart, InspectedStart: page.InspectedStart, InspectedEnd: page.InspectedEnd, MissingIntervals: missing})
 }
 
@@ -347,7 +345,7 @@ func (h *Handler) measurements(w http.ResponseWriter, r *http.Request, requestID
 		h.writeProblem(w, http.StatusMethodNotAllowed, "method_not_allowed", requestID)
 		return
 	}
-	if len(query) != 1 || len(query["period"]) != 1 || hasBody(r) || hasConditionalHeaders(r) {
+	if len(query) != 1 || len(query["period"]) != 1 || httpwire.HasBody(r) || hasConditionalHeaders(r) {
 		h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 		return
 	}
@@ -356,7 +354,7 @@ func (h *Handler) measurements(w http.ResponseWriter, r *http.Request, requestID
 		h.writeStorageError(w, err, requestID)
 		return
 	}
-	h.writeJSON(w, http.StatusOK, chart)
+	httpwire.WriteJSON(w, http.StatusOK, chart)
 }
 
 func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, requestID string) {
@@ -385,7 +383,7 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, requestID strin
 		}
 		return
 	}
-	body, status := readBody(w, r, observationsBodyLimit)
+	body, status := httpwire.ReadJSON(w, r, observationsBodyLimit)
 	if status != 0 {
 		h.bodyError(w, status, requestID)
 		return
@@ -431,7 +429,7 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, requestID strin
 	}
 	accepted = allSuccessful && anyAccepted
 	duplicateOnly = allSuccessful && !anyAccepted
-	h.writeJSON(w, http.StatusOK, api.ObservationBatchResponse{Items: results})
+	httpwire.WriteJSON(w, http.StatusOK, api.ObservationBatchResponse{Items: results})
 }
 
 func incomingObservation(value api.ObservationBatchItem) sli.ObservationItem {
@@ -641,13 +639,6 @@ func (h *Handler) bodyError(w http.ResponseWriter, status int, requestID string)
 	h.writeProblem(w, status, code, requestID)
 }
 
-func (h *Handler) writeJSON(w http.ResponseWriter, status int, value any) {
-	defer telemetry.ResponseEncoding(w)()
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.MarshalWrite(w, value)
-}
-
 func (h *Handler) writeProblem(w http.ResponseWriter, status int, code, requestID string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
@@ -665,80 +656,16 @@ func (h *Handler) writeProblem(w http.ResponseWriter, status int, code, requestI
 	}{}, Message: message, RequestId: requestID})
 }
 
-func readBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, int) {
-	if len(r.Header.Values("Content-Encoding")) != 0 || !jsonContent(r) {
-		return nil, http.StatusUnsupportedMediaType
-	}
-	controller := http.NewResponseController(w)
-	if err := controller.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		return nil, http.StatusServiceUnavailable
-	}
-	defer controller.SetReadDeadline(time.Time{})
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, http.StatusRequestTimeout
-		}
-		return nil, http.StatusBadRequest
-	}
-	if len(body) > int(maxBytes) {
-		return nil, http.StatusRequestEntityTooLarge
-	}
-	return body, 0
-}
-
-func jsonContent(r *http.Request) bool {
-	values := r.Header.Values("Content-Type")
-	if len(values) != 1 {
-		return false
-	}
-	media, params, err := mime.ParseMediaType(values[0])
-	return err == nil && media == "application/json" && (len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8"))
-}
-
 func canonicalID(value string) bool {
 	id, err := uuid.Parse(value)
 	return err == nil && id.String() == value
 }
-
-func hasBody(r *http.Request) bool { return r.ContentLength > 0 || len(r.TransferEncoding) != 0 }
 
 func hasConditionalHeaders(r *http.Request) bool {
 	return len(r.Header.Values("If-Match")) != 0 || len(r.Header.Values("If-None-Match")) != 0 || len(r.Header.Values("Idempotency-Key")) != 0
 }
 
 func hasMutationHeaders(r *http.Request) bool { return hasConditionalHeaders(r) }
-
-func singlePrintableHeader(header http.Header, name string, min, max int) bool {
-	values := header.Values(name)
-	if len(values) != 1 || len(values[0]) < min || len(values[0]) > max {
-		return false
-	}
-	for _, value := range values[0] {
-		if value < 33 || value > 126 {
-			return false
-		}
-	}
-	return true
-}
-
-func parseSliETag(values []string, id string) (int64, bool) {
-	if len(values) != 1 {
-		return 0, false
-	}
-	value := values[0]
-	prefix := `"sli:` + id + ":"
-	if !strings.HasPrefix(value, prefix) || !strings.HasSuffix(value, `"`) {
-		return 0, false
-	}
-	raw := strings.TrimSuffix(strings.TrimPrefix(value, prefix), `"`)
-	version, err := strconv.ParseInt(raw, 10, 64)
-	return version, err == nil && version > 0 && strconv.FormatInt(version, 10) == raw
-}
-
-func sliETag(id string, version int64) string {
-	return `"sli:` + id + ":" + strconv.FormatInt(version, 10) + `"`
-}
 
 func bearerHeader(values []string) bool {
 	if len(values) != 1 || len(values[0]) > 2048 {

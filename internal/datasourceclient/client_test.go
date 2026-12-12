@@ -32,7 +32,7 @@ func (operations *savedConnectionTestOperations) PostSavedDatasourceConnectionTe
 const validSLIResponse = `{"id":"8ed93d7e-51e3-4a3e-9222-3e8a612de20a","name":"requests","display_name":"Requests","version":"1","measurement_revision":"1","datasource_id":"b13e0739-3c86-4a7f-b7e5-c15e9626e71c","datasource_version":"1","agent_id":"4b13e073-3c86-4a7f-b7e5-c15e9626e71c","agent_reachability":"connected","collection_progress":"idle","measurement_kind":"event_counts","component_mode":"interval_count","good_query":"vector(99)","total_query":"vector(100)","polling_interval_seconds":60,"settling_delay_seconds":60,"effective_from":"2026-10-27T11:58:00Z","activated_at":null,"activation_state":"preparing","freshness":"unknown","latest_observation":null,"last_attempt_at":null,"last_observation_at":null,"next_expected_execution_at":null,"datasource_display_name":"Production metrics","recent_measurements":[],"linked_slos":{"items":[],"total_count":0},"created_at":"2026-10-27T12:00:20Z","updated_at":"2026-10-27T12:00:20Z"}`
 
 type sliListOperations struct {
-	setupclient.DatasourceOperations
+	setupclient.SLIOperations
 	response *http.Response
 	params   *api.ListSlisParams
 }
@@ -51,7 +51,7 @@ func TestSLIListAcceptsBoundedProjectionAndRejectsOversize(t *testing.T) {
 	item = strings.Replace(item, `"total_query":"vector(100)"`, `"total_query":`+string(query), 1)
 	body := `{"items":[` + strings.TrimSuffix(strings.Repeat(item+",", 100), ",") + `],"next_cursor":""}`
 	ops := &sliListOperations{response: &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}}
-	client := New(ops, nil)
+	client := NewSLI(ops, nil)
 	if _, err := client.ListSLIs(t.Context(), 100, "", "", ""); err != nil {
 		t.Fatalf("valid escaped page rejected: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestSLIListAcceptsBoundedProjectionAndRejectsOversize(t *testing.T) {
 
 func TestSLIListCarriesUnicodeSearchAndDatasourceFilter(t *testing.T) {
 	ops := &sliListOperations{response: &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"items":[],"next_cursor":""}`))}}
-	client := New(ops, nil)
+	client := NewSLI(ops, nil)
 	datasourceID := "b13e0739-3c86-4a7f-b7e5-c15e9626e71c"
 	if _, err := client.ListSLIs(t.Context(), 50, "", "café", datasourceID); err != nil {
 		t.Fatalf("Unicode SLI search failed: %v", err)

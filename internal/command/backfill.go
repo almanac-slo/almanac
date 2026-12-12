@@ -92,7 +92,7 @@ func backfillCommand(parent context.Context, args []string, stdout, stderr io.Wr
 		return fail(maintenanceSetupFailure(err))
 	}
 	defer session.Close()
-	ops, editor, _, err := session.DatasourceContext(ctx)
+	ops, editor, _, err := session.ManagementContext(ctx)
 	if session.Session() != record.Session {
 		record.Session = session.Session()
 		if err := locked.Save(record); err != nil {
