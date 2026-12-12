@@ -303,6 +303,23 @@ describe('datasource page', () => {
     expect(screen.queryByRole('heading', { name: 'No datasources yet' })).not.toBeInTheDocument();
   });
 
+  it('keeps usage from the newest datasource refresh without scanning SLI pages', async () => {
+    history.replaceState({}, '', '/datasources');
+    let count = 0;
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toMatch(/^\/api\/v1\/datasources\?/);
+      expect(new Headers(init?.headers).get('Prefer')).toBe('include-sli-usage');
+      const sli_usage = count++ ? { count: 1001, names: ['first', 'second', 'third'] } : { count: 0, names: [] };
+      return response({ items: [{ ...source(), sli_usage }], next_cursor: '' });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    render(<DatasourcesPage context={viewer} />);
+    await screen.findByRole('cell', { name: '0' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh datasources' }));
+    expect(await screen.findByRole('cell', { name: '1001' })).toBeVisible();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps refresh available when the first read fails or the list is empty', async () => {
     history.replaceState({}, '', '/datasources');
     const fetcher = vi.fn()
@@ -676,8 +693,10 @@ describe('datasource page', () => {
         { id: agentID, name: 'west', display_name: 'West collector', enabled: true, runtime: { reachability: 'connected', capabilities: [{ provider: 'prometheus', configuration_formats: ['prometheus-http-v1'], operations: ['collect', 'connection_test', 'query_preview'] }] } },
         { id: offlineID, name: 'east', display_name: 'East collector', enabled: true, runtime: { reachability: 'unreachable', last_heartbeat_at: new Date(Date.now() - 7200_000).toISOString(), capabilities: [{ provider: 'prometheus', configuration_formats: ['prometheus-http-v1'], operations: ['collect', 'connection_test', 'query_preview'] }] } },
       ], next_cursor: '' });
-      if (url.startsWith('/api/v1/slis')) return response({ items: [{ id: 'b13e0739-3c86-4a7f-b7e5-c15e9626e71c', name: 'request-success', display_name: 'Request success', version: '2', measurement_revision: '1', datasource_id: sourceID, datasource_version: '4', agent_id: agentID, agent_reachability: 'connected', collection_progress: 'idle', measurement_kind: 'event_counts', component_mode: 'interval_count', good_query: 'good', total_query: 'total', polling_interval_seconds: 60, settling_delay_seconds: 60, effective_from: '2026-10-27T12:00:00Z', activated_at: '2026-10-27T12:00:00Z', activation_state: 'active', freshness: 'fresh', latest_observation: null, last_attempt_at: null, last_observation_at: null, next_expected_execution_at: null, created_at: '2026-10-27T12:00:00Z', updated_at: '2026-10-27T12:00:00Z', datasource_display_name: 'Production metrics', recent_measurements: [], linked_slos: { items: [], total_count: 0 } }], next_cursor: '' });
-      return response({ items: [source(), second], next_cursor: '' });
+      return response({ items: [
+        { ...source(), sli_usage: { count: 1, names: ['request-success'] } },
+        { ...second, sli_usage: { count: 0, names: [] } },
+      ], next_cursor: '' });
     }));
     render(<DatasourcesPage context={admin} />);
     const table = await screen.findByRole('table', { name: 'Datasources' });
@@ -785,10 +804,10 @@ it.each(['active', 'unavailable', 'empty'])('handles collection-only replacement
  { id: targetID, display_name: 'Collection only', enabled: true, runtime: { reachability: 'connected', capabilities: [{ provider: 'prometheus', configuration_formats: ['prometheus-http-v1'], operations: ['collect'] }] } }
  ], next_cursor: '' });
  if (url.startsWith('/api/v1/providers')) return response({ items: [] });
- if (url === `/api/v1/datasources/${sourceID}`) return response(source(), 200, { ETag: `"datasource:${sourceID}:4"` });
-if (url.startsWith('/api/v1/slis') && usage === 'unavailable') return response({ code: 'unavailable' }, 503);
- if (url.startsWith('/api/v1/slis') && usage === 'empty') return response({ items: [], next_cursor: '' });
- if (url.startsWith('/api/v1/slis')) return response({ items: [{ id: 'b13e0739-3c86-4a7f-b7e5-c15e9626e71c', name: 'request-success', display_name: 'Request success', version: '2', measurement_revision: '1', datasource_id: sourceID, datasource_version: '4', agent_id: agentID, agent_reachability: 'connected', collection_progress: 'idle', measurement_kind: 'event_counts', component_mode: 'interval_count', good_query: 'good', total_query: 'total', polling_interval_seconds: 60, settling_delay_seconds: 60, effective_from: '2026-10-27T12:00:00Z', activated_at: '2026-10-27T12:00:00Z', activation_state: 'active', freshness: 'fresh', latest_observation: null, last_attempt_at: null, last_observation_at: null, next_expected_execution_at: null, created_at: '2026-10-27T12:00:00Z', updated_at: '2026-10-27T12:00:00Z', datasource_display_name: 'Production metrics', recent_measurements: [], linked_slos: { items: [], total_count: 0 } }], next_cursor: '' });
+ if (url === `/api/v1/datasources/${sourceID}`) {
+   const sli_usage = usage === 'unavailable' ? undefined : usage === 'empty' ? { count: 0, names: [] } : { count: 1, names: ['request-success'] };
+   return response({ ...source(), sli_usage }, 200, { ETag: `"datasource:${sourceID}:4"` });
+ }
  return response({ items: [], next_cursor: '' });
  }));
  render(<DatasourcesPage context={editor} />);

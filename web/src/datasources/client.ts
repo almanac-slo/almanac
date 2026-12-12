@@ -50,7 +50,14 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 
 /** Validate the response shape and canonical provider-format pair before caching source settings. */
 function validDatasource(value: unknown): value is Datasource {
-  if (!object(value) || !exactKeys(value, ['id', 'name', 'display_name', 'version', 'provider', 'configuration_format', 'endpoint', 'tls', 'authentication', 'polling_interval_seconds', 'settling_delay_seconds', 'agent_id', 'created_at', 'updated_at', ...(Object.hasOwn(value, 'historical_retention_days') ? ['historical_retention_days'] : []), ...(Object.hasOwn(value, 'reassignment') ? ['reassignment'] : [])])) return false;
+  if (!object(value) || !exactKeys(value, ['id', 'name', 'display_name', 'version', 'provider', 'configuration_format', 'endpoint', 'tls', 'authentication', 'polling_interval_seconds', 'settling_delay_seconds', 'agent_id', 'created_at', 'updated_at', ...(Object.hasOwn(value, 'historical_retention_days') ? ['historical_retention_days'] : []), ...(Object.hasOwn(value, 'sli_usage') ? ['sli_usage'] : []), ...(Object.hasOwn(value, 'reassignment') ? ['reassignment'] : [])])) return false;
+  if (Object.hasOwn(value, 'sli_usage')) {
+    const usage = value.sli_usage;
+    if (!object(usage) || !exactKeys(usage, ['count', 'names']) || typeof usage.count !== 'number'
+      || !Number.isSafeInteger(usage.count) || usage.count < 0 || !Array.isArray(usage.names)
+      || usage.names.length !== Math.min(3, usage.count)
+      || !usage.names.every(name => typeof name === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name))) return false;
+  }
   if (Object.hasOwn(value, 'reassignment')) {
     const move = value.reassignment;
     if (!object(move) || !exactKeys(move, ['source_agent_id', 'target_agent_id', 'requested_at', 'authority_expires_at', 'state'])
@@ -184,7 +191,8 @@ function safeUUID(id: string): string {
   return id;
 }
 
-export function createDatasourceClient() {
+export function createDatasourceClient({ includeUsage = false } = {}) {
+  const headers = includeUsage ? { Prefer: 'include-sli-usage' } : undefined;
   return {
     async providers(agentID?: string, signal?: AbortSignal): Promise<Provider[]> {
       const query = agentID ? `?agent_id=${encodeURIComponent(safeUUID(agentID))}` : '';
@@ -196,13 +204,13 @@ export function createDatasourceClient() {
       if (!Number.isInteger(limit) || limit < 1 || limit > 200 || cursor.length > 512) throw new DatasourceFailure('invalid_request', 'Pagination options are invalid.');
       const params = new URLSearchParams({ limit: String(limit) });
       if (cursor) params.set('cursor', cursor);
-      const { value } = await request(`/api/v1/datasources?${params}`, { method: 'GET', signal }, 200,
+      const { value } = await request(`/api/v1/datasources?${params}`, { method: 'GET', signal, headers }, 200,
         (body): body is { items: Datasource[]; next_cursor: string } => object(body) && exactKeys(body, ['items', 'next_cursor']) && Array.isArray(body.items)
           && body.items.length <= 200 && body.items.every(validDatasource) && typeof body.next_cursor === 'string' && body.next_cursor.length <= 512);
       return value;
     },
     async get(id: string, signal?: AbortSignal): Promise<{ datasource: Datasource; etag: string }> {
-      const { value, response } = await request(`/api/v1/datasources/${safeUUID(id)}`, { method: 'GET', signal }, 200, validDatasource);
+      const { value, response } = await request(`/api/v1/datasources/${safeUUID(id)}`, { method: 'GET', signal, headers }, 200, validDatasource);
       const etag = response.headers.get('ETag') ?? '';
       if (etag !== `"datasource:${id}:${value.version}"`) throw new DatasourceFailure('invalid_response', 'The datasource version could not be confirmed.');
       return { datasource: value, etag };

@@ -2969,11 +2969,17 @@ export interface components {
             settling_delay_seconds: 60;
             /** Format: uuid */
             agent_id: string;
+            sli_usage?: components["schemas"]["DatasourceSliUsage"];
             reassignment?: components["schemas"]["DatasourceReassignment"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        DatasourceSliUsage: {
+            /** Format: int64 */
+            count: number;
+            names: string[];
         };
         DatasourceReassignment: {
             /** Format: uuid */
@@ -5350,7 +5356,10 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
             };
-            header?: never;
+            header?: {
+                /** @description Request current SLI usage with include-sli-usage. */
+                Prefer?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5416,7 +5425,10 @@ export interface operations {
     getDatasource: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Request current SLI usage with include-sli-usage. */
+                Prefer?: string;
+            };
             path: {
                 datasource_id: components["parameters"]["DatasourceId"];
             };

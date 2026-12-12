@@ -62,7 +62,7 @@ type AgentOperations interface {
 type DatasourceOperations interface {
 	GetDatasources(context.Context, *api.GetDatasourcesParams, ...api.RequestEditorFn) (*http.Response, error)
 	GetProviders(context.Context, *api.GetProvidersParams, ...api.RequestEditorFn) (*http.Response, error)
-	GetDatasource(context.Context, api.DatasourceId, ...api.RequestEditorFn) (*http.Response, error)
+	GetDatasource(context.Context, api.DatasourceId, *api.GetDatasourceParams, ...api.RequestEditorFn) (*http.Response, error)
 	PostDatasources(context.Context, *api.PostDatasourcesParams, api.PostDatasourcesJSONRequestBody, ...api.RequestEditorFn) (*http.Response, error)
 	PutDatasource(context.Context, api.DatasourceId, *api.PutDatasourceParams, api.PutDatasourceJSONRequestBody, ...api.RequestEditorFn) (*http.Response, error)
 	PostDatasourceConnectionTest(context.Context, api.PostDatasourceConnectionTestJSONRequestBody, ...api.RequestEditorFn) (*http.Response, error)

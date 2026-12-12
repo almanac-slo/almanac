@@ -68,7 +68,13 @@ type DatasourceReassignment struct {
 	State              string
 }
 
+type DatasourceUsage struct {
+	Count int64
+	Names []string
+}
+
 type DatasourceRecord struct {
+	Usage                         *DatasourceUsage        `json:"-"`
 	Reassignment                  *DatasourceReassignment `json:"-"`
 	ID                            string                  `json:"id"`
 	Settings                      datasource.Settings     `json:"-"`
@@ -318,7 +324,7 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	return record, nil
 }
 
-func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof DatasourceProof, now func() time.Time) (DatasourceRecord, error) {
+func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof DatasourceProof, includeUsage bool, now func() time.Time) (DatasourceRecord, error) {
 	id, valid := canonicalUUID(datasourceID)
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourceRecord{}, ErrInvalidAgentInput
@@ -338,6 +344,11 @@ func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof 
 	record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
 	if err != nil {
 		return DatasourceRecord{}, err
+	}
+	if includeUsage {
+		if err := loadDatasourceUsage(ctx, authTx.q, []*DatasourceRecord{&record}); err != nil {
+			return DatasourceRecord{}, err
+		}
 	}
 	if err := authTx.commit(ctx); err != nil {
 		return DatasourceRecord{}, err
@@ -371,7 +382,7 @@ func digestDatasourceCreate(input CreateDatasourceInput) ([32]byte, error) {
 	return sha256.Sum256(canonical), nil
 }
 
-func ListDatasources(ctx context.Context, databaseURL string, proof DatasourceProof, limit int, cursor string, now func() time.Time) (DatasourcePage, error) {
+func ListDatasources(ctx context.Context, databaseURL string, proof DatasourceProof, limit int, cursor string, includeUsage bool, now func() time.Time) (DatasourcePage, error) {
 	bounded, position, err := validateAgentPage("datasources", "", limit, cursor)
 	if err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
@@ -396,6 +407,15 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 		}
 		page.Items = append(page.Items, record)
 	}
+	if includeUsage && len(page.Items) > 0 {
+		records := make([]*DatasourceRecord, len(page.Items))
+		for i := range page.Items {
+			records[i] = &page.Items[i]
+		}
+		if err := loadDatasourceUsage(ctx, authTx.q, records); err != nil {
+			return DatasourcePage{}, err
+		}
+	}
 	if len(rows) > bounded {
 		last := page.Items[len(page.Items)-1]
 		page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "datasources", Time: last.CreatedAt, ID: last.ID})
@@ -407,6 +427,26 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 		return DatasourcePage{}, err
 	}
 	return page, nil
+}
+
+// Limit the aggregate to the authenticated page, excluding the lookahead row.
+func loadDatasourceUsage(ctx context.Context, q *dbgen.Queries, records []*DatasourceRecord) error {
+	ids := make([]pgtype.UUID, len(records))
+	byID := make(map[pgtype.UUID]*DatasourceRecord, len(records))
+	for i, record := range records {
+		id, _ := canonicalUUID(record.ID)
+		ids[i] = id
+		byID[id] = record
+		record.Usage = &DatasourceUsage{Names: []string{}}
+	}
+	rows, err := q.ListDatasourceUsage(ctx, ids)
+	if err != nil {
+		return operationError(ctx, "storage: datasource usage read failed", err)
+	}
+	for _, row := range rows {
+		byID[row.DatasourceID].Usage = &DatasourceUsage{Count: row.Total, Names: row.Names}
+	}
+	return nil
 }
 
 // ListAgentDatasourceDependencies returns a bounded page tied to an agent identity.

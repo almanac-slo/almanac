@@ -274,6 +274,7 @@ type Querier interface {
 	ListCanonicalRetentionPartitions(ctx context.Context) ([]ListCanonicalRetentionPartitionsRow, error)
 	ListCatalogServices(ctx context.Context, arg ListCatalogServicesParams) ([]AlmanacService, error)
 	ListDatasourceSliMeasurements(ctx context.Context, datasourceID pgtype.UUID) ([]ListDatasourceSliMeasurementsRow, error)
+	ListDatasourceUsage(ctx context.Context, datasourceIds []pgtype.UUID) ([]ListDatasourceUsageRow, error)
 	ListDatasources(ctx context.Context, arg ListDatasourcesParams) ([]AlmanacDatasource, error)
 	// Read publication text once per projection, not once per retained hour.
 	// Keep timestamp parsing in its conditional predicate so unrelated due/backoff

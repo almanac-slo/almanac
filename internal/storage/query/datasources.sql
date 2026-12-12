@@ -99,3 +99,15 @@ WHERE actor_id = sqlc.arg(actor_id) AND operation = 'datasource.connection_test'
 INSERT INTO public.almanac_management_receipts(actor_id, operation, idempotency_key, digest, result, created_at, expires_at)
 VALUES (sqlc.arg(actor_id), 'datasource.connection_test', sqlc.arg(idempotency_key), sqlc.arg(digest),
         sqlc.arg(result), sqlc.arg(created_at), sqlc.arg(expires_at));
+
+-- name: ListDatasourceUsage :many
+WITH ranked AS (
+    SELECT m.datasource_id, s.name,
+           row_number() OVER (PARTITION BY m.datasource_id ORDER BY s.created_at, s.id) AS position
+    FROM public.almanac_sli_measurements m
+    JOIN public.almanac_slis s ON s.id = m.sli_id AND s.measurement_revision = m.revision
+    WHERE m.datasource_id = ANY(sqlc.arg(datasource_ids)::uuid[])
+)
+SELECT datasource_id, count(*) AS total,
+       (array_agg(name ORDER BY position) FILTER (WHERE position <= 3))::text[] AS names
+FROM ranked GROUP BY datasource_id;
