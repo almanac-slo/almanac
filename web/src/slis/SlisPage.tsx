@@ -19,6 +19,7 @@ export function SlisPage({ context }: { context: AuthContext }) {
   const routeGeneration = useRef(0);
   const createIntent = useRef<CreateIntent | null>(null);
   const currentLocation = useRef(window.location.pathname + window.location.search);
+  const listSort = useRef({ field: '', descending: false });
   const listHref = useRef('/slis');
   const [generation, setGeneration] = useState(0);
   const route = routeFromPath(currentLocation.current.split('?')[0]!);
@@ -45,6 +46,6 @@ export function SlisPage({ context }: { context: AuthContext }) {
     case 'detail':
       return <SliDetail key={screenKey} {...props} listHref={listHref.current} id={route.id} />;
     case 'list':
-      return <SliList key={screenKey} {...props} currentLocation={currentLocation} createIntent={createIntent} />;
+      return <SliList key={screenKey} {...props} currentLocation={currentLocation} savedSort={listSort} createIntent={createIntent} />;
   }
 }

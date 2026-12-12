@@ -45,8 +45,9 @@ function sliListHealth(item: Sli): 'healthy' | 'warning' | 'no-data' | 'stale' {
   return 'healthy';
 }
 
-export function SliList({ context, routeGeneration, currentLocation, createIntent }: ScreenProps & {
+export function SliList({ context, routeGeneration, currentLocation, savedSort, createIntent }: ScreenProps & {
   currentLocation: RefObject<string>;
+  savedSort: RefObject<{ field: string; descending: boolean }>;
   createIntent: RefObject<CreateIntent | null>;
 }) {
   const [items, setItems] = useState<Sli[]>([]);
@@ -57,7 +58,7 @@ export function SliList({ context, routeGeneration, currentLocation, createInten
   const [listPreviousCursors, setListPreviousCursors] = useState<string[]>([]);
   const [listSearch, setListSearch] = useState(() => new URL(window.location.href).searchParams.get('q') ?? '');
   const [listDatasourceID, setListDatasourceID] = useState(() => new URL(window.location.href).searchParams.get('datasource_id') ?? '');
-  const table = useResourceTable({items, loadPage: async (cursor, signal) => {const page = await slis.list(200, cursor, signal, listSearch, listDatasourceID); if (!signal.aborted) setError(''); return page;}, pageSize: listPageSize, scope: `${context.session?.user_id ?? ''}:${listSearch}:${listDatasourceID}`, enabled: !!context.session && !context.session.restricted});
+  const table = useResourceTable({items, savedSort, loadPage: async (cursor, signal) => {const page = await slis.list(200, cursor, signal, listSearch, listDatasourceID); if (!signal.aborted) setError(''); return page;}, pageSize: listPageSize, scope: `${context.session?.user_id ?? ''}:${listSearch}:${listDatasourceID}`, enabled: !!context.session && !context.session.restricted});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [listBusy, setListBusy] = useState(false);
