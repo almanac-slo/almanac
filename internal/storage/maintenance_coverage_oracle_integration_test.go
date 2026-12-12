@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/jackc/pgx/v5"
 )
@@ -85,7 +86,7 @@ func TestIntegrationMaintenanceCoverageRawOracle(t *testing.T) {
 			var verifier [32]byte
 			verifier[0] = 98
 			f := maintenanceFixture{s, []string{id}, DatasourceProof{SessionVerifier: verifier}}
-			start := ceilSliBoundary(f.at.Add(time.Hour), cadence)
+			start := sli.CeilBoundary(f.at.Add(time.Hour), cadence)
 			masks := []slo.ExclusionInterval{}
 			for i, bounds := range [][2]int{{1, 4}, {3, 6}, {10, 14}} {
 				m := f.input(fmt.Sprintf("mask-%d", i))

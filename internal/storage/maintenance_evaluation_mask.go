@@ -6,6 +6,8 @@ import (
 	"math"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -38,7 +40,7 @@ func evaluateMaintenanceMask(ctx context.Context, tx pgx.Tx, in maintenanceEvalu
 			*preparation = append(*preparation, maintenanceEvaluationPreparation{Kind: "source_hour", RequestedRevision: mask.Revision, BuildID: mask.BuildID, Hour: key})
 			continue
 		}
-		start, end := ceilSliBoundary(h, cadence), ceilSliBoundary(h.Add(time.Hour), cadence)
+		start, end := sli.CeilBoundary(h, cadence), sli.CeilBoundary(h.Add(time.Hour), cadence)
 		count := ranks[end.UnixMicro()] - ranks[start.UnixMicro()]
 		expected := uint64(end.Sub(start) / cadence)
 		if count > expected {
@@ -116,8 +118,8 @@ func evaluateMaintenanceMask(ctx context.Context, tx pgx.Tx, in maintenanceEvalu
 				continue
 			}
 			p := populations[h.UnixMicro()]
-			addEvaluationPopulation(&eligible, p.Eligible)
-			addEvaluationPopulation(&excluded, p.Excluded)
+			maintenance.AddPopulation(&eligible, p.Eligible)
+			maintenance.AddPopulation(&excluded, p.Excluded)
 			// A scoped row was constructed from complete raw contributions, so its
 			// receipt is independently exact even if the canonical certificate is old.
 			s := sources[h.UnixMicro()]
@@ -148,7 +150,7 @@ func evaluateMaintenanceMask(ctx context.Context, tx pgx.Tx, in maintenanceEvalu
 				return nil, nil, err
 			}
 		}
-		totals = append(totals, evaluationTotals(eligible, excluded, unknown))
+		totals = append(totals, maintenance.Totals(eligible, excluded, unknown))
 	}
 	out := make([]slo.WindowResult, len(plan.Windows))
 	if len(inputs) == 0 {
@@ -178,7 +180,7 @@ func evaluationHourRanks(ctx context.Context, q *dbgen.Queries, build pgtype.UUI
 	var anchors []pgtype.Timestamptz
 	seen := map[int64]bool{}
 	for _, h := range hours {
-		for _, a := range []time.Time{ceilSliBoundary(h, cadence), ceilSliBoundary(h.Add(time.Hour), cadence)} {
+		for _, a := range []time.Time{sli.CeilBoundary(h, cadence), sli.CeilBoundary(h.Add(time.Hour), cadence)} {
 			if !seen[a.UnixMicro()] {
 				seen[a.UnixMicro()] = true
 				anchors = append(anchors, timestamp(a))
@@ -202,7 +204,7 @@ func evaluationHourRanks(ctx context.Context, q *dbgen.Queries, build pgtype.UUI
 		value := r.CumulativeUs
 		if r.StartsAt.Valid {
 			a, z := r.StartsAt.Time, r.EndsAt.Time
-			if !r.EndsAt.Valid || !validMaintenanceTime(a) || !validMaintenanceTime(z) || !a.Before(z) || !a.Before(r.At.Time) || !floorSliBoundary(a, cadence).Equal(a) || !floorSliBoundary(z, cadence).Equal(z) || value < z.UnixMicro()-a.UnixMicro() {
+			if !r.EndsAt.Valid || !maintenance.ValidTime(a) || !maintenance.ValidTime(z) || !a.Before(z) || !a.Before(r.At.Time) || !sli.FloorBoundary(a, cadence).Equal(a) || !sli.FloorBoundary(z, cadence).Equal(z) || value < z.UnixMicro()-a.UnixMicro() {
 				return nil, ErrMaintenanceCompileUnavailable
 			}
 			if z.After(r.At.Time) {
@@ -248,7 +250,7 @@ func evaluationEdgeFragments(ctx context.Context, q *dbgen.Queries, build pgtype
 		if counts[i] > int(p.Caps[i]) {
 			return nil, ErrOperationalResource
 		}
-		if !r.StartsAt.Valid || !r.EndsAt.Valid || !validMaintenanceTime(r.StartsAt.Time) || !validMaintenanceTime(r.EndsAt.Time) || !r.StartsAt.Time.Before(r.EndsAt.Time) || !floorSliBoundary(r.StartsAt.Time, cadence).Equal(r.StartsAt.Time) || !floorSliBoundary(r.EndsAt.Time, cadence).Equal(r.EndsAt.Time) || !last[i].IsZero() && !last[i].Before(r.StartsAt.Time) {
+		if !r.StartsAt.Valid || !r.EndsAt.Valid || !maintenance.ValidTime(r.StartsAt.Time) || !maintenance.ValidTime(r.EndsAt.Time) || !r.StartsAt.Time.Before(r.EndsAt.Time) || !sli.FloorBoundary(r.StartsAt.Time, cadence).Equal(r.StartsAt.Time) || !sli.FloorBoundary(r.EndsAt.Time, cadence).Equal(r.EndsAt.Time) || !last[i].IsZero() && !last[i].Before(r.StartsAt.Time) {
 			return nil, ErrMaintenanceCompileUnavailable
 		}
 		last[i] = r.EndsAt.Time

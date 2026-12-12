@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -58,7 +59,7 @@ func readMaintenanceEvaluationSources(ctx context.Context, q *dbgen.Queries, in 
 			if !r.HourStart.Valid || !r.HourStart.Time.Equal(h) || r.SourceGeneration < 0 {
 				return nil, nil, slo.ErrOperationalFacts
 			}
-			expected := int64(ceilSliBoundary(h.Add(time.Hour), base.Cadence).Sub(ceilSliBoundary(h, base.Cadence)) / base.Cadence)
+			expected := int64(sli.CeilBoundary(h.Add(time.Hour), base.Cadence).Sub(sli.CeilBoundary(h, base.Cadence)) / base.Cadence)
 			p, err := evaluationPopulation(r.Good, r.Total, expected, r.Observed, r.KnownEmpty, r.ZeroTraffic, r.FirstObservationAt, r.LastObservationAt, r.LatestReceiptAt)
 			if err != nil {
 				return nil, nil, err
@@ -100,35 +101,10 @@ func readMaintenanceEvaluationSources(ctx context.Context, q *dbgen.Queries, in 
 	for _, r := range rows {
 		i := int(r.Ordinal) - 1
 		e := plan.Edges[i]
-		if !r.IntervalStart.Valid || !r.RecordedAt.Valid || r.IntervalStart.Time.Before(e.Start) || !r.IntervalStart.Time.Before(e.End) || r.IntervalStart.Time.Add(base.Cadence).After(e.End) || !floorSliBoundary(r.IntervalStart.Time, base.Cadence).Equal(r.IntervalStart.Time) || len(raw) > 0 && !raw[len(raw)-1].IntervalStart.Time.Before(r.IntervalStart.Time) {
+		if !r.IntervalStart.Valid || !r.RecordedAt.Valid || r.IntervalStart.Time.Before(e.Start) || !r.IntervalStart.Time.Before(e.End) || r.IntervalStart.Time.Add(base.Cadence).After(e.End) || !sli.FloorBoundary(r.IntervalStart.Time, base.Cadence).Equal(r.IntervalStart.Time) || len(raw) > 0 && !raw[len(raw)-1].IntervalStart.Time.Before(r.IntervalStart.Time) {
 			return nil, nil, slo.ErrOperationalFacts
 		}
 		raw = append(raw, dbgen.ReadMaintenanceHourRawRow{IntervalStart: r.IntervalStart, Outcome: r.Outcome, Good: r.Good, Total: r.Total, RecordedAt: r.RecordedAt, IngestionGeneration: r.IngestionGeneration})
 	}
 	return hours, raw, nil
-}
-
-func addEvaluationPopulation(to *maintenanceHourPopulation, from maintenanceHourPopulation) {
-	to.Good.Add(to.Good, from.Good)
-	to.Total.Add(to.Total, from.Total)
-	to.Expected += from.Expected
-	to.Observed += from.Observed
-	to.KnownEmpty += from.KnownEmpty
-	to.ZeroTraffic += from.ZeroTraffic
-	if from.FirstObservation != nil && (to.FirstObservation == nil || from.FirstObservation.Before(*to.FirstObservation)) {
-		to.FirstObservation = new(*from.FirstObservation)
-	}
-	if from.LastObservation != nil && (to.LastObservation == nil || from.LastObservation.After(*to.LastObservation)) {
-		to.LastObservation = new(*from.LastObservation)
-	}
-	if from.LatestReceipt != nil && (to.LatestReceipt == nil || from.LatestReceipt.After(*to.LatestReceipt)) {
-		to.LatestReceipt = new(*from.LatestReceipt)
-	}
-}
-func evaluationTotals(eligible, excluded maintenanceHourPopulation, unknown bool) slo.WindowTotals {
-	receipt := eligible.LatestReceipt
-	if unknown {
-		receipt = nil
-	}
-	return slo.WindowTotals{Good: eligible.Good, Total: eligible.Total, Observed: eligible.Observed, KnownEmpty: eligible.KnownEmpty, ZeroTraffic: eligible.ZeroTraffic, FirstObservation: eligible.FirstObservation, LastObservation: eligible.LastObservation, LatestReceipt: receipt, Excluded: slo.ExclusionTotals{Good: excluded.Good, Total: excluded.Total, Observed: excluded.Observed, KnownEmpty: excluded.KnownEmpty}}
 }

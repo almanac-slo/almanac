@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -26,7 +27,7 @@ type extremaBudgetCache struct {
 func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *projection.OverviewItem, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, now time.Time, maintenance *maintenanceConsumerSession) ([]byte, error) {
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
 	at := item.Current.EvaluationAt
-	start, closed := floorSliBoundary(at.Add(-7*24*time.Hour), cadence), at.Truncate(time.Hour)
+	start, closed := sli.FloorBoundary(at.Add(-7*24*time.Hour), cadence), at.Truncate(time.Hour)
 	base := extremaWindowInput(row, source, now, now.Add(-365*24*time.Hour))
 	eligible := maxTime(start.Truncate(time.Hour), maxTime(base.ValidFrom, base.SliValidFrom).Truncate(time.Hour))
 	state, err := q.ReadSloBudgetExtremaState(ctx, dbgen.ReadSloBudgetExtremaStateParams{SloID: row.ID,

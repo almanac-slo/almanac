@@ -30,13 +30,6 @@ type alertMaintenanceOptions struct {
 	Preparation maintenancePreparationLimits
 }
 
-type alertPreparationPublicationError struct{ cause error }
-
-func (*alertPreparationPublicationError) Error() string {
-	return "storage: alert preparation publication failed"
-}
-func (e *alertPreparationPublicationError) Unwrap() error { return e.cause }
-
 type alertProcessorResult = processing.AlertResult
 
 func (options alertProcessorOptions) validate() bool {
@@ -73,54 +66,44 @@ func (r *Runtime) processAlertTick(ctx context.Context, tick time.Time, options 
 }
 
 func (r *Runtime) processAlertClaim(ctx context.Context, claim alertClaim, options alertProcessorOptions, clock func() time.Time) (string, error) {
-	kind, err := r.evaluateAlertClaim(ctx, claim, options, clock)
-	if err == nil {
-		return kind, nil
-	}
-	if ctx.Err() != nil {
-		return "stale", err
-	} // expiry/restart recovers the claim
-	if _, publicationFailed := errors.AsType[*alertPreparationPublicationError](err); publicationFailed {
-		// Saving dependency work failed. Preserve the claim/pin for lease expiry;
-		// a generic deferral must not release it as though requests were saved.
-		return "pending", err
-	}
-	if errors.Is(err, ErrDerivedPending) || errors.Is(err, ErrAlertStale) || alertBackpressure(err) {
-		reason := "aggregate_pending"
-		if alertBackpressure(err) {
-			reason = "database_backpressure"
-		}
-		if errors.Is(err, ErrAlertExclusionsPending) {
-			reason = "exclusion_calculation_pending"
-		}
-		if errors.Is(err, ErrAlertStale) {
-			reason = "snapshot_changed"
-		}
-		deferred := r.deferAlertWork(ctx, claim, clock, options.PendingRetry, reason)
-		if errors.Is(deferred, ErrAlertStale) {
-			return "stale", nil
-		}
-		if deferred != nil {
-			if alertBackpressure(deferred) {
-				// Admission may still be unavailable. Preserve the lease for
-				// expiry/reclaim rather than spending failure attempts merely
-				// because even the pending-state write could not be admitted.
-				return "pending", deferred
+	var prepared alertPreparedEvidence
+	return processing.ProcessAlertClaim(ctx, processing.AlertWork{
+		RecordGap: func() (bool, error) { return r.recordAlertGap(ctx, claim, clock, options.Horizon) },
+		Pin: func() (time.Time, bool, error) {
+			pinned, err := r.pinAlertCutoff(ctx, claim, clock)
+			return pinned.Cutoff, pinned.SkippedBeforeActivation, err
+		},
+		Repeated: func(cutoff time.Time) (bool, error) {
+			var cursor dbgen.AlmanacAlertCursor
+			err := r.alertTransaction(ctx, func(ctx context.Context, _ pgx.Tx, q *dbgen.Queries) error {
+				id, _ := canonicalUUID(claim.PolicyID)
+				var err error
+				cursor, err = q.ReadAlertCursor(ctx, dbgen.ReadAlertCursorParams{PolicyID: id, Revision: claim.Revision})
+				return err
+			})
+			return cursor.LastCutoff.Valid && cursor.LastCutoff.Time.Equal(cutoff), err
+		},
+		RecordRepeat: func(cutoff time.Time) error { return r.recordAlertRepeatedCutoff(ctx, claim, cutoff, clock) },
+		Prepare: func(cutoff time.Time) (bool, error) {
+			var err error
+			var maintenance *maintenanceWindowLimits
+			if options.Maintenance != nil {
+				maintenance = &options.Maintenance.Windows
 			}
-			return "failed", deferred
-		}
-		return "pending", nil
-	}
-	reason := "evaluation_failed"
-	if errors.Is(err, ErrDerivedSourceFailed) {
-		reason = "calculation_failed"
-	}
-	// Store a safe code, never a raw database/source error or datasource query.
-	failed := r.failAlertWork(ctx, claim, options, clock, reason)
-	if errors.Is(failed, ErrAlertStale) {
-		return "stale", err
-	}
-	return "failed", errors.Join(err, failed)
+			prepared, err = r.readAlertEvidenceUsing(ctx, claim, cutoff, options.Limits, clock, maintenance)
+			return options.Maintenance != nil && len(prepared.Preparation) > 0, err
+		},
+		PublishPending: func() error {
+			return r.deferAlertMaintenanceWork(ctx, claim, prepared, options.Maintenance.Preparation, clock, options.PendingRetry)
+		},
+		Commit: func() error {
+			_, err := r.commitAlertEvaluation(ctx, claim, prepared.Input, options.Limits, clock)
+			return err
+		},
+		Defer:        func(reason string) error { return r.deferAlertWork(ctx, claim, clock, options.PendingRetry, reason) },
+		Fail:         func(reason string) error { return r.failAlertWork(ctx, claim, options, clock, reason) },
+		Backpressure: alertBackpressure,
+	})
 }
 
 // Unlike derivedTemporary, source exhaustion is not transient alert work: the
@@ -139,54 +122,6 @@ func alertBackpressure(err error) bool {
 		}
 	}
 	return false
-}
-
-func (r *Runtime) evaluateAlertClaim(ctx context.Context, claim alertClaim, options alertProcessorOptions, clock func() time.Time) (string, error) {
-	if skipped, err := r.recordAlertGap(ctx, claim, clock, options.Horizon); err != nil {
-		return "", err
-	} else if skipped {
-		return "gap", nil
-	}
-	pinned, err := r.pinAlertCutoff(ctx, claim, clock)
-	if err != nil {
-		return "", err
-	}
-	if pinned.SkippedBeforeActivation {
-		return "before_activation", nil
-	}
-	cutoff := pinned.Cutoff
-	var cursor dbgen.AlmanacAlertCursor
-	err = r.alertTransaction(ctx, func(ctx context.Context, _ pgx.Tx, q *dbgen.Queries) error {
-		id, _ := canonicalUUID(claim.PolicyID)
-		var err error
-		cursor, err = q.ReadAlertCursor(ctx, dbgen.ReadAlertCursorParams{PolicyID: id, Revision: claim.Revision})
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	if cursor.LastCutoff.Valid && cursor.LastCutoff.Time.Equal(cutoff) {
-		return "repeat", r.recordAlertRepeatedCutoff(ctx, claim, cutoff, clock)
-	}
-	var maintenance *maintenanceWindowLimits
-	if options.Maintenance != nil {
-		maintenance = &options.Maintenance.Windows
-	}
-	prepared, err := r.readAlertEvidenceUsing(ctx, claim, cutoff, options.Limits, clock, maintenance)
-	if err != nil {
-		if options.Maintenance != nil && errors.Is(err, ErrDerivedPending) && len(prepared.Preparation) > 0 {
-			if pendingErr := r.deferAlertMaintenanceWork(ctx, claim, prepared, options.Maintenance.Preparation, clock, options.PendingRetry); pendingErr != nil {
-				if errors.Is(pendingErr, ErrAlertStale) {
-					return "", pendingErr
-				}
-				return "pending", &alertPreparationPublicationError{cause: pendingErr}
-			}
-			return "pending", nil
-		}
-		return "", err
-	}
-	_, err = r.commitAlertEvaluation(ctx, claim, prepared.Input, options.Limits, clock)
-	return "evaluation", err
 }
 
 func (r *Runtime) failAlertWork(ctx context.Context, claim alertClaim, options alertProcessorOptions, clock func() time.Time, reason string) error {

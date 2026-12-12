@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -136,10 +137,6 @@ func maintenanceCommand(input MaintenanceCommandInput) CreateMaintenanceInput {
 	return CreateMaintenanceInput{Scoped: input.Scoped, Proof: input.Proof, ID: input.ID, Revision: input.Revision, Reason: input.Reason, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, Now: input.Now}
 }
 
-func validMaintenanceTime(at time.Time) bool {
-	_, offset := at.Zone()
-	return !at.IsZero() && at.Year() >= 1970 && at.Year() <= 9999 && offset == 0 && at.Nanosecond() == 0
-}
 func validMaintenanceText(text string, limit int) bool {
 	return utf8.ValidString(text) && strings.TrimSpace(text) != "" && len(text) <= limit && !strings.ContainsRune(text, 0)
 }
@@ -174,10 +171,10 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		var err error
 		input.Scoped = input.Scoped || input.ScopeKind != ""
 		input.ScopeKind, input.SloIDs, input.ServiceIDs, err = normalizeMaintenanceSelector(input.ScopeKind, input.SloIDs, input.ServiceIDs)
-		if err != nil || !validMaintenanceText(input.Title, 512) || !validMaintenanceTime(input.Start) || !validMaintenanceTime(input.End) || !input.Start.Before(input.End) {
+		if err != nil || !validMaintenanceText(input.Title, 512) || !maintenance.ValidTime(input.Start) || !maintenance.ValidTime(input.End) || !input.Start.Before(input.End) {
 			return empty, ErrMaintenanceInvalid
 		}
-	} else if op == "end" && !validMaintenanceTime(input.End) {
+	} else if op == "end" && !maintenance.ValidTime(input.End) {
 		return empty, ErrMaintenanceInvalid
 	}
 	request := struct {
@@ -525,7 +522,7 @@ func maintenanceAlignment(cadence int64, start, end time.Time, ids []string) err
 		b += cadence
 	}
 	suggestedStart, suggestedEnd := time.Unix(a, 0).UTC(), time.Unix(b, 0).UTC()
-	if !validMaintenanceTime(suggestedStart) || !validMaintenanceTime(suggestedEnd) {
+	if !maintenance.ValidTime(suggestedStart) || !maintenance.ValidTime(suggestedEnd) {
 		return &MaintenanceAlignmentError{SloIDs: slices.Clone(ids)}
 	}
 	return &MaintenanceAlignmentError{SloIDs: slices.Clone(ids), SuggestedStart: suggestedStart, SuggestedEnd: suggestedEnd}

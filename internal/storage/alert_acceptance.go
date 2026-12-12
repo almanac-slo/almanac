@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"os"
 	"time"
+
+	"github.com/dsolsona/almanac/internal/maintenance"
 )
 
 // AlertAcceptanceConfig belongs only to the opt-in acceptance binary. The
@@ -26,7 +28,7 @@ func (r *Runtime) StartAlertAcceptance(ctx context.Context, logger *slog.Logger,
 }
 
 func (r *Runtime) startAlertAcceptance(ctx context.Context, logger *slog.Logger, cfg AlertAcceptanceConfig, clock func() time.Time) (func(), error) {
-	if ctx == nil || logger == nil || !validMaintenanceTime(cfg.RetentionStart) {
+	if ctx == nil || logger == nil || !maintenance.ValidTime(cfg.RetentionStart) {
 		return nil, ErrAlertInvalid
 	}
 	evaluationPaused := false

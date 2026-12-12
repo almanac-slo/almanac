@@ -26,7 +26,7 @@ func overviewScopeFilters(input OperationalOverviewInput) (pgtype.UUID, pgtype.T
 
 func unavailableOverviewItem(previous projection.OverviewItem, now time.Time, reason string) projection.OverviewItem {
 	objective := previous.Slo
-	at := floorSliBoundary(now, time.Duration(objective.CadenceSeconds)*time.Second)
+	at := sli.FloorBoundary(now, time.Duration(objective.CadenceSeconds)*time.Second)
 	start := at.Add(-time.Duration(objective.RollingWindowSeconds) * time.Second)
 	eligible := maxTime(start, objective.EvaluationValidFrom)
 	if eligible.After(at) {

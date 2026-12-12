@@ -2,23 +2,21 @@ package storage
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/backfill"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var (
-	ErrBackfillRange              = errors.New("backfill requires an aligned, settled range within retained measurement history")
+	ErrBackfillRange              = backfill.ErrRange
 	ErrBackfillOverlap            = errors.New("a historical job already owns part of the requested range")
 	ErrBackfillNoGaps             = errors.New("the requested range contains no recoverable gaps")
-	ErrBackfillEarlierUnavailable = errors.New("earlier history requires the original active measurement definition")
-	ErrBackfillEarlierChanged     = errors.New("earlier history changed; preview the range again")
-	ErrBackfillEarlierRange       = errors.New("choose an earlier range within retention that reaches the start of existing measurement history")
+	ErrBackfillEarlierUnavailable = backfill.ErrEarlierUnavailable
+	ErrBackfillEarlierChanged     = backfill.ErrEarlierChanged
+	ErrBackfillEarlierRange       = backfill.ErrEarlierRange
 )
 
 type BackfillRequest struct {
@@ -97,34 +95,19 @@ WHERE s.id=$1`
 	}
 
 	now := normalizedAgentNow(input.Now)
-	start, end := input.Start.UTC(), input.End.UTC()
-	cadence := time.Duration(cadenceSeconds) * time.Second
-	latestSettled := floorSliBoundary(now.Add(-time.Duration(delaySeconds)*time.Second), cadence)
-	if !start.Before(end) || end.Sub(start) > 30*24*time.Hour ||
-		end.After(latestSettled) || !start.Equal(floorSliBoundary(start, cadence)) || !end.Equal(floorSliBoundary(end, cadence)) {
-		return BackfillAdmission{}, ErrBackfillRange
+	bounds, err := backfill.PlanRange(backfill.Request{
+		SLIID: sliID.String(), DatasourceID: datasourceID, Revision: revision, SourceVersion: sourceVersion,
+		ValidFrom: validFrom, Active: active, CanBackfill: canBackfill,
+		CadenceSeconds: cadenceSeconds, DelaySeconds: delaySeconds, RetentionDays: retentionDays,
+		Start: input.Start, End: input.End, Preview: input.Preview,
+		IncludeEarlierHistory: input.IncludeEarlierHistory, EarlierHistoryContext: input.EarlierHistoryContext,
+	}, now)
+	if err != nil {
+		return BackfillAdmission{}, err
 	}
-	expectedStart := ceilSliBoundary(validFrom, cadence)
-	recoveryStart := ceilSliBoundary(now.Add(-backfillRecoveryLookback(retentionDays)), cadence)
-	var earlierFrom, earlierUntil time.Time
-	var earlierContext string
-	if input.IncludeEarlierHistory {
-		if revision != 1 || !active || !canBackfill {
-			return BackfillAdmission{}, ErrBackfillEarlierUnavailable
-		}
-		earlierFrom, earlierUntil = maxTime(start, recoveryStart), validFrom.UTC()
-		if !earlierFrom.Before(expectedStart) || end.Before(expectedStart) {
-			return BackfillAdmission{}, ErrBackfillEarlierRange
-		}
-		contextDigest := sha256.Sum256(fmt.Appendf(nil, "%s/%s/%d/%s/%s/%s/%s", sliID, datasourceID, sourceVersion,
-			validFrom.UTC().Format(time.RFC3339Nano), start.Format(time.RFC3339Nano), end.Format(time.RFC3339Nano), earlierFrom.Format(time.RFC3339Nano)))
-		earlierContext = hex.EncodeToString(contextDigest[:])
-		if !input.Preview && input.EarlierHistoryContext != earlierContext {
-			return BackfillAdmission{}, ErrBackfillEarlierChanged
-		}
-		expectedStart = start
-	}
-	plan, eligible, err := planBackfillGaps(ctx, authTx.tx, sliID.String(), revision, start, end, expectedStart, recoveryStart, cadenceSeconds, retentionDays, input.RetryExhausted)
+	start, end := bounds.Start, bounds.End
+	earlierFrom, earlierUntil, earlierContext := bounds.EarlierFrom, bounds.EarlierUntil, bounds.EarlierContext
+	plan, eligible, err := planBackfillGaps(ctx, authTx.tx, sliID.String(), revision, start, end, bounds.ExpectedStart, bounds.RecoveryStart, cadenceSeconds, retentionDays, input.RetryExhausted)
 	if err != nil {
 		return BackfillAdmission{}, operationError(ctx, "storage: plan historical gaps", err)
 	}
@@ -247,18 +230,7 @@ SELECT EXISTS (
 	return nil
 }
 
-// backfillRecoveryLookback caps source work independently of local observation retention.
-func backfillRecoveryLookback(configuredDays int) time.Duration {
-	if configuredDays <= 0 {
-		configuredDays = 30
-	}
-	return time.Duration(min(configuredDays, 30)) * 24 * time.Hour
-}
-
-func historicalChunkSeconds(cadenceSeconds int) int {
-	return min(86400/cadenceSeconds, 64) * cadenceSeconds
-}
-
+// backfill.RecoveryLookback caps source work independently of local observation retention.
 func insertBackfillJob(ctx context.Context, tx pgx.Tx, sliID string, revision int64, agentID string, start, end, now time.Time, cadenceSeconds int, key string, actor any, retryExhausted bool, ranges ...backfillGap) (BackfillAdmission, error) {
 	admission := BackfillAdmission{Start: start, End: end}
 	err := tx.QueryRow(ctx, `
@@ -279,7 +251,7 @@ JOIN public.almanac_datasources d ON d.id=m.datasource_id
 CROSS JOIN unnest($5::timestamptz[],$6::timestamptz[]) span(start_at,end_at)
 CROSS JOIN LATERAL generate_series(span.start_at,span.end_at - make_interval(secs=>$7),make_interval(secs=>$8)) point
 WHERE m.sli_id=$2 AND m.revision=$3`,
-		admission.ID, sliID, revision, agentID, starts, ends, cadenceSeconds, historicalChunkSeconds(cadenceSeconds), now)
+		admission.ID, sliID, revision, agentID, starts, ends, cadenceSeconds, backfill.ChunkSeconds(cadenceSeconds), now)
 	if err != nil {
 		return BackfillAdmission{}, operationError(ctx, "storage: plan historical chunks", err)
 	}

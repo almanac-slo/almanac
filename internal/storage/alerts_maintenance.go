@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -22,7 +24,7 @@ func readMaintenanceAlertWindows(ctx context.Context, tx pgx.Tx, claim alertClai
 	if err != nil {
 		return out, err
 	}
-	if _, err := planMaintenanceWindows(ctx, windows, limits); err != nil {
+	if _, err := maintenance.PlanWindows(ctx, windows, limits); err != nil {
 		return out, err
 	}
 	params, err := derivedWindowBatchParams(row.SliID, row.MeasurementRevision, windows)
@@ -169,7 +171,7 @@ func alertMaintenanceProvenance(mask maintenanceEvaluatedMask, window slo.Window
 				start = valid
 			}
 		}
-		if !ceilSliBoundary(start, window.Cadence).Before(window.At) {
+		if !sli.CeilBoundary(start, window.Cadence).Before(window.At) {
 			return nil, nil
 		}
 		return nil, alert.ErrEvidence

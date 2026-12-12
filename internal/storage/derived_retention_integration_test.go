@@ -72,7 +72,7 @@ func verifyDerivedRetainedHistoryRegression(t *testing.T, fixture retainedHistor
 		if err != nil {
 			t.Fatal(err)
 		}
-		end := floorSliBoundary(clock(), time.Duration(fixture.cadence)*time.Second)
+		end := sli.FloorBoundary(clock(), time.Duration(fixture.cadence)*time.Second)
 		start := end.Add(-time.Duration(fixture.days) * 24 * time.Hour)
 		tx, err := conn.Begin(t.Context())
 		if err != nil {

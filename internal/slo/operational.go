@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math/big"
 	"time"
+
+	"github.com/dsolsona/almanac/internal/sli"
 )
 
 type Observation struct {
@@ -169,7 +171,7 @@ func (s *WindowSweep) AtSummaryContext(ctx context.Context, at time.Time) (Windo
 	if err := ctx.Err(); err != nil {
 		return WindowResult{}, err
 	}
-	if at.IsZero() || s.lastAt.After(at) || at.Nanosecond()%1000 != 0 || floorBoundary(at, s.input.Cadence) != at {
+	if at.IsZero() || s.lastAt.After(at) || at.Nanosecond()%1000 != 0 || sli.FloorBoundary(at, s.input.Cadence) != at {
 		return WindowResult{}, ErrInvalidCalculation
 	}
 	s.lastAt = at
@@ -399,11 +401,11 @@ func (s *WindowSweep) result(ctx context.Context, at, windowStart, eligible, ret
 
 func windowBounds(input WindowInput, at time.Time) (windowStart, eligible, retention time.Time) {
 	windowStart = at.Add(-input.Duration)
-	eligible = ceilBoundary(maxTime(windowStart, input.ValidFrom, input.SliValidFrom), input.Cadence)
+	eligible = sli.CeilBoundary(maxTime(windowStart, input.ValidFrom, input.SliValidFrom), input.Cadence)
 	if eligible.After(at) {
 		eligible = at
 	}
-	retention = ceilBoundary(input.RetentionStart, input.Cadence)
+	retention = sli.CeilBoundary(input.RetentionStart, input.Cadence)
 	if retention.Before(eligible) {
 		retention = eligible
 	}
@@ -411,11 +413,6 @@ func windowBounds(input WindowInput, at time.Time) (windowStart, eligible, reten
 		retention = at
 	}
 	return windowStart, eligible, retention
-}
-
-func floorBoundary(at time.Time, cadence time.Duration) time.Time {
-	micros := cadence.Microseconds()
-	return time.UnixMicro(at.UTC().UnixMicro() / micros * micros).UTC()
 }
 
 var ErrOperationalFacts = errors.New("slo: inconsistent operational facts")
@@ -432,14 +429,6 @@ func EvaluateOperationalWindowContext(ctx context.Context, input WindowInput) (W
 		return WindowResult{}, err
 	}
 	return sweep.AtContext(ctx, input.At)
-}
-
-func ceilBoundary(value time.Time, cadence time.Duration) time.Time {
-	floor := floorBoundary(value, cadence)
-	if floor.Before(value) {
-		return floor.Add(cadence)
-	}
-	return floor
 }
 
 func maxTime(first time.Time, others ...time.Time) time.Time {

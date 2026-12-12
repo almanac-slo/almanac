@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -55,7 +56,7 @@ func verifyRetainedRepairBatch(t *testing.T, databaseURL string, proof Datasourc
 		}
 		var hourly []projection.Point
 		for cursor := from; cursor.Before(end); {
-			through := floorSliBoundary(cursor.Add(max(time.Hour, cadence)), cadence)
+			through := sli.FloorBoundary(cursor.Add(max(time.Hour, cadence)), cadence)
 			if through.After(end) {
 				through = end
 			}

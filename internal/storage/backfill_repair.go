@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/backfill"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -26,30 +27,21 @@ func (r *Runtime) SweepBackfill(ctx context.Context, now time.Time) error {
 	if _, err := conn.Exec(ctx, `SELECT public.almanac_reap_backfill_chunks($1)`, now); err != nil {
 		return operationError(ctx, "storage: reap historical leases", err)
 	}
-	for _, sweep := range []string{"recent", "retained"} {
-		// Share a 1,000-interval budget across both scans. Limit empty pages
-		// too, so a large fleet cannot keep a sweep or its connection busy.
-		remaining := 500
-		for pages := 0; remaining > 0 && pages < 32; pages++ {
-			tx, err := conn.Begin(ctx)
-			if err != nil {
-				return err
-			}
-			examined, wrapped, err := sweepBackfillPage(ctx, tx, now.UTC(), sweep, remaining)
-			if err == nil {
-				err = tx.Commit(ctx)
-			}
-			rollbackTransaction(tx)
-			if err != nil {
-				return operationError(ctx, "storage: discover historical gaps", err)
-			}
-			if wrapped {
-				break
-			}
-			remaining -= examined
+	return backfill.Sweep(func(sweep string, remaining int) (int, bool, error) {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return 0, false, err
 		}
-	}
-	return nil
+		defer rollbackTransaction(tx)
+		examined, wrapped, err := sweepBackfillPage(ctx, tx, now.UTC(), sweep, remaining)
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		if err != nil {
+			return 0, false, operationError(ctx, "storage: discover historical gaps", err)
+		}
+		return examined, wrapped, nil
+	})
 }
 
 func sweepBackfillPage(ctx context.Context, tx pgx.Tx, now time.Time, sweep string, budget int) (examined int, wrapped bool, err error) {
@@ -88,38 +80,16 @@ FOR UPDATE OF s,d`, cursorID, next, now).Scan(&id, &revision, &validFrom, &agent
 	if err != nil {
 		return 0, false, err
 	}
-	cadence := time.Duration(cadenceSeconds) * time.Second
-	since := now.Add(-24 * time.Hour)
-	until := now.Add(-5 * time.Minute).Add(-time.Duration(delaySeconds) * time.Second)
-	if sweep == "retained" {
-		until = since
-		since = now.Add(-backfillRecoveryLookback(retentionDays))
+	var resume *time.Time
+	if cursorID.String() == id && next.Valid {
+		resume = &next.Time
 	}
-	lower := ceilSliBoundary(since, cadence)
-	if cutoff := ceilSliBoundary(now.Add(-backfillRecoveryLookback(retentionDays)), cadence); cutoff.After(lower) {
-		lower = cutoff
-	}
-	if validFrom.After(lower) {
-		lower = ceilSliBoundary(validFrom, cadence)
-	}
-	end := floorSliBoundary(until, cadence)
-	if cursorID.String() == id && next.Valid && next.Time.Before(end) {
-		end = next.Time
-	}
-	// Scan newest gaps first and carry unused interval budget to the next SLI.
-	start := end.Add(-time.Duration(budget) * cadence)
-	if start.Before(lower) {
-		start = lower
-	}
+	start, end, continuation := backfill.Page(now, validFrom, sweep, budget, cadenceSeconds, delaySeconds, retentionDays, resume)
 	if start.Before(end) {
-		examined = int(end.Sub(start) / cadence)
+		examined = int(end.Sub(start) / (time.Duration(cadenceSeconds) * time.Second))
 		if err := enqueueDiscoveredGaps(ctx, tx, id, revision, agentID, start, end, now, cadenceSeconds); err != nil {
 			return 0, false, err
 		}
-	}
-	var continuation *time.Time
-	if start.After(lower) {
-		continuation = &start
 	}
 	_, err = tx.Exec(ctx, `UPDATE public.almanac_backfill_scan_cursor SET sli_id=$2,next_interval=$3 WHERE sweep=$1`, sweep, id, continuation)
 	return examined, false, err

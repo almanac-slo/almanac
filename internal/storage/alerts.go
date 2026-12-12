@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
@@ -19,7 +20,7 @@ import (
 
 var (
 	ErrAlertInvalid = errors.New("storage: invalid alert operation")
-	ErrAlertStale   = errors.New("storage: stale alert work or version")
+	ErrAlertStale   = processing.ErrAlertStale
 )
 
 func newAlertID() pgtype.UUID { id, _ := canonicalUUID(uuid.New().String()); return id }

@@ -6,6 +6,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -135,7 +136,8 @@ func replayMaintenancePage(ctx context.Context, q *dbgen.Queries, b dbgen.Almana
 	// Validate the entire raw page before applying membership changes.
 	expected := b.RawCursor
 	for _, row := range rows {
-		if row.Revision != expected+1 || !row.StartsAt.Valid || !row.EndsAt.Valid || !row.Tombstone.Valid || !validMaintenanceTime(row.StartsAt.Time.UTC()) || !validMaintenanceTime(row.EndsAt.Time.UTC()) || !row.StartsAt.Time.Before(row.EndsAt.Time) || row.Included && (!row.Scoped || row.Tombstone.Bool) {
+		event := maintenance.Event{Revision: row.Revision, Start: row.StartsAt.Time, End: row.EndsAt.Time, Included: row.Included, Scoped: row.Scoped, Tombstone: row.Tombstone.Bool}
+		if !row.StartsAt.Valid || !row.EndsAt.Valid || !row.Tombstone.Valid || !event.ValidAfter(expected) {
 			result.Phase = "unavailable"
 			break
 		}
@@ -176,36 +178,34 @@ func unionMaintenancePage(ctx context.Context, q *dbgen.Queries, b dbgen.Almanac
 		return result, err
 	}
 	result.Scanned = len(rows)
-	flush := func() error {
-		if !b.FrontierStart.Valid {
+	union := maintenance.Union{CumulativeUs: b.CumulativeUs}
+	if b.FrontierStart.Valid {
+		union.Start, union.End = b.FrontierStart.Time, b.FrontierEnd.Time
+	}
+	save := func(span maintenance.Union) error {
+		if span.Start.IsZero() {
 			return nil
 		}
-		// Supported UTC second bounds fit int64 microseconds even across 8030 years.
-		b.CumulativeUs += b.FrontierEnd.Time.UnixMicro() - b.FrontierStart.Time.UnixMicro()
-		return q.InsertMaintenanceCoverage(ctx, dbgen.InsertMaintenanceCoverageParams{BuildID: b.ID, StartsAt: b.FrontierStart, EndsAt: b.FrontierEnd, CumulativeUs: b.CumulativeUs})
+		return q.InsertMaintenanceCoverage(ctx, dbgen.InsertMaintenanceCoverageParams{BuildID: b.ID, StartsAt: timestamp(span.Start), EndsAt: timestamp(span.End), CumulativeUs: span.CumulativeUs})
 	}
 	for _, row := range rows {
-		if !b.FrontierStart.Valid {
-			b.FrontierStart, b.FrontierEnd = row.StartsAt, row.EndsAt
-		} else if row.StartsAt.Time.After(b.FrontierEnd.Time) {
-			if err := flush(); err != nil {
-				return result, err
-			}
-			b.FrontierStart, b.FrontierEnd = row.StartsAt, row.EndsAt
-		} else if row.EndsAt.Time.After(b.FrontierEnd.Time) {
-			b.FrontierEnd = row.EndsAt
+		if err := save(union.Add(row.StartsAt.Time, row.EndsAt.Time)); err != nil {
+			return result, err
 		}
 		b.MemberStart, b.MemberID = row.StartsAt, row.ExclusionID
 	}
 	var completed pgtype.Timestamptz
 	if len(rows) < limit {
-		if err := flush(); err != nil {
+		if err := save(union.Flush()); err != nil {
 			return result, err
 		}
 		b.FrontierStart, b.FrontierEnd = pgtype.Timestamptz{}, pgtype.Timestamptz{}
 		result.Phase = "complete"
 		completed = timestamp(now)
 	}
-	err = q.AdvanceMaintenanceUnion(ctx, dbgen.AdvanceMaintenanceUnionParams{ID: b.ID, MemberStart: b.MemberStart, MemberID: b.MemberID, FrontierStart: b.FrontierStart, FrontierEnd: b.FrontierEnd, CumulativeUs: b.CumulativeUs, Phase: result.Phase, CompletedAt: completed})
+	if !union.Start.IsZero() {
+		b.FrontierStart, b.FrontierEnd = timestamp(union.Start), timestamp(union.End)
+	}
+	err = q.AdvanceMaintenanceUnion(ctx, dbgen.AdvanceMaintenanceUnionParams{ID: b.ID, MemberStart: b.MemberStart, MemberID: b.MemberID, FrontierStart: b.FrontierStart, FrontierEnd: b.FrontierEnd, CumulativeUs: union.CumulativeUs, Phase: result.Phase, CompletedAt: completed})
 	return result, err
 }

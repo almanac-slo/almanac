@@ -34,7 +34,7 @@ const (
 var (
 	ErrOperationalRange       = projection.ErrRange
 	ErrOperationalRangeDense  = projection.ErrRangeDense
-	ErrOperationalResource    = errors.New("storage: operational resource limit")
+	ErrOperationalResource    = slo.ErrOperationalResource
 	ErrOperationalSnapshot    = errors.New("storage: invalid operational snapshot cursor")
 	ErrOperationalSnapshotOld = errors.New("storage: operational snapshot expired")
 )
@@ -221,7 +221,7 @@ func bucketBoundaries(start, end time.Time, ticks, buckets int, cadence time.Dur
 }
 
 func unavailableOperationalSamples(start, end time.Time, cadence time.Duration, revision string, buckets int, reason string) []projection.Sample {
-	ticks := int(floorSliBoundary(end, cadence).Sub(floorSliBoundary(start, cadence)) / cadence)
+	ticks := int(sli.FloorBoundary(end, cadence).Sub(sli.FloorBoundary(start, cadence)) / cadence)
 	if ticks <= 0 {
 		return []projection.Sample{}
 	}
@@ -325,7 +325,7 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 				item.CurrentState = new("ready")
 			}
 		} else if row.ProjectionValid && item.Generation != nil && item.CurrentState != nil && (*item.CurrentState == "stale" || *item.CurrentState == "failed") {
-			boundary := floorSliBoundary(now, time.Duration(item.Slo.CadenceSeconds)*time.Second)
+			boundary := sli.FloorBoundary(now, time.Duration(item.Slo.CadenceSeconds)*time.Second)
 			item.Generation.CalculationLagSeconds = float32(max(0, boundary.Sub(item.Generation.EvaluatedThrough).Seconds()))
 			history := "preparing"
 			if *item.CurrentState == "failed" {

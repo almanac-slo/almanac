@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -136,7 +137,7 @@ func newFallbackFixture(t *testing.T, cadence time.Duration) *selfHealFixture {
 func newFallbackFixtureSpan(t *testing.T, cadence, span time.Duration) *selfHealFixture {
 	t.Helper()
 	s := newSelfHealFixtureCadence(t, "alert-query", true, cadence)
-	s.at = floorSliBoundary(s.historyStart.Add(span), cadence)
+	s.at = sli.FloorBoundary(s.historyStart.Add(span), cadence)
 	s.now = s.at.Add(10 * time.Second)
 	_, err := execObservationFixture(t, s.conn, s.sliID, `WITH proof AS (SELECT * FROM public.almanac_sli_observations WHERE sli_id=$1 LIMIT 1)
 INSERT INTO public.almanac_sli_observations

@@ -4,6 +4,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -17,7 +19,7 @@ func partitionMaintenanceHour(k maintenanceHourKey, seconds int32, raw []dbgen.R
 		return result, ErrOperationalResource
 	}
 	cadence := time.Duration(seconds) * time.Second
-	aligned := func(at time.Time) bool { return validMaintenanceTime(at) && at.Unix()%int64(seconds) == 0 }
+	aligned := func(at time.Time) bool { return maintenance.ValidTime(at) && at.Unix()%int64(seconds) == 0 }
 	for i, f := range fragments {
 		if !f.StartsAt.Valid || !f.EndsAt.Valid || !aligned(f.StartsAt.Time) || !aligned(f.EndsAt.Time) || !f.StartsAt.Time.Before(f.EndsAt.Time) || i > 0 && !fragments[i-1].EndsAt.Time.Before(f.StartsAt.Time) {
 			return result, ErrMaintenanceHourUnavailable
@@ -32,7 +34,7 @@ func partitionMaintenanceHour(k maintenanceHourKey, seconds int32, raw []dbgen.R
 		}
 		return index < len(fragments) && !at.Before(fragments[index].StartsAt.Time)
 	}
-	start := ceilSliBoundary(k.HourStart, cadence)
+	start := sli.CeilBoundary(k.HourStart, cadence)
 	end := k.HourStart.Add(time.Hour)
 	for at := start; at.Before(end); at = at.Add(cadence) {
 		if excluded(at) {

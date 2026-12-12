@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -14,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var ErrAlertExclusionsPending = errors.Join(ErrDerivedPending, errors.New("storage: alert exclusion calculator not integrated"))
+var ErrAlertExclusionsPending = processing.ErrAlertExclusionsPending
 
 type alertPreparedEvidence struct {
 	Cutoff           time.Time
@@ -131,7 +132,7 @@ func prepareAlertEvidenceSnapshot(ctx context.Context, q *dbgen.Queries, tx pgx.
 	}
 	result := alertPreparedEvidence{Cutoff: cutoff}
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
-	if cutoff.IsZero() || cutoff.Before(binding.ActivatedAt.Time) || cutoff.After(claim.ScheduledAt) || !floorSliBoundary(cutoff, cadence).Equal(cutoff) {
+	if cutoff.IsZero() || cutoff.Before(binding.ActivatedAt.Time) || cutoff.After(claim.ScheduledAt) || !sli.FloorBoundary(cutoff, cadence).Equal(cutoff) {
 		return result, ErrAlertInvalid
 	}
 	exclusion, err := q.ReadMaintenanceState(ctx, row.ID)

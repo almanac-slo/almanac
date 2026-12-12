@@ -1,6 +1,9 @@
 package storage
 
-import "github.com/dsolsona/almanac/internal/slo"
+import (
+	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/dsolsona/almanac/internal/slo"
+)
 
 // Row authority authenticates private replay inputs against their persisted
 // container. Currentness still requires the separate source/configuration fence.
@@ -19,7 +22,7 @@ func (mark extremaMark) validateMaintenanceRowAuthority(input slo.WindowInput, r
 			// No interval exists before validity; absence of a mask claim is
 			// intentional, but it must not hide any counts or observation bounds.
 			if input.Cadence <= 0 || input.Duration <= 0 || mark.At.IsZero() ||
-				ceilSliBoundary(maxTime(mark.At.Add(-input.Duration), input.ValidFrom, input.SliValidFrom), input.Cadence).Before(mark.At) ||
+				sli.CeilBoundary(maxTime(mark.At.Add(-input.Duration), input.ValidFrom, input.SliValidFrom), input.Cadence).Before(mark.At) ||
 				mark.Good != "0" || mark.Total != "0" || mark.Observed != 0 || mark.KnownEmpty != 0 || mark.ZeroTraffic != 0 ||
 				mark.FirstObservation != nil || mark.LastObservation != nil || mark.LatestReceipt != nil {
 				return ErrDerivedFailed

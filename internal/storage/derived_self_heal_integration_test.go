@@ -72,7 +72,7 @@ func newSelfHealFixtureCadence(t *testing.T, name string, withValues bool, caden
 		t.Fatal(err)
 	}
 	s.sliID = measurement.ID
-	s.historyStart = ceilSliBoundary(f.base.Add(time.Hour), cadence)
+	s.historyStart = sli.CeilBoundary(f.base.Add(time.Hour), cadence)
 	s.at = s.historyStart.Add(3 * time.Hour)
 	s.conn = integrationConnect(t, f.databaseURL)
 	t.Cleanup(func() { closeIntegrationConn(s.conn) })

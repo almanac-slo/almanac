@@ -4,31 +4,12 @@ import (
 	"context"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/backfill"
 	"github.com/jackc/pgx/v5"
 )
 
-type BackfillGapView struct {
-	Start     time.Time `json:"start"`
-	End       time.Time `json:"end"`
-	Intervals int       `json:"intervals"`
-	State     string    `json:"state"`
-}
-
-type BackfillPlan struct {
-	RecoveryStart    time.Time         `json:"recovery_start"`
-	RetentionDays    int               `json:"datasource_retention_days"`
-	CadenceSeconds   int               `json:"cadence_seconds"`
-	Covered          int               `json:"covered_intervals"`
-	Eligible         int               `json:"eligible_intervals"`
-	Automatic        int               `json:"automatic_intervals"`
-	Manual           int               `json:"manual_intervals"`
-	OutsideRetention int               `json:"outside_retention_intervals"`
-	PreviousFailure  int               `json:"previous_failure_intervals"`
-	Missing          int               `json:"missing_intervals"`
-	GapCount         int               `json:"gap_count"`
-	Chunks           int               `json:"chunk_count"`
-	Gaps             []BackfillGapView `json:"gaps"`
-}
+type BackfillGapView = backfill.Gap
+type BackfillPlan = backfill.Plan
 
 func planBackfillGaps(ctx context.Context, tx pgx.Tx, id string, revision int64, start, end, expectedStart, recoveryStart time.Time, cadenceSeconds, retentionDays int, retryExhausted bool) (BackfillPlan, []backfillGap, error) {
 	plan := BackfillPlan{RecoveryStart: recoveryStart, RetentionDays: retentionDays, CadenceSeconds: cadenceSeconds, Gaps: make([]BackfillGapView, 0)}
@@ -92,25 +73,9 @@ ORDER BY (state='eligible') DESC, lower(gap) DESC`, id, revision, start, end, ca
 		if err := rows.Scan(&gap.Start, &gap.End, &gap.Intervals, &gap.State); err != nil {
 			return BackfillPlan{}, nil, err
 		}
-		switch gap.State {
-		case "eligible":
-			plan.Eligible += gap.Intervals
-			step := historicalChunkSeconds(cadenceSeconds) / cadenceSeconds
-			plan.Chunks += (gap.Intervals + step - 1) / step
+		plan.Add(gap)
+		if gap.State == "eligible" {
 			eligible = append(eligible, backfillGap{start: gap.Start, end: gap.End})
-		case "automatic":
-			plan.Automatic += gap.Intervals
-		case "manual":
-			plan.Manual += gap.Intervals
-		case "outside-retention":
-			plan.OutsideRetention += gap.Intervals
-		case "previous-failure":
-			plan.PreviousFailure += gap.Intervals
-		}
-		plan.Missing += gap.Intervals
-		plan.GapCount++
-		if len(plan.Gaps) < 200 {
-			plan.Gaps = append(plan.Gaps, gap)
 		}
 	}
 	plan.Covered = int(end.Sub(start)/(time.Duration(cadenceSeconds)*time.Second)) - plan.Missing

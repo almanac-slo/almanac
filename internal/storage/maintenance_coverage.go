@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -78,7 +79,7 @@ func readMaintenanceWindowCoverage(ctx context.Context, tx pgx.Tx, sloID, buildI
 			end := at
 			if row.StartsAt.Valid {
 				a, z := row.StartsAt.Time.UTC(), row.EndsAt.Time.UTC()
-				if !row.EndsAt.Valid || !validMaintenanceTime(a) || !validMaintenanceTime(z) || !a.Before(z) || !a.Before(at) || a.UnixMicro()%cadence.Microseconds() != 0 || z.UnixMicro()%cadence.Microseconds() != 0 || value < z.UnixMicro()-a.UnixMicro() {
+				if !row.EndsAt.Valid || !maintenance.ValidTime(a) || !maintenance.ValidTime(z) || !a.Before(z) || !a.Before(at) || a.UnixMicro()%cadence.Microseconds() != 0 || z.UnixMicro()%cadence.Microseconds() != 0 || value < z.UnixMicro()-a.UnixMicro() {
 					return ErrMaintenanceCompileUnavailable
 				}
 				if !z.Before(at) {

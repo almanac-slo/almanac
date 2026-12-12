@@ -122,7 +122,7 @@ func TestIntegrationPreparedDetailSeparatesLiveAndExplicitHistoricalEndpoints(t 
 			var verifier [32]byte
 			verifier[0] = 98
 			start, end := s.at.Add(-time.Hour), s.at
-			historicalAt := floorSliBoundary(s.now, time.Minute)
+			historicalAt := sli.FloorBoundary(s.now, time.Minute)
 			for _, live := range []bool{liveFirst, !liveFirst} {
 				input := OperationalDetailInput{Runtime: s.runtime, Proof: DatasourceProof{SessionVerifier: verifier}, ID: id, Start: &start, End: &end, BurnWindow: 3600, Now: s.clock}
 				wantEnd := s.at

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -76,7 +77,7 @@ func (m retainedMaintenanceInputs) validate(input slo.WindowInput) error {
 	for _, h := range m.ReusedHours {
 		k := h.Key
 		at := k.HourStart.UnixMicro()
-		if !validMaintenanceHourKey(k) || !canonicalUUIDCheck(k.BuildID.String()) || k.SloID != m.Scope.SloID || k.SliID != m.Scope.SliID || k.DefinitionRevision != m.Scope.DefinitionRevision || k.MeasurementRevision != m.Scope.MeasurementRevision || k.SourceGeneration > m.SourceGeneration || h.ComputedRevision < 0 || h.ComputedRevision >= m.ComputedRevision || seen[at] || k.HourStart.Before(bounds.FullStart.Time) || !k.HourStart.Before(bounds.FullEnd.Time) || !validRetainedMaintenanceProof(h.Proof, m.Scope, h.ComputedRevision, m.ComputedRevision, ceilSliBoundary(k.HourStart, input.Cadence), ceilSliBoundary(k.HourStart.Add(time.Hour), input.Cadence)) {
+		if !validMaintenanceHourKey(k) || !canonicalUUIDCheck(k.BuildID.String()) || k.SloID != m.Scope.SloID || k.SliID != m.Scope.SliID || k.DefinitionRevision != m.Scope.DefinitionRevision || k.MeasurementRevision != m.Scope.MeasurementRevision || k.SourceGeneration > m.SourceGeneration || h.ComputedRevision < 0 || h.ComputedRevision >= m.ComputedRevision || seen[at] || k.HourStart.Before(bounds.FullStart.Time) || !k.HourStart.Before(bounds.FullEnd.Time) || !validRetainedMaintenanceProof(h.Proof, m.Scope, h.ComputedRevision, m.ComputedRevision, sli.CeilBoundary(k.HourStart, input.Cadence), sli.CeilBoundary(k.HourStart.Add(time.Hour), input.Cadence)) {
 			return ErrDerivedFailed
 		}
 		seen[at] = true

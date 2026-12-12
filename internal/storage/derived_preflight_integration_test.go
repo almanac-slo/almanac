@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -172,7 +173,7 @@ func TestIntegrationFirstWindowReadinessCrossHourCadence(t *testing.T) {
 	t.Parallel()
 	s := newSelfHealFixtureCadence(t, "first-70s", true, 70*time.Second)
 	s.drain(t, "70-second source")
-	end := ceilSliBoundary(s.historyStart, 7*time.Hour).Add(7 * time.Hour)
+	end := sli.CeilBoundary(s.historyStart, 7*time.Hour).Add(7 * time.Hour)
 	input := slo.WindowInput{At: end, Now: end, Duration: 14 * time.Hour, Cadence: s.cadence, ValidFrom: s.historyStart, SliValidFrom: s.historyStart, Target: "0.99"}
 	params, err := derivedWindowBatchParams(mustPGUUID(s.sliID), 1, []slo.WindowInput{input})
 	if err != nil || !params.FullStarts[0].Time.Equal(end.Add(-7*time.Hour)) || !params.FullEnds[0].Time.Equal(end) {

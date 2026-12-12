@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
@@ -152,7 +153,7 @@ func TestIntegrationMaintenanceEvaluationGridEdges(t *testing.T) {
 			}
 			in := evaluationFixtureInput(f, h)
 			in.Requests = in.Requests[1:]
-			start, end := ceilSliBoundary(h.HourStart, cadence), ceilSliBoundary(h.HourStart.Add(time.Hour), cadence)
+			start, end := sli.CeilBoundary(h.HourStart, cadence), sli.CeilBoundary(h.HourStart.Add(time.Hour), cadence)
 			w := &in.Requests[0].Windows[0]
 			w.Cadence = cadence
 			w.At = end

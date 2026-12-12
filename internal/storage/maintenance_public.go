@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/google/uuid"
 )
 
@@ -52,7 +53,7 @@ func (batch maintenanceConsumerBatch) provenance(index int) (*projection.Calcula
 		return nil, nil
 	}
 	w := batch.input.Requests[0].Windows[index]
-	if !ceilSliBoundary(maxTime(w.At.Add(-w.Duration), w.ValidFrom, w.SliValidFrom), w.Cadence).Before(w.At) {
+	if !sli.CeilBoundary(maxTime(w.At.Add(-w.Duration), w.ValidFrom, w.SliValidFrom), w.Cadence).Before(w.At) {
 		return nil, nil
 	}
 	if mask.Computed.Revision != mask.RequestedRevision && len(mask.Proofs) == 0 {

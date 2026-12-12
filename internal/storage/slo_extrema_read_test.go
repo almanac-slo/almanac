@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
@@ -12,8 +13,8 @@ func TestExtremaReadPlanBoundsYearRowsAndLiveEndpoints(t *testing.T) {
 		cadence := time.Duration(seconds) * time.Second
 		for _, days := range []int{7, 28, 90, 365} {
 			for _, offset := range []time.Duration{0, time.Minute, 12*time.Hour + 7*time.Minute, 23*time.Hour + 59*time.Minute} {
-				end := floorSliBoundary(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Add(offset), cadence)
-				start := ceilSliBoundary(end.Add(-time.Duration(days)*24*time.Hour), cadence)
+				end := sli.FloorBoundary(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Add(offset), cadence)
+				start := sli.CeilBoundary(end.Add(-time.Duration(days)*24*time.Hour), cadence)
 				for _, trim := range []time.Duration{0, 2 * time.Hour} {
 					bound := operationalBounds{start: start.Add(trim), end: end, effectiveAt: end}
 					input := slo.WindowInput{Now: end.Add(7 * time.Second), Cadence: cadence}
@@ -30,7 +31,7 @@ func TestExtremaReadPlanBoundsYearRowsAndLiveEndpoints(t *testing.T) {
 							t.Fatalf("read plan has a hole or overlap: %+v", plan.parts)
 						}
 						if part.resolution == 0 {
-							live += int(floorSliBoundary(part.end, cadence).Sub(floorSliBoundary(part.start, cadence)) / cadence)
+							live += int(sli.FloorBoundary(part.end, cadence).Sub(sli.FloorBoundary(part.start, cadence)) / cadence)
 						}
 						next = part.end
 					}
@@ -66,7 +67,7 @@ func TestExtremaReadPlanKeepsFirstPartialDayHourlyWithinYearBudget(t *testing.T)
 				t.Fatal("first partial day lost its hourly inputs")
 			}
 			if part.resolution == 0 {
-				live += int(floorSliBoundary(part.end, input.Cadence).Sub(floorSliBoundary(part.start, input.Cadence)) / input.Cadence)
+				live += int(sli.FloorBoundary(part.end, input.Cadence).Sub(sli.FloorBoundary(part.start, input.Cadence)) / input.Cadence)
 			}
 		}
 		if live > 7200 {

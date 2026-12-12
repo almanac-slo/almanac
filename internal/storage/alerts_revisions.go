@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -25,7 +26,7 @@ func alertActivationBoundary(requested, now, sourceActivation time.Time) (time.T
 		minimum = sourceActivation
 	}
 	if requested.IsZero() {
-		requested = floorSliBoundary(minimum, time.Minute)
+		requested = sli.FloorBoundary(minimum, time.Minute)
 		if requested.Before(minimum) {
 			requested = requested.Add(time.Minute)
 		}
@@ -295,7 +296,7 @@ func cancelAlertRevision(ctx context.Context, q *dbgen.Queries, policy dbgen.Alm
 			return alertStoredOccurrence{}, err
 		}
 	}
-	end := floorSliBoundary(effective, time.Minute).Add(time.Minute)
+	end := sli.FloorBoundary(effective, time.Minute).Add(time.Minute)
 	next := cursor.NextScheduledAt
 	if cursor.Schedulable && next.Time.Before(end) {
 		if err := q.InsertAlertRange(ctx, dbgen.InsertAlertRangeParams{ID: newAlertID(), PolicyID: policy.ID, Revision: policy.EvaluationRevision, StartsAt: next, EndsAt: timestamp(end), CadenceSeconds: 60, Kind: "administrative_cancellation", Reason: reason, RecordedAt: timestamp(detected), ReferenceEvaluationID: cursor.LastEvaluationID, ActorID: actorID, RequestID: requestID}); err != nil {

@@ -533,15 +533,15 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 	current := normalizedAgentNow(now)
 	cadence := time.Duration(definition.PollingIntervalSeconds) * time.Second
 	cutoff := current.Add(-sli.ObservationRetention)
-	boundary := ceilSliBoundary(cutoff, cadence)
+	boundary := sli.CeilBoundary(cutoff, cadence)
 	if boundary.Before(definition.EffectiveFrom.Time) {
 		boundary = definition.EffectiveFrom.Time.UTC()
 	}
 	page := SliObservationPage{Items: []SliObservationRecord{}, MissingIntervals: []SliMissingInterval{}, EarliestQueryableIntervalStart: boundary}
-	upper := floorSliBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
+	upper := sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
 	if cursor != "" {
 		upper = position.Time
-		if upper.After(floorSliBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)) || !upper.Equal(floorSliBoundary(upper, cadence)) {
+		if upper.After(sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)) || !upper.Equal(sli.FloorBoundary(upper, cadence)) {
 			return SliObservationPage{}, ErrSliInvalid
 		}
 	}
@@ -587,18 +587,6 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 		return SliObservationPage{}, err
 	}
 	return page, nil
-}
-
-func floorSliBoundary(value time.Time, cadence time.Duration) time.Time {
-	return time.UnixMicro(value.UTC().UnixMicro() / cadence.Microseconds() * cadence.Microseconds()).UTC()
-}
-
-func ceilSliBoundary(value time.Time, cadence time.Duration) time.Time {
-	boundary := floorSliBoundary(value, cadence)
-	if boundary.Before(value) {
-		boundary = boundary.Add(cadence)
-	}
-	return boundary
 }
 
 func sliRecordFromGet(ctx context.Context, queries *dbgen.Queries, row dbgen.GetSliRow, now time.Time) (SliRecord, error) {

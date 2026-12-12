@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,7 +22,7 @@ type maintenanceAuthorityOptions struct {
 type maintenanceAuthorityResult struct{ Claimed, Advanced, Stale, Failed int }
 
 func (o maintenanceAuthorityOptions) valid() bool {
-	return o.MaxClaims > 0 && o.MaxClaims <= 1000 && o.MaxChanges > 0 && o.MaxChanges <= 1000 && o.MaxBuckets > 0 && o.MaxBuckets <= (derivedWindowBatchLimit-2)/2 && o.MaxScanHours > 0 && o.MaxScanHours <= 10000 && o.MaxAttempts > 0 && o.Lease > 0 && o.Lease <= 5*time.Minute && o.Lease%time.Microsecond == 0 && o.OperationBudget > 0 && o.OperationBudget <= 5*time.Second && o.OperationBudget <= o.Lease && o.PendingRetry > 0 && o.PendingRetry <= 24*time.Hour && o.FailureRetry > 0 && o.FailureRetry <= 24*time.Hour && validMaintenanceTime(o.RetentionStart)
+	return o.MaxClaims > 0 && o.MaxClaims <= 1000 && o.MaxChanges > 0 && o.MaxChanges <= 1000 && o.MaxBuckets > 0 && o.MaxBuckets <= (derivedWindowBatchLimit-2)/2 && o.MaxScanHours > 0 && o.MaxScanHours <= 10000 && o.MaxAttempts > 0 && o.Lease > 0 && o.Lease <= 5*time.Minute && o.Lease%time.Microsecond == 0 && o.OperationBudget > 0 && o.OperationBudget <= 5*time.Second && o.OperationBudget <= o.Lease && o.PendingRetry > 0 && o.PendingRetry <= 24*time.Hour && o.FailureRetry > 0 && o.FailureRetry <= 24*time.Hour && maintenance.ValidTime(o.RetentionStart)
 }
 
 func claimMaintenanceAuthority(ctx context.Context, tx pgx.Tx, tick time.Time, o maintenanceAuthorityOptions, clock func() time.Time) ([]dbgen.AlmanacSloExclusionWork, error) {

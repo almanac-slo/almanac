@@ -3,9 +3,9 @@ package storage
 import (
 	"context"
 	"errors"
-	"math/big"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/maintenance"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -26,11 +26,8 @@ type maintenanceHourInput struct {
 	maintenanceHourKey
 	RetentionStart, Deadline time.Time
 }
-type maintenanceHourPopulation struct {
-	Good, Total                                      *big.Rat
-	Expected, Observed, KnownEmpty, ZeroTraffic      int64
-	FirstObservation, LastObservation, LatestReceipt *time.Time
-}
+type maintenanceHourPopulation = maintenance.Population
+
 type maintenanceHourRecord struct {
 	Key                maintenanceHourKey
 	ExclusionRevision  int64
@@ -39,7 +36,7 @@ type maintenanceHourRecord struct {
 }
 
 func validMaintenanceHourKey(k maintenanceHourKey) bool {
-	return k.SliID.Valid && k.SloID.Valid && k.BuildID.Valid && k.DefinitionRevision > 0 && k.MeasurementRevision > 0 && k.SourceGeneration >= 0 && validMaintenanceTime(k.HourStart) && k.HourStart.Equal(k.HourStart.Truncate(time.Hour)) && validMaintenanceTime(k.HourStart.Add(time.Hour))
+	return k.SliID.Valid && k.SloID.Valid && k.BuildID.Valid && k.DefinitionRevision > 0 && k.MeasurementRevision > 0 && k.SourceGeneration >= 0 && maintenance.ValidTime(k.HourStart) && k.HourStart.Equal(k.HourStart.Truncate(time.Hour)) && maintenance.ValidTime(k.HourStart.Add(time.Hour))
 }
 func maintenanceHourClock(clock func() time.Time, deadline time.Time) (time.Time, error) {
 	if clock == nil || deadline.IsZero() {
@@ -64,7 +61,7 @@ func prepareMaintenanceHour(ctx context.Context, tx pgx.Tx, in maintenanceHourIn
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	if !validMaintenanceHourKey(in.maintenanceHourKey) || !validMaintenanceTime(in.RetentionStart) {
+	if !validMaintenanceHourKey(in.maintenanceHourKey) || !maintenance.ValidTime(in.RetentionStart) {
 		return empty, ErrMaintenanceInvalid
 	}
 	if _, err := maintenanceHourClock(clock, in.Deadline); err != nil {
