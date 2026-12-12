@@ -125,3 +125,14 @@ describe('datasource client', () => {
     await expect(createDatasourceClient().diagnostic(id)).rejects.toMatchObject({ code: 'invalid_response' });
   });
 });
+
+it.each([
+  { count: -1, names: [] },
+  { count: 1, names: [] },
+  { count: 4, names: ['a', 'b', 'c', 'd'] },
+  { count: 1, names: ['bad name'] },
+  { count: 0, names: [], secret: 'unexpected' },
+])('rejects malformed datasource usage %j', async (sli_usage) => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ items: [{ ...source(), sli_usage }], next_cursor: '' })));
+  await expect(createDatasourceClient({ includeUsage: true }).list()).rejects.toMatchObject({ code: 'invalid_response' });
+});

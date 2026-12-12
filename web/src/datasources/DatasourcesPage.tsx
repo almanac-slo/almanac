@@ -3,22 +3,19 @@ import { PROVIDERS, providerInfo } from './providers.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { AuthContext } from '../auth/client.ts';
 import { Button, ChoiceChips, Combobox, FormActions, FormSection, PageHeader, Pager, Panel, QueryEditor, RefreshButton, SearchField, SegmentedControl, StatusChip, StatusMark, TextareaField, TextField, Toolbar, ToolbarSpacer, type ComboboxOption, type MarkTone } from '../components/ui/index.ts';
-import { createSliClient } from '../slis/client.ts';
 import { relativeAge } from '../slis/vocabulary.ts';
 import { createDatasourceClient, DatasourceFailure, type Datasource, type DatasourceWrite, type Diagnostic, type Provider } from './client.ts';
 import './datasources.css';
 import { journeyContentReady } from '../telemetry/client.ts';
 
 type Agent = { id: string; name: string; display_name: string; enabled: boolean; runtime?: { reachability?: string; protocol?: string; software_version?: string; last_heartbeat_at?: string | null; capabilities?: { provider: string; configuration_formats: string[]; operations: string[] }[] } | null };
-type SliUsage = Map<string, { count: number; names: string[] }>;
 type HealthFilter = 'all' | 'attention' | 'unused';
 type TlsMode = 'verify' | 'ca' | 'skip';
 type ProviderReadinessState = Provider['availability'] | 'loading' | 'still_applying' | 'error';
 type Draft = Omit<DatasourceWrite, 'authentication'> & { authMode: 'none' | 'basic' | 'bearer'; username: string; password: string; token: string; passwordAction: 'replace' | 'retain' | 'clear'; tokenAction: 'replace' | 'retain' | 'clear'; passwordConfigured: boolean; tokenConfigured: boolean; nameEdited: boolean };
 type SaveIntent = { input: DatasourceWrite; key: string; etag?: string; isNew: boolean; route: string; cancelReassignment?: boolean };
 
-const client = createDatasourceClient();
-const sliClient = createSliClient();
+const client = createDatasourceClient({ includeUsage: true });
 const clockFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hour12: false });
 const CADENCE_PRESETS = [['15', '15 s'], ['30', '30 s'], ['60', '60 s'], ['300', '5 min']] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -119,24 +116,6 @@ function datasourceVocabulary(item: Datasource, agents: Agent[], forCollection: 
     case 'incompatible': return { tone: 'warning', label: 'Needs attention', reason: 'agent protocol incompatible', attention: true };
     case 'unsupported': return { tone: 'warning', label: 'Needs attention', reason: forCollection ? 'agent lacks provider collection' : 'agent lacks provider diagnostics', attention: true };
   }
-}
-
-// Best-effort SLI usage per datasource from the bounded SLI list; a few pages at most.
-async function loadSliUsage(signal: AbortSignal, datasourceID = ''): Promise<{ usage: SliUsage; truncated: boolean }> {
-  const usage: SliUsage = new Map();
-  let cursor = '';
-  for (let page = 0; page < 5; page += 1) {
-    const result = await sliClient.list(200, cursor, signal, '', datasourceID);
-    for (const item of result.items) {
-      const entry = usage.get(item.datasource_id) ?? { count: 0, names: [] };
-      entry.count += 1;
-      if (entry.names.length < 3) entry.names.push(item.name);
-      usage.set(item.datasource_id, entry);
-    }
-    cursor = result.next_cursor;
-    if (!cursor) return { usage, truncated: false };
-  }
-  return { usage, truncated: true };
 }
 
 // An empty PEM keeps the Custom CA choice open in the form; it is sent as null.
@@ -293,8 +272,6 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
     return client.list(200, cursor, signal);
   }, pageSize, scope: context.session?.user_id ?? '', enabled: !selectedID && !isNew && !!context.session && !context.session.restricted});
   const [updatedAt, setUpdatedAt] = useState('');
-  const [sliUsage, setSliUsage] = useState<SliUsage | null>(null);
-  const [sliUsageTruncated, setSliUsageTruncated] = useState(false);
   const [listSearch, setListSearch] = useState('');
   const [healthFilter, setHealthFilter] = useState<HealthFilter>('all');
   const [createAndAddSli, setCreateAndAddSli] = useState(false);
@@ -321,6 +298,8 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
   const providerGeneration = useRef(0);
   const locationKeyRef = useRef(locationKey);
   const listResultKey = useRef('');
+  const listRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => listRequest.current?.abort(), [locationKey]);
   const saveIntent = useRef<SaveIntent | null>(null);
   const saveController = useRef<AbortController | null>(null);
   const [uncertainSave, setUncertainSave] = useState(false);
@@ -368,8 +347,11 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
 
   // The previous-cursor trail changes only once the page it describes has loaded; usage counts are re-read for the list scope.
   const loadList = useCallback((next = '', size = 20, trailAfter?: string[]) => {
-    const request = new AbortController(); const routeAtRequest = locationKeyRef.current; const acceptsRead = table.readGuard(); setLoading(true); setError('');
-    setSliUsage(null); setSliUsageTruncated(false);
+    listRequest.current?.abort();
+    const request = new AbortController();
+    listRequest.current = request;
+    const routeAtRequest = locationKeyRef.current;
+    const acceptsRead = table.readGuard(); setLoading(true); setError('');
     const metadata = canPreview ? loadAgents(request.signal) : Promise.resolve([]);
     agentMetadata.current = metadata;
     void metadata.then(agentItems => {
@@ -387,7 +369,6 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
         listResultKey.current = routeAtRequest;
         setItems(page.items); setCursor(next); setNextCursor(page.next_cursor); setUpdatedAt(clockFormat.format(new Date()));
         if (trailAfter) setPreviousCursors(trailAfter);
-        void loadSliUsage(request.signal).then((result) => { if (!request.signal.aborted && locationKeyRef.current === routeAtRequest) { setSliUsage(result.usage); setSliUsageTruncated(result.truncated); } }).catch(() => undefined);
       } catch (reason) { if (!request.signal.aborted && locationKeyRef.current === routeAtRequest && acceptsRead()) {const denied = table.readFailed(reason); setError(`${safeError(reason)}${!denied && listResultKey.current === routeAtRequest ? ' Showing previous results.' : ''}`);} }
       finally { if (!request.signal.aborted && locationKeyRef.current === routeAtRequest) setLoading(false); }
     })();
@@ -398,8 +379,6 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
     if (selectedID) {
       const request = new AbortController(); setLoading(true); setError(''); setNotice(''); setReassignmentStale(false);
       setProviders([]); setPreviewReadiness('loading');
-      setSliUsage(null); setSliUsageTruncated(false);
-      void loadSliUsage(request.signal, selectedID).then((result) => { if (!request.signal.aborted) { setSliUsage(result.usage); setSliUsageTruncated(result.truncated); } }).catch(() => undefined);
       void client.get(selectedID, request.signal).then(({ datasource, etag: tag }) => {
         if (request.signal.aborted) return [] as Agent[];
         setSource(datasource); setEtag(tag); setDraft(fromDatasource(datasource)); setUpdatedAt(clockFormat.format(new Date()));
@@ -523,7 +502,7 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
       setDraft((current) => ({ ...current, password: '', token: '' }));
       if (intent.isNew) { setPending(false); navigate(returnToSLI || continueToSli.current ? `/slis/new?datasource=${encodeURIComponent(saved.id)}` : `/datasources/${saved.id}`); }
       else {
-        setSource(saved); setEtag(`"datasource:${saved.id}:${saved.version}"`); setDraft(fromDatasource(saved));
+        setSource(previous => ({ ...saved, sli_usage: previous?.id === saved.id ? previous.sli_usage : undefined })); setEtag(`"datasource:${saved.id}:${saved.version}"`); setDraft(fromDatasource(saved));
         setProviders([]); setPreviewReadiness('loading'); setProviderRefresh((value) => value + 1);
       }
     } catch (reason) {
@@ -687,25 +666,22 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
   const createHeader = <PageHeader title="New datasource" summary="Three steps: name it, choose its provider and endpoint, pick the agent that can reach it." breadcrumb={{ ...listCrumb, current: 'New datasource' }} headingRef={heading} />;
   if (loading && (selectedID || isNew || listResultKey.current !== locationKey)) return <>{isNew ? createHeader : <PageTitle headingRef={heading} isList={!selectedID} title={selectedID ? 'Datasource' : 'Datasources'} />}<span className="sr-only" role="status">Opening datasource</span></>;
   if (error && !source && selectedID) return <><PageTitle headingRef={heading} isList={!selectedID} title="Datasources" /><Panel heading="Datasource unavailable"><p ref={errorSummary} role="alert" tabIndex={-1}>{error}</p><Button variant="outline" onClick={() => navigate('/datasources')}>Back to datasources</Button></Panel></>;
-  // A datasource missing from a complete read has no SLIs; missing from a truncated read it is unknown.
-  const usageOf = (id: string) => sliUsage?.get(id) ?? (sliUsage && !sliUsageTruncated ? { count: 0, names: [] } : null);
-  const usageCount = (usage: { count: number }) => `${usage.count}${sliUsageTruncated ? '+' : ''}`;
   const agentName = (id: string) => agents.find((agent) => agent.id === id)?.display_name ?? null;
 
   if (!selectedID && !isNew) {
     const currentItems = listResultKey.current === locationKey ? table.sourceItems : [];
     const term = listSearch.trim().toLowerCase();
     const rows = currentItems.map((item) => {
-      const usage = usageOf(item.id);
+      const usage = item.sli_usage ?? null;
       return { item, vocabulary: canPreview ? datasourceVocabulary(item, agents, usage === null ? null : usage.count > 0) : null, usage };
     });
     const attention = rows.filter((row) => row.vocabulary?.attention).length;
     const unused = rows.filter((row) => row.usage?.count === 0).length;
     const columns: ResourceColumn<Datasource>[] = [
       {id: 'name', label: 'Datasource', value: item => item.display_name},
-      ...(canPreview ? [{id: 'health', label: 'Health', value: (item: Datasource) => datasourceVocabulary(item, agents, usageOf(item.id) === null ? null : usageOf(item.id)!.count > 0).label}, {id: 'agent', label: 'Agent', value: (item: Datasource) => item.reassignment ? `${agentName(item.reassignment.source_agent_id) ?? '…'} → ${agentName(item.reassignment.target_agent_id) ?? '…'}` : agentName(item.agent_id)}] : []),
+      ...(canPreview ? [{id: 'health', label: 'Health', value: (item: Datasource) => datasourceVocabulary(item, agents, item.sli_usage ? item.sli_usage.count > 0 : null).label}, {id: 'agent', label: 'Agent', value: (item: Datasource) => item.reassignment ? `${agentName(item.reassignment.source_agent_id) ?? '…'} → ${agentName(item.reassignment.target_agent_id) ?? '…'}` : agentName(item.agent_id)}] : []),
       {id: 'cadence', label: 'Cadence', value: item => item.polling_interval_seconds},
-      {id: 'slis', label: 'SLIs', value: item => usageOf(item.id)?.count ?? null},
+      {id: 'slis', label: 'SLIs', value: item => item.sli_usage?.count ?? null},
     ];
     const rowsByID = new Map(rows.map(row => [row.item.id, row]));
     const sortedPage = table.rows(columns, item => { const row = rowsByID.get(item.id); return !!row && (!term || `${row.item.display_name} ${row.item.name} ${row.item.endpoint} ${agentName(row.item.agent_id) ?? ''}`.toLowerCase().includes(term))
@@ -721,7 +697,7 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
       {currentItems.length === 0 && !table.active && error && listResultKey.current !== locationKey ? <Toolbar><ToolbarSpacer />{refresh}</Toolbar> : currentItems.length === 0 && !table.active && !table.error ? <><Toolbar><ToolbarSpacer />{refresh}</Toolbar><Panel heading="No datasources yet"><p>{admin ? 'Add a datasource to connect an agent.' : 'No datasources are available to your account.'}</p></Panel></> : <>
         <Toolbar>
           <SearchField id="datasource-search" label="Filter datasources" placeholder="Filter by name, endpoint or agent" value={listSearch} onChange={(event) => {setListSearch(event.target.value); table.resetPage();}} />
-          <SegmentedControl label="Filter by health" value={healthFilter} onChange={value => {setHealthFilter(value); table.resetPage();}} options={[{ value: 'all', label: 'All', count: rows.length }, ...(admin ? [{ value: 'attention' as const, label: 'Needs attention', count: attention }] : []), ...(sliUsage ? [{ value: 'unused' as const, label: 'Unused', count: unused }] : [])]} />
+          <SegmentedControl label="Filter by health" value={healthFilter} onChange={value => {setHealthFilter(value); table.resetPage();}} options={[{ value: 'all', label: 'All', count: rows.length }, ...(admin ? [{ value: 'attention' as const, label: 'Needs attention', count: attention }] : []), ...(rows.every(row => row.usage !== null) ? [{ value: 'unused' as const, label: 'Unused', count: unused }] : [])]} />
           <ToolbarSpacer />{refresh}
         </Toolbar>
         <ResourceTableMobileSort id="datasources-sort" columns={columns} sorting={table}/>
@@ -735,7 +711,7 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
             {canPreview && vocabulary && <td data-label="Health"><StatusChip tone={vocabulary.tone} label={vocabulary.label} reason={vocabulary.reason} /></td>}
             {canPreview && <td data-label="Agent" className="mono"><span className="ui-resource-wrap">{item.reassignment ? `${agentName(item.reassignment.source_agent_id) ?? '…'} → ${agentName(item.reassignment.target_agent_id) ?? '…'}` : agentName(item.agent_id) ?? 'Unknown'}</span></td>}
             <td data-label="Cadence" className="mono">{item.polling_interval_seconds} s</td>
-            <td data-label="SLIs" className="num mono">{usage ? usageCount(usage) : '—'}</td>
+            <td data-label="SLIs" className="num mono">{usage ? usage.count : '—'}</td>
           </tr>)}</tbody>
         </table>}
         <Pager id="datasource-page-size" label="Datasource result pages" position={table.active ? `Showing ${sortedPage.total ? sortedPage.start + 1 : 0}–${sortedPage.start + visible.length} of ${sortedPage.total}` : `Showing ${visible.length} of ${currentItems.length}${nextCursor || cursor ? ' on this page' : ''}`} pageSize={pageSize} onPageSizeChange={(size) => { setPageSize(size); table.resetPage(); if (!table.active) loadList('', size, []); }} hasPrevious={table.active ? sortedPage.hasPrevious : previousCursors.length > 0} hasNext={table.active ? sortedPage.hasNext : Boolean(nextCursor)} busy={loading || table.busy}
@@ -748,7 +724,7 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
 
   const readonly = !admin;
   const formDisabled = readonly || pending || currentUncertainSave || Boolean(source?.reassignment);
-  const selectedUsage = source ? usageOf(source.id) : null;
+  const selectedUsage = source?.sli_usage ?? null;
   const forCollection = source && selectedUsage === null ? null : (selectedUsage?.count ?? 0) > 0;
   const vocabulary = source && canPreview ? datasourceVocabulary(source, agents, forCollection) : null;
   const sourceAgent = source ? agents.find((agent) => agent.id === source.agent_id) : undefined;
@@ -835,7 +811,7 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
         <nav className="app-breadcrumbs" aria-label="Breadcrumb"><a href="/datasources" data-app-route onClick={(event) => { event.preventDefault(); navigate('/datasources'); }}>Datasources</a><span aria-hidden="true">/</span><span aria-current="page">{source?.display_name ?? 'Datasource'}</span></nav>
         <h1 ref={heading} className="app-page-heading ds-head__title" tabIndex={-1}>{source?.display_name ?? 'Datasource'}</h1>
         {vocabulary && <p className="ds-head__status"><StatusMark tone={vocabulary.tone} label={`${vocabulary.label} · ${vocabulary.reason}`} /></p>}
-        {source && <p className="ds-head__meta">{providerInfo(source.provider).label} · <span className="mono">{source.endpoint}</span> · every {source.polling_interval_seconds} s{selectedUsage ? ` · ${usageCount(selectedUsage)} SLI${selectedUsage.count === 1 ? '' : 's'}` : ''} · version {source.version}</p>}
+        {source && <p className="ds-head__meta">{providerInfo(source.provider).label} · <span className="mono">{source.endpoint}</span> · every {source.polling_interval_seconds} s{selectedUsage ? ` · ${selectedUsage.count} SLI${selectedUsage.count === 1 ? '' : 's'}` : ''} · version {source.version}</p>}
       </div>
       <div className="ds-head__actions"><RefreshButton label="Refresh datasource" busy={pending} disabled={currentUncertainSave} lastRefreshed={updatedAt} onClick={() => void refreshReassignment()} />{testTools}</div>
     </div>
@@ -846,7 +822,7 @@ export function DatasourcesPage({ context }: { context: AuthContext }) {
       <div className="ds-tile"><span className="ds-tile__k">Agent</span><span className="ds-tile__v">{canPreview ? <StatusMark tone={sourceAgent ? agentOption(sourceAgent, forCollection, source.provider).tone ?? 'none' : 'none'} label={sourceAgent?.display_name ?? 'Unknown'} /> : 'Assigned'}</span><span className="ds-tile__s">{canPreview ? (sourceAgent?.runtime?.last_heartbeat_at ? `last heartbeat ${clockFormat.format(new Date(sourceAgent.runtime.last_heartbeat_at))} UTC · ${relativeAge(sourceAgent.runtime.last_heartbeat_at)}` : sourceAgent ? agentOption(sourceAgent, forCollection, source.provider).status : 'assigned agent not found') : 'agent details need editor or administrator access'}</span></div>
       <div className="ds-tile"><span className="ds-tile__k">Configuration</span><span className="ds-tile__v">{reassignment ? reassignment.state === 'replacement_unavailable' ? 'not confirmed' : 'updating' : canPreview ? previewReadiness === 'loading' ? 'checking…' : previewReadiness === 'available' ? `applied${selectedProvider?.applied_configuration_revision ? ` · rev ${selectedProvider.applied_configuration_revision}` : ''}` : previewReadiness === 'applying' || previewReadiness === 'still_applying' ? `applying${selectedProvider?.desired_configuration_revision ? ` · rev ${selectedProvider.applied_configuration_revision ?? '—'} of ${selectedProvider.desired_configuration_revision}` : ''}` : previewReadiness.replaceAll('_', ' ') : 'not checked'}</span><span className="ds-tile__s">{reassignment ? reassignment.state === 'replacement_unavailable' ? 'assigned agent unavailable' : 'waiting for configuration acknowledgement' : canPreview ? previewReadiness === 'available' ? 'agent has the current settings' : previewReadiness === 'loading' ? 'reading agent readiness' : 'agent does not confirm the current settings' : 'editor or administrator access required'}</span></div>
       <div className="ds-tile"><span className="ds-tile__k">Collection</span><span className="ds-tile__v">every {source.polling_interval_seconds} s</span><span className="ds-tile__s">auth {source.authentication.mode}{source.tls.insecure_skip_verify ? ' · TLS unverified' : source.tls.ca_pem ? ' · custom CA' : ''}</span></div>
-      <div className="ds-tile"><span className="ds-tile__k">Used by</span><span className="ds-tile__v">{selectedUsage ? `${usageCount(selectedUsage)} SLI${selectedUsage.count === 1 ? '' : 's'}` : '—'}</span><span className="ds-tile__s">{selectedUsage ? selectedUsage.count === 0 ? 'no SLI uses it yet' : `${selectedUsage.names.join(', ')}${selectedUsage.count > selectedUsage.names.length ? `, +${selectedUsage.count - selectedUsage.names.length}` : ''}` : 'reading SLIs'}</span></div>
+      <div className="ds-tile"><span className="ds-tile__k">Used by</span><span className="ds-tile__v">{selectedUsage ? `${selectedUsage.count} SLI${selectedUsage.count === 1 ? '' : 's'}` : '—'}</span><span className="ds-tile__s">{selectedUsage ? selectedUsage.count === 0 ? 'no SLI uses it yet' : `${selectedUsage.names.join(', ')}${selectedUsage.count > selectedUsage.names.length ? `, +${selectedUsage.count - selectedUsage.names.length}` : ''}` : 'usage unavailable'}</span></div>
     </div>}
     <form className="ui-form ds-form" onSubmit={(event) => void submit(event)} noValidate>
       <FormSection title="Connection" hint="Where and how to reach it">{connectionFields}{providerChoice}{connectionDetails}{readonly && <p className="ui-form-note">Your role can view redacted connection settings. Administrators manage connection settings and credentials. Editors can change the assigned agent.</p>}</FormSection>

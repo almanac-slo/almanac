@@ -3961,6 +3961,7 @@ type Datasource struct {
 	Provider                DatasourceProvider             `json:"provider"`
 	Reassignment            *DatasourceReassignment        `json:"reassignment,omitempty"`
 	SettlingDelaySeconds    DatasourceSettlingDelaySeconds `json:"settling_delay_seconds"`
+	SliUsage                *DatasourceSliUsage            `json:"sli_usage,omitempty"`
 	Tls                     DatasourceTLS                  `json:"tls"`
 	UpdatedAt               time.Time                      `json:"updated_at"`
 	Version                 string                         `json:"version"`
@@ -4003,6 +4004,12 @@ type DatasourceReassignment struct {
 
 // DatasourceReassignmentState defines model for DatasourceReassignment.State.
 type DatasourceReassignmentState string
+
+// DatasourceSliUsage defines model for DatasourceSliUsage.
+type DatasourceSliUsage struct {
+	Count int64    `json:"count"`
+	Names []string `json:"names"`
+}
 
 // DatasourceTLS defines model for DatasourceTLS.
 type DatasourceTLS struct {
@@ -5887,12 +5894,21 @@ type ListAlertTransitionsParams struct {
 type GetDatasourcesParams struct {
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Prefer Request current SLI usage with include-sli-usage.
+	Prefer *string `json:"Prefer,omitempty"`
 }
 
 // PostDatasourcesParams defines parameters for PostDatasources.
 type PostDatasourcesParams struct {
 	// IdempotencyKey One ASCII header value of 1 through 128 visible non-space characters. Commas are part of the key and are not split.
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// GetDatasourceParams defines parameters for GetDatasource.
+type GetDatasourceParams struct {
+	// Prefer Request current SLI usage with include-sli-usage.
+	Prefer *string `json:"Prefer,omitempty"`
 }
 
 // PutDatasourceParams defines parameters for PutDatasource.
@@ -7256,7 +7272,7 @@ type ClientInterface interface {
 	// GetDatasource Read redacted datasource detail
 	//
 	// Corresponds with GET /api/v1/datasources/{datasource_id} (the `GetDatasource` operationId).
-	GetDatasource(ctx context.Context, datasourceId DatasourceId, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetDatasource(ctx context.Context, datasourceId DatasourceId, params *GetDatasourceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PutDatasourceWithBody Replace datasource settings and assignment
 	//
@@ -8988,8 +9004,8 @@ func (c *Client) PostDatasourceConnectionTest(ctx context.Context, body PostData
 // GetDatasource Read redacted datasource detail
 //
 // Corresponds with GET /api/v1/datasources/{datasource_id} (the `GetDatasource` operationId).
-func (c *Client) GetDatasource(ctx context.Context, datasourceId DatasourceId, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetDatasourceRequest(c.Server, datasourceId)
+func (c *Client) GetDatasource(ctx context.Context, datasourceId DatasourceId, params *GetDatasourceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDatasourceRequest(c.Server, datasourceId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -12847,6 +12863,21 @@ func NewGetDatasourcesRequest(server string, params *GetDatasourcesParams) (*htt
 		return nil, err
 	}
 
+	if params != nil {
+
+		if params.Prefer != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Prefer", *params.Prefer, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Prefer", headerParam0)
+		}
+
+	}
+
 	return req, nil
 }
 
@@ -12944,7 +12975,7 @@ func NewPostDatasourceConnectionTestRequestWithBody(server string, contentType s
 }
 
 // NewGetDatasourceRequest constructs an http.Request for the GetDatasource method
-func NewGetDatasourceRequest(server string, datasourceId DatasourceId) (*http.Request, error) {
+func NewGetDatasourceRequest(server string, datasourceId DatasourceId, params *GetDatasourceParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -12972,6 +13003,21 @@ func NewGetDatasourceRequest(server string, datasourceId DatasourceId) (*http.Re
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.Prefer != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Prefer", *params.Prefer, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Prefer", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -17309,7 +17355,7 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/datasources/{datasource_id} (the `GetDatasource` operationId).
-	GetDatasourceWithResponse(ctx context.Context, datasourceId DatasourceId, reqEditors ...RequestEditorFn) (*GetDatasourceResponse, error)
+	GetDatasourceWithResponse(ctx context.Context, datasourceId DatasourceId, params *GetDatasourceParams, reqEditors ...RequestEditorFn) (*GetDatasourceResponse, error)
 
 	// PutDatasourceWithBodyWithResponse Replace datasource settings and assignment
 	//
@@ -24592,8 +24638,8 @@ func (c *ClientWithResponses) PostDatasourceConnectionTestWithResponse(ctx conte
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/datasources/{datasource_id} (the `GetDatasource` operationId).
-func (c *ClientWithResponses) GetDatasourceWithResponse(ctx context.Context, datasourceId DatasourceId, reqEditors ...RequestEditorFn) (*GetDatasourceResponse, error) {
-	rsp, err := c.GetDatasource(ctx, datasourceId, reqEditors...)
+func (c *ClientWithResponses) GetDatasourceWithResponse(ctx context.Context, datasourceId DatasourceId, params *GetDatasourceParams, reqEditors ...RequestEditorFn) (*GetDatasourceResponse, error) {
+	rsp, err := c.GetDatasource(ctx, datasourceId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -30439,7 +30485,7 @@ type ServerInterface interface {
 	PostDatasourceConnectionTest(w http.ResponseWriter, r *http.Request)
 	// GetDatasource Read redacted datasource detail
 	// (GET /api/v1/datasources/{datasource_id})
-	GetDatasource(w http.ResponseWriter, r *http.Request, datasourceId DatasourceId)
+	GetDatasource(w http.ResponseWriter, r *http.Request, datasourceId DatasourceId, params GetDatasourceParams)
 	// PutDatasource Replace datasource settings and assignment
 	// (PUT /api/v1/datasources/{datasource_id})
 	PutDatasource(w http.ResponseWriter, r *http.Request, datasourceId DatasourceId, params PutDatasourceParams)
@@ -32631,6 +32677,27 @@ func (siw *ServerInterfaceWrapper) GetDatasources(w http.ResponseWriter, r *http
 		return
 	}
 
+	headers := r.Header
+
+	// ------------- Optional header parameter "Prefer" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Prefer")]; found {
+		var Prefer string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Prefer", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Prefer", valueList[0], &Prefer, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Prefer", Err: err})
+			return
+		}
+
+		params.Prefer = &Prefer
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDatasources(w, r, params)
 	}))
@@ -32716,8 +32783,32 @@ func (siw *ServerInterfaceWrapper) GetDatasource(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDatasourceParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Prefer" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Prefer")]; found {
+		var Prefer string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Prefer", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Prefer", valueList[0], &Prefer, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Prefer", Err: err})
+			return
+		}
+
+		params.Prefer = &Prefer
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetDatasource(w, r, datasourceId)
+		siw.Handler.GetDatasource(w, r, datasourceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

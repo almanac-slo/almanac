@@ -695,6 +695,7 @@ paths:
       summary: List redacted datasource metadata
       security: [{SessionCookie: []}]
       parameters:
+        - {name: Prefer, in: header, description: Request current SLI usage with include-sli-usage., schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
         - {name: cursor, in: query, schema: {type: string}}
       responses:
@@ -716,6 +717,7 @@ paths:
       summary: Read redacted datasource detail
       security: [{SessionCookie: []}]
       parameters:
+        - {name: Prefer, in: header, description: Request current SLI usage with include-sli-usage., schema: {type: string}}
         - {$ref: '#/components/parameters/DatasourceId'}
       responses:
         '200': {description: Datasource, headers: {ETag: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/Datasource'}}}}
@@ -3133,9 +3135,16 @@ components:
         polling_interval_seconds: {type: integer, minimum: 15, maximum: 86400}
         settling_delay_seconds: {type: integer, enum: [60]}
         agent_id: {type: string, format: uuid}
+        sli_usage: {$ref: '#/components/schemas/DatasourceSliUsage'}
         reassignment: {$ref: '#/components/schemas/DatasourceReassignment'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    DatasourceSliUsage:
+      type: object
+      required: [count, names]
+      properties:
+        count: {type: integer, format: int64, minimum: 0}
+        names: {type: array, maxItems: 3, items: {type: string}}
     DatasourceReassignment:
       type: object
       required: [source_agent_id, target_agent_id, requested_at, authority_expires_at, state]

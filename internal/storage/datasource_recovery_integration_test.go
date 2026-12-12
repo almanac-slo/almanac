@@ -91,7 +91,7 @@ func TestIntegrationDatasourceRecoveryDoesNotWaitForSource(t *testing.T) {
 	if err := RecordAgentConfigurationAppliedProtocol(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, targetProof, targetGrant.Generation, moved.ConfigurationRevision, agentprotocol.ProtocolV2, clock, nil); err != nil {
 		t.Fatal(err)
 	}
-	acknowledged, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	acknowledged, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || acknowledged.Reassignment != nil || acknowledged.Version != moved.Version {
 		t.Fatalf("ACK must complete immediately without another configuration version: %+v err=%v", acknowledged, err)
 	}
@@ -103,7 +103,7 @@ func TestIntegrationDatasourceRecoveryDoesNotWaitForSource(t *testing.T) {
 	if _, err := ReconcileDatasourceReassignments(t.Context(), f.databaseURL, nil, clock); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	pending, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || pending.Reassignment != nil {
 		t.Fatalf("configuration ACK completes before collection: %+v err=%v", pending.Reassignment, err)
 	}
@@ -119,14 +119,14 @@ func TestIntegrationDatasourceRecoveryDoesNotWaitForSource(t *testing.T) {
 	if result, err := IngestAgentObservation(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, failed, clock, nil); err != nil || result.Status != "accepted" {
 		t.Fatalf("failed attempt: %+v err=%v", result, err)
 	}
-	stillPending, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	stillPending, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || stillPending.Reassignment != nil {
 		t.Fatalf("collection failure must not reopen configuration update: %+v err=%v", stillPending, err)
 	}
 	if result, err := IngestAgentObservation(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, item, clock, nil); err != nil || result.Status != "accepted" {
 		t.Fatalf("replacement result: %+v err=%v", result, err)
 	}
-	active, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	active, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || active.Reassignment != nil || active.Version != pending.Version {
 		t.Fatalf("collection must preserve completed configuration: %+v err=%v", active.Reassignment, err)
 	}
@@ -189,7 +189,7 @@ func TestIntegrationDatasourceRecoveryDoesNotWaitForSource(t *testing.T) {
 	if _, err := ReconcileDatasourceReassignments(t.Context(), f.databaseURL, nil, clock); err != nil {
 		t.Fatal(err)
 	}
-	unavailable, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	unavailable, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || unavailable.Reassignment == nil || unavailable.Reassignment.State != "replacement_unavailable" {
 		t.Fatalf("failed replacement: %+v err=%v", unavailable, err)
 	}
@@ -211,7 +211,7 @@ func TestIntegrationDatasourceRecoveryDoesNotWaitForSource(t *testing.T) {
 	if result, err := IngestAgentObservation(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, item, clock, nil); err != nil || result.Status != "accepted" {
 		t.Fatalf("zero traffic proves replacement collection: %+v err=%v", result, err)
 	}
-	completed, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	completed, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || completed.Reassignment != nil {
 		t.Fatalf("recovered replacement: %+v err=%v", completed, err)
 	}
@@ -272,7 +272,7 @@ func TestIntegrationPendingDatasourceMoveCancelsWithoutReversePendingMove(t *tes
 	if _, err := ReconcileDatasourceReassignments(t.Context(), f.databaseURL, nil, clock); err != nil {
 		t.Fatal(err)
 	}
-	current, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	current, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || current.Reassignment != nil {
 		t.Fatalf("offline restored agent must not reopen cancellation: %+v err=%v", current, err)
 	}
@@ -298,7 +298,7 @@ func TestIntegrationPendingDatasourceMoveCancelsWithoutReversePendingMove(t *tes
 	if _, err := UpdateDatasource(t.Context(), f.databaseURL, nil, input); !errors.Is(err, ErrDatasourceConflict) {
 		t.Fatalf("stale cancellation must conflict without a reverse move: %v", err)
 	}
-	unchanged, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	unchanged, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || unchanged.Version != completed.Version || unchanged.Settings.AgentID != targetAgent.Agent.ID || unchanged.Reassignment != nil {
 		t.Fatalf("stale cancellation changed the completed assignment: %+v err=%v", unchanged, err)
 	}
@@ -338,7 +338,7 @@ func TestIntegrationEmptyDatasourceMoveCompletesOnReplacementAcknowledgement(t *
 	if _, err := ReconcileDatasourceReassignments(t.Context(), f.databaseURL, nil, clock); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	pending, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || pending.Reassignment == nil {
 		t.Fatal("publishing configuration must not complete empty move")
 	}
@@ -352,7 +352,7 @@ func TestIntegrationEmptyDatasourceMoveCompletesOnReplacementAcknowledgement(t *
 	if _, err := ReconcileDatasourceReassignments(t.Context(), f.databaseURL, nil, clock); err != nil {
 		t.Fatal(err)
 	}
-	complete, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, clock)
+	complete, err := GetDatasource(t.Context(), f.databaseURL, source.ID, proof, false, clock)
 	if err != nil || complete.Reassignment != nil {
 		t.Fatalf("acknowledged empty move: %+v err=%v", complete, err)
 	}

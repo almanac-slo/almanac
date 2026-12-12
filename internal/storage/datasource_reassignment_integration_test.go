@@ -173,7 +173,7 @@ func TestIntegrationLegacyReassignmentAdoptsImmediateTransfer(t *testing.T) {
 				}
 				setIntegrationUserRole(t, f, "editor")
 				proof := DatasourceProof{SessionVerifier: f.verifier}
-				before, err := GetDatasource(t.Context(), f.databaseURL, datasourceID, proof, func() time.Time { return base })
+				before, err := GetDatasource(t.Context(), f.databaseURL, datasourceID, proof, false, func() time.Time { return base })
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -299,7 +299,7 @@ func TestIntegrationOfflineV2WithUnappliedConfigurationTransfersImmediately(t *t
 	if notices, err := ReconcileDatasourceReassignments(t.Context(), f.databaseURL, nil, clock); err != nil || len(notices) != 0 {
 		t.Fatalf("progress reconciliation republished configuration=%v err=%v", notices, err)
 	}
-	active, err := GetDatasource(t.Context(), f.databaseURL, record.ID, proof, clock)
+	active, err := GetDatasource(t.Context(), f.databaseURL, record.ID, proof, false, clock)
 	if err != nil || active.Reassignment == nil || active.Settings.AgentID != target.Agent.ID {
 		t.Fatalf("offline replacement=%+v err=%v", active, err)
 	}

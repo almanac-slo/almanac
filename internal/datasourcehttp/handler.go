@@ -151,7 +151,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		} else if len(values) == 1 {
 			cursor = values[0]
 		}
-		page, err := storage.ListDatasources(r.Context(), h.databaseURL, proof, limit, cursor, h.now)
+		page, err := storage.ListDatasources(r.Context(), h.databaseURL, proof, limit, cursor, wantsUsage(r), h.now)
 		if err != nil {
 			h.writeStorageError(w, err, requestID)
 			return
@@ -209,7 +209,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
-		record, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, h.now)
+		record, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, wantsUsage(r), h.now)
 		if err != nil {
 			h.writeStorageError(w, err, requestID)
 			return
@@ -407,7 +407,7 @@ func (h *Handler) queryPreview(w http.ResponseWriter, r *http.Request, requestID
 		h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 		return
 	}
-	record, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, h.now)
+	record, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, false, h.now)
 	if err != nil {
 		h.writeStorageError(w, err, requestID)
 		return
@@ -446,7 +446,7 @@ func (h *Handler) savedConnectionTest(w http.ResponseWriter, r *http.Request, re
 		httpwire.WriteJSON(w, http.StatusAccepted, diagnosticDTO(replayed))
 		return
 	}
-	source, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, h.now)
+	source, err := storage.GetDatasource(r.Context(), h.databaseURL, datasourceID, proof, false, h.now)
 	if err != nil {
 		h.writeStorageError(w, err, requestID)
 		return
@@ -683,6 +683,10 @@ func optionalString(value *string) string {
 	return *value
 }
 
+func wantsUsage(r *http.Request) bool {
+	return r.Header.Get("Prefer") == "include-sli-usage"
+}
+
 func datasourceDTO(record storage.DatasourceRecord) api.Datasource {
 	id, _ := uuid.Parse(record.ID)
 	agentID, _ := uuid.Parse(record.Settings.AgentID)
@@ -698,7 +702,11 @@ func datasourceDTO(record storage.DatasourceRecord) api.Datasource {
 		target, _ := uuid.Parse(record.Reassignment.TargetAgentID)
 		reassignment = &api.DatasourceReassignment{SourceAgentId: types.UUID(source), TargetAgentId: types.UUID(target), RequestedAt: record.Reassignment.RequestedAt, AuthorityExpiresAt: record.Reassignment.AuthorityExpiresAt, State: api.DatasourceReassignmentState(record.Reassignment.State)}
 	}
-	return api.Datasource{Reassignment: reassignment, Id: types.UUID(id), AgentId: types.UUID(agentID), Name: record.Settings.Name, DisplayName: record.Settings.DisplayName,
+	var usage *api.DatasourceSliUsage
+	if record.Usage != nil {
+		usage = &api.DatasourceSliUsage{Count: record.Usage.Count, Names: record.Usage.Names}
+	}
+	return api.Datasource{SliUsage: usage, Reassignment: reassignment, Id: types.UUID(id), AgentId: types.UUID(agentID), Name: record.Settings.Name, DisplayName: record.Settings.DisplayName,
 		Version: strconv.FormatInt(record.Version, 10), Provider: api.DatasourceProvider(record.Settings.Provider),
 		ConfigurationFormat: api.DatasourceConfigurationFormat(record.Settings.ConfigurationFormat), Endpoint: record.Settings.Endpoint,
 		Tls: api.DatasourceTLS{CaPem: &caPEM, InsecureSkipVerify: record.Settings.TLS.InsecureSkipVerify},

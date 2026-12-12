@@ -96,7 +96,7 @@ func (c *Client) Get(ctx context.Context, rawID string) ([]byte, string, error) 
 	if err != nil {
 		return nil, "", err
 	}
-	r, err := c.ops.GetDatasource(ctx, id, c.editor)
+	r, err := c.ops.GetDatasource(ctx, id, nil, c.editor)
 	data, err := c.read(r, err, http.StatusOK, validDatasource)
 	if err != nil {
 		return nil, "", err

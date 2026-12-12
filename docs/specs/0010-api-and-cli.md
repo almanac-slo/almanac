@@ -245,3 +245,13 @@ uses optional `cancel_reassignment: true` on the existing datasource PUT. It req
 an assignment-only update to the source of a current pending move. If that move
 already completed, return 409 without changing assignment, versions, configurations
 or epochs. The UI refreshes the completed result. Creation rejects a true flag.
+
+## Datasource usage preference
+
+Authenticated datasource list and detail GETs accept `Prefer: include-sli-usage`.
+For each returned datasource, `sli_usage.count` counts all current SLI definitions
+using it, including those awaiting activation. `names` contains the first three
+identifiers in SLI list order (creation time, then ID). An unused source returns
+zero and an empty array. Omission means unknown. Only the requested page is
+summarized. Ordinary reads and write receipts retain their existing shape.
+Usage does not change the settings version or confer mutation authority.

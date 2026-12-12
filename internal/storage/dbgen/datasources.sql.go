@@ -330,6 +330,45 @@ func (q *Queries) InsertDatasourceReceipt(ctx context.Context, arg InsertDatasou
 	return err
 }
 
+const listDatasourceUsage = `-- name: ListDatasourceUsage :many
+WITH ranked AS (
+    SELECT m.datasource_id, s.name,
+           row_number() OVER (PARTITION BY m.datasource_id ORDER BY s.created_at, s.id) AS position
+    FROM public.almanac_sli_measurements m
+    JOIN public.almanac_slis s ON s.id = m.sli_id AND s.measurement_revision = m.revision
+    WHERE m.datasource_id = ANY($1::uuid[])
+)
+SELECT datasource_id, count(*) AS total,
+       (array_agg(name ORDER BY position) FILTER (WHERE position <= 3))::text[] AS names
+FROM ranked GROUP BY datasource_id
+`
+
+type ListDatasourceUsageRow struct {
+	DatasourceID pgtype.UUID `json:"datasource_id"`
+	Total        int64       `json:"total"`
+	Names        []string    `json:"names"`
+}
+
+func (q *Queries) ListDatasourceUsage(ctx context.Context, datasourceIds []pgtype.UUID) ([]ListDatasourceUsageRow, error) {
+	rows, err := q.db.Query(ctx, listDatasourceUsage, datasourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDatasourceUsageRow{}
+	for rows.Next() {
+		var i ListDatasourceUsageRow
+		if err := rows.Scan(&i.DatasourceID, &i.Total, &i.Names); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDatasources = `-- name: ListDatasources :many
 SELECT id, name, display_name, version, provider, configuration_format, endpoint, tls, authentication_mode, authentication_username, password_envelope, password_revision, token_envelope, token_revision, polling_interval_seconds, settling_delay_seconds, agent_id, created_at, updated_at, assignment_configuration_revision, historical_configuration_version, historical_retention_days FROM public.almanac_datasources
 WHERE ($1::uuid IS NULL OR agent_id = $1)

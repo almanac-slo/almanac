@@ -178,11 +178,11 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 		t.Fatal(err)
 	}
 	now = now.Add(time.Second)
-	read, err := GetDatasource(t.Context(), f.databaseURL, createdSource.ID, proof, func() time.Time { return now })
+	read, err := GetDatasource(t.Context(), f.databaseURL, createdSource.ID, proof, false, func() time.Time { return now })
 	if err != nil || !read.TokenConfigured || read.Settings.AuthenticationUser != "" {
 		t.Fatalf("redacted datasource read = %+v, %v", read, err)
 	}
-	page, err := ListDatasources(t.Context(), f.databaseURL, proof, 10, "", func() time.Time { return now })
+	page, err := ListDatasources(t.Context(), f.databaseURL, proof, 10, "", false, func() time.Time { return now })
 	if err != nil || len(page.Items) != 1 || !page.Items[0].TokenConfigured {
 		t.Fatalf("redacted datasource list = %+v, %v", page, err)
 	}
@@ -238,8 +238,8 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 	}
 	setIntegrationUserRole(t, f, "viewer")
 	now = now.Add(time.Second)
-	viewerRead, err := GetDatasource(t.Context(), f.databaseURL, createdSource.ID, proof, func() time.Time { return now })
-	if err != nil || viewerRead.TokenConfigured || viewerRead.Version != 3 {
+	viewerRead, err := GetDatasource(t.Context(), f.databaseURL, createdSource.ID, proof, true, func() time.Time { return now })
+	if err != nil || viewerRead.TokenConfigured || viewerRead.Version != 3 || viewerRead.Usage == nil || viewerRead.Usage.Count != 0 || viewerRead.Usage.Names == nil || len(viewerRead.Usage.Names) != 0 {
 		t.Fatalf("viewer redacted datasource read = %+v, %v", viewerRead, err)
 	}
 	if _, err := UpdateDatasource(t.Context(), f.databaseURL, secrets, UpdateDatasourceInput{
