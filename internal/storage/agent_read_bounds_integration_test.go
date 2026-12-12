@@ -13,11 +13,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type transactionSetupCounter struct{ calls atomic.Int64 }
+type transactionSetupCounter struct{ calls, reassignmentReads atomic.Int64 }
 
 func (c *transactionSetupCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(data.SQL)), "SET LOCAL ") {
 		c.calls.Add(1)
+	}
+	if strings.HasPrefix(data.SQL, "-- name: GetDatasourceReassignment ") || strings.HasPrefix(data.SQL, "-- name: ListDatasourceReassignments ") {
+		c.reassignmentReads.Add(1)
 	}
 	return ctx
 }

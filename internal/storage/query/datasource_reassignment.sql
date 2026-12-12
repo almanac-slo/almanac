@@ -133,3 +133,7 @@ SELECT * FROM public.almanac_sli_ownership_epochs WHERE sli_id = $1 AND measurem
 UPDATE public.almanac_sli_ownership_epochs e SET configuration_revision = $2
 FROM public.almanac_sli_measurements m JOIN public.almanac_slis s ON s.id = m.sli_id AND s.measurement_revision = m.revision
 WHERE e.sli_id = m.sli_id AND e.measurement_revision = m.revision AND m.datasource_id = $1 AND e.ends_at IS NULL;
+
+-- name: ListDatasourceReassignments :many
+SELECT * FROM public.almanac_datasource_reassignments
+WHERE datasource_id = ANY(sqlc.arg(datasource_ids)::uuid[]);

@@ -91,7 +91,7 @@ FROM public.almanac_sli_measurements m CROSS JOIN public.almanac_slis s WHERE s.
 		}
 		done <- result{page.Items[0], err}
 	}()
-	waitForQueryWaiters(t, observer, "%name: GetDatasourceReassignment%", 2)
+	waitForQueryWaiters(t, observer, "%name: %DatasourceReassignment%", 2)
 	if err := write.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

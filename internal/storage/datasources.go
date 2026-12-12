@@ -386,34 +386,7 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 		if err != nil {
 			return DatasourcePage{}, operationError(ctx, "storage: datasource list failed", err)
 		}
-		page := DatasourcePage{Items: []DatasourceRecord{}}
-		for i, row := range rows {
-			if i == bounded {
-				break
-			}
-			record, err := datasourceRecordWithReassignment(ctx, q, row)
-			if err != nil {
-				return DatasourcePage{}, err
-			}
-			page.Items = append(page.Items, record)
-		}
-		if includeUsage && len(page.Items) > 0 {
-			records := make([]*DatasourceRecord, len(page.Items))
-			for i := range page.Items {
-				records[i] = &page.Items[i]
-			}
-			if err := loadDatasourceUsage(ctx, q, records); err != nil {
-				return DatasourcePage{}, err
-			}
-		}
-		if len(rows) > bounded {
-			last := page.Items[len(page.Items)-1]
-			page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "datasources", Time: last.CreatedAt, ID: last.ID})
-			if err != nil {
-				return DatasourcePage{}, err
-			}
-		}
-		return page, nil
+		return datasourcePage(ctx, q, rows, bounded, agentCursor{Version: 1, Kind: "datasources"}, includeUsage)
 	})
 }
 
@@ -444,43 +417,74 @@ func ListAgentDatasourceDependencies(ctx context.Context, databaseURL string, pr
 	if !ok || err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(q *dbgen.Queries, _ string) (DatasourcePage, error) {
+		if _, err := q.GetAgent(ctx, id); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return DatasourcePage{}, ErrAgentNotFound
+			}
+			return DatasourcePage{}, operationError(ctx, "storage: agent dependency lookup failed", err)
+		}
+		rows, err := q.ListAgentDatasourceDependencies(ctx, dbgen.ListAgentDatasourceDependenciesParams{AgentID: id, AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
+		if err != nil {
+			return DatasourcePage{}, operationError(ctx, "storage: agent dependencies failed", err)
+		}
+		return datasourcePage(ctx, q, rows, bounded, agentCursor{Version: 1, Kind: "agent-datasources", AgentID: agentID}, false)
+	})
+}
+
+func datasourcePage(ctx context.Context, q *dbgen.Queries, rows []dbgen.AlmanacDatasource, limit int, cursor agentCursor, includeUsage bool) (DatasourcePage, error) {
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
+	}
+	moves, err := datasourceReassignments(ctx, q, rows)
 	if err != nil {
 		return DatasourcePage{}, err
 	}
-	defer authTx.close()
-	if _, err := authTx.q.GetAgent(ctx, id); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return DatasourcePage{}, ErrAgentNotFound
-		}
-		return DatasourcePage{}, operationError(ctx, "storage: agent dependency lookup failed", err)
-	}
-	rows, err := authTx.q.ListAgentDatasourceDependencies(ctx, dbgen.ListAgentDatasourceDependenciesParams{AgentID: id, AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
-	if err != nil {
-		return DatasourcePage{}, operationError(ctx, "storage: agent dependencies failed", err)
-	}
-	page := DatasourcePage{Items: []DatasourceRecord{}}
+	page := DatasourcePage{Items: make([]DatasourceRecord, len(rows))}
 	for i, row := range rows {
-		if i == bounded {
-			break
+		page.Items[i] = datasourceRecord(row)
+		if move, ok := moves[row.ID]; ok {
+			page.Items[i].Reassignment = datasourceMove(move)
 		}
-		record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
-		if err != nil {
+	}
+	if includeUsage && len(rows) > 0 {
+		records := make([]*DatasourceRecord, len(page.Items))
+		for i := range page.Items {
+			records[i] = &page.Items[i]
+		}
+		if err := loadDatasourceUsage(ctx, q, records); err != nil {
 			return DatasourcePage{}, err
 		}
-		page.Items = append(page.Items, record)
 	}
-	if len(rows) > bounded {
+	if hasMore {
 		last := page.Items[len(page.Items)-1]
-		page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "agent-datasources", AgentID: agentID, Time: last.CreatedAt, ID: last.ID})
+		cursor.Time, cursor.ID = last.CreatedAt, last.ID
+		page.NextCursor, err = encodeAgentCursor(cursor)
 		if err != nil {
 			return DatasourcePage{}, err
 		}
-	}
-	if err := authTx.commit(ctx); err != nil {
-		return DatasourcePage{}, err
 	}
 	return page, nil
+}
+
+func datasourceReassignments(ctx context.Context, q *dbgen.Queries, rows []dbgen.AlmanacDatasource) (map[pgtype.UUID]dbgen.AlmanacDatasourceReassignment, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make([]pgtype.UUID, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].ID
+	}
+	moves, err := q.ListDatasourceReassignments(ctx, ids)
+	if err != nil {
+		return nil, operationError(ctx, "storage: datasource reassignment read failed", err)
+	}
+	byID := make(map[pgtype.UUID]dbgen.AlmanacDatasourceReassignment, len(moves))
+	for _, move := range moves {
+		byID[move.DatasourceID] = move
+	}
+	return byID, nil
 }
 
 // UpdateDatasource applies a versioned configuration update while keeping the provider identity immutable.
@@ -762,8 +766,12 @@ func datasourceRecordWithReassignment(ctx context.Context, queries *dbgen.Querie
 	if err != nil {
 		return DatasourceRecord{}, operationError(ctx, "storage: datasource reassignment read failed", err)
 	}
-	record.Reassignment = &DatasourceReassignment{SourceAgentID: transition.SourceAgentID.String(), TargetAgentID: transition.TargetAgentID.String(), RequestedAt: transition.RequestedAt.Time.UTC(), AuthorityExpiresAt: transition.AuthorityExpiresAt.Time.UTC(), State: transition.State}
+	record.Reassignment = datasourceMove(transition)
 	return record, nil
+}
+
+func datasourceMove(transition dbgen.AlmanacDatasourceReassignment) *DatasourceReassignment {
+	return &DatasourceReassignment{SourceAgentID: transition.SourceAgentID.String(), TargetAgentID: transition.TargetAgentID.String(), RequestedAt: transition.RequestedAt.Time.UTC(), AuthorityExpiresAt: transition.AuthorityExpiresAt.Time.UTC(), State: transition.State}
 }
 
 func datasourceRetentionValue(value *int, existing int32) int32 {
