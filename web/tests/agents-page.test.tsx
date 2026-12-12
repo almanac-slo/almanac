@@ -1319,6 +1319,46 @@ describe('agent administration screen', () => {
     expect(JSON.parse(String(posts[2]?.[1]?.body))).toMatchObject({ name: 'safe-name', display_name: 'Safe display' });
   });
 
+  it.each([429, 409])('retains registration retry restrictions after leaving Agents (%i)', async status => {
+    const user = userEvent.setup();
+    installDialogs();
+    let attempts = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== 'POST') return response({ items: [], next_cursor: '' });
+      attempts++;
+      if (status === 409 && attempts === 1) throw new Error('lost response');
+      return response({ code: status === 429 ? 'rate_limited' : 'conflict', message: 'unsafe',
+        request_id: 'registration', field_errors: [] }, status, { 'Retry-After': '60' });
+    }));
+    render(<AuthPage client={makeAuth()} />);
+    await screen.findByText('No agents have been registered.');
+    await user.click(screen.getByRole('button', { name: 'Register agent' }));
+    await user.type(screen.getByLabelText('Display name'), 'East collector');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Register agent' }));
+    if (status === 409) {
+      await user.click(await screen.findByRole('button', { name: 'Retry registration' }));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry registration' }));
+    }
+    const heading = status === 429 ? 'Registration is rate limited' : 'Registration needs reconciliation';
+    await screen.findByRole('heading', { name: heading });
+    const visit = (path: string) => act(() => {
+      history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    visit('/services');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: heading })).toBeNull());
+    visit('/agents');
+    await screen.findByRole('button', { name: 'Abandon request' });
+    expect(screen.getByRole('heading', { name: heading })).toBeVisible();
+    if (status === 429) expect(screen.getByRole('button', { name: 'Retry registration' })).toBeDisabled();
+    else expect(screen.queryByRole('button', { name: 'Retry registration' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Register agent' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Retry registration' })).toBeDisabled();
+    fireEvent.submit(dialog.querySelector('form')!);
+    expect(attempts).toBe(status === 429 ? 1 : 2);
+  });
+
   it('honors validated Retry-After by blocking registration and announcing the wait', async () => {
     const user = userEvent.setup(); installDialogs();
     const fetcher = vi.fn().mockResolvedValueOnce(response({ items: [], next_cursor: '' })).mockResolvedValueOnce(response({ code: 'rate_limited', message: 'unsafe', request_id: 'r', field_errors: [] }, 429, { 'Retry-After': '1' }));
