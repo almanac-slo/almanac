@@ -1,4 +1,15 @@
-Storage reliability, 2026-12-12. [Plan 0048](plans/0048-storage.md) is in review
+Application boundaries, 2026-12-12. [Plan 0049](plans/0049-application-boundaries.md)
+implements [ADR-0056](adr/0056-application-responsibilities.md).
+[PR #169](https://github.com/dsolsona/almanac/pull/169) separates HTTP and CLI
+responsibilities. [PR #170](https://github.com/dsolsona/almanac/pull/170)
+isolates agent scheduling, buffering, lease transitions and message decoding.
+[PR #171](https://github.com/dsolsona/almanac/pull/171) returns exact datasource
+usage and guards refresh order. The final change separates list navigation,
+editing and diagnostics and extends the package import checks. Focused tests
+cover PostgreSQL visibility, refresh races, paging across navigation, late
+saves and preview readiness.
+
+Storage reliability, 2026-12-12. [Plan 0048](plans/0048-storage.md) merged
 under [ADR-0054](adr/0054-storage-responsibilities.md) and
 [ADR-0055](adr/0055-storage-and-application-boundaries.md).
 [PR #163](https://github.com/dsolsona/almanac/pull/163) covers integrity,
