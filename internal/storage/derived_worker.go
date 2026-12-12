@@ -8,15 +8,13 @@ import (
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
-// RunDerived drains bounded source and current work only when it can advance.
-func (r *Runtime) RunDerived(ctx context.Context, logger *slog.Logger) {
+// DerivedWork tracks metrics deadlines across source and current calculation turns.
+func (r *Runtime) DerivedWork(logger *slog.Logger, clock func() time.Time) func(context.Context) time.Time {
 	var nextMetrics time.Time
-	for ctx.Err() == nil {
+	return func(ctx context.Context) time.Time {
 		var nextDue time.Time
-		nextMetrics, nextDue = r.runDerivedTurn(ctx, logger, time.Now, nextMetrics)
-		if !waitDerived(ctx, nextDue) {
-			return
-		}
+		nextMetrics, nextDue = r.runDerivedTurn(ctx, logger, clock, nextMetrics)
+		return nextDue
 	}
 }
 
@@ -91,15 +89,4 @@ func (r *Runtime) runDerivedTurn(ctx context.Context, logger *slog.Logger, clock
 		return nextMetrics, now
 	}
 	return nextMetrics, maxTime(due.NextDue.Time, now.Add(10*time.Millisecond))
-}
-
-func waitDerived(ctx context.Context, until time.Time) bool {
-	timer := time.NewTimer(min(time.Second, max(0, time.Until(until))))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }

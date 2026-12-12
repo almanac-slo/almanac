@@ -94,17 +94,8 @@ func resolveOperationalBounds(input OperationalDetailInput, cadence time.Duratio
 	return bound, nil
 }
 
-func (r *Runtime) RunHistory(ctx context.Context, logger *slog.Logger) {
-	for ctx.Err() == nil {
-		next := r.runHistoryTurn(ctx, logger, time.Now)
-		if !waitDerived(ctx, next) {
-			return
-		}
-	}
-}
-
-// runHistoryTurn releases all database resources before returning its next wakeup.
-func (r *Runtime) runHistoryTurn(ctx context.Context, logger *slog.Logger, clock func() time.Time) time.Time {
+// HistoryTurn releases all database resources before returning its next wakeup.
+func (r *Runtime) HistoryTurn(ctx context.Context, logger *slog.Logger, clock func() time.Time) time.Time {
 	now := clock().UTC()
 	conn, err := r.Acquire(ctx, DerivedTraffic)
 	if err != nil {

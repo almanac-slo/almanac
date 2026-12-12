@@ -11,22 +11,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// RunDerivedMaintenance has its own schedule so continuous historical work
+// MaintenanceWork has its own schedule so continuous historical work
 // cannot indefinitely retain expired snapshots. It shares the bounded derived
 // pool and performs bounded, cancellable batches without adding connections.
-func (r *Runtime) RunDerivedMaintenance(ctx context.Context, logger *slog.Logger) {
+func (r *Runtime) MaintenanceWork(logger *slog.Logger, clock func() time.Time) func(context.Context) time.Time {
 	var nextDiscovery, nextPartitions, nextConsistency time.Time
-	for ctx.Err() == nil {
-		now := time.Now().UTC()
+	return func(ctx context.Context) time.Time {
+		now := clock().UTC()
 		conn, err := r.Acquire(ctx, DerivedTraffic)
 		if err != nil {
 			if ctx.Err() == nil {
 				logger.ErrorContext(ctx, "derived maintenance scheduling failed", "error", derivedErrorDetail(err))
 			}
-			if !waitDerived(ctx, now.Add(time.Second)) {
-				return
-			}
-			continue
+			return now.Add(time.Second)
 		}
 		due, err := dbgen.New(conn).ReadDerivedMaintenanceDue(ctx, dbgen.ReadDerivedMaintenanceDueParams{Now: timestamp(now), DiscoveryAt: timestamp(nextDiscovery), PartitionsAt: timestamp(nextPartitions), ConsistencyAt: timestamp(nextConsistency)})
 		conn.Release()
@@ -34,10 +31,7 @@ func (r *Runtime) RunDerivedMaintenance(ctx context.Context, logger *slog.Logger
 			if ctx.Err() == nil {
 				logger.ErrorContext(ctx, "derived maintenance scheduling failed", "error", derivedErrorDetail(err))
 			}
-			if !waitDerived(ctx, now.Add(time.Second)) {
-				return
-			}
-			continue
+			return now.Add(time.Second)
 		}
 		if due.CleanupDue {
 			if err := r.cleanupDerivedSnapshots(ctx, now); err != nil && ctx.Err() == nil {
@@ -67,9 +61,7 @@ func (r *Runtime) RunDerivedMaintenance(ctx context.Context, logger *slog.Logger
 				logger.ErrorContext(ctx, "retention maintenance failed", "error", derivedErrorDetail(err))
 			}
 		}
-		if !waitDerived(ctx, maxTime(due.NextDue.Time, now.Add(10*time.Millisecond))) {
-			return
-		}
+		return maxTime(due.NextDue.Time, now.Add(10*time.Millisecond))
 	}
 }
 

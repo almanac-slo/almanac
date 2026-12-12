@@ -51,7 +51,7 @@ SET built_through=$2,dirty_from=NULL,dirty_to=NULL,next_attempt_at=$3 WHERE slo_
 		}
 		return finished
 	}
-	next := s.runtime.runHistoryTurn(t.Context(), slog.Default(), clock)
+	next := s.runtime.HistoryTurn(t.Context(), slog.Default(), clock)
 	if next.Before(finished.Add(100 * time.Millisecond)) {
 		t.Errorf("pending work consumed its own retry pause: finished=%s next=%s", finished, next)
 	}
@@ -72,7 +72,7 @@ FROM public.almanac_slo_extrema_cursor WHERE slo_id=$1`, id).Scan(&through, &ret
 	// The paused worker may service another ready SLO before the pending cursor's
 	// durable retry deadline; one blocked source must not stop healthy history.
 	s.now = finished.Add(100 * time.Millisecond)
-	next = s.runtime.runHistoryTurn(t.Context(), slog.Default(), s.clock)
+	next = s.runtime.HistoryTurn(t.Context(), slog.Default(), s.clock)
 	if !next.Equal(s.now) {
 		t.Fatalf("ready neighbor did not drain immediately: %s", next)
 	}
@@ -86,7 +86,7 @@ FROM public.almanac_slo_extrema_cursor WHERE slo_id=$1`, healthyID).Scan(&throug
 	}
 	s.drain(t, "ready after pending history")
 	s.now = finished.Add(time.Second)
-	next = s.runtime.runHistoryTurn(t.Context(), slog.Default(), s.clock)
+	next = s.runtime.HistoryTurn(t.Context(), slog.Default(), s.clock)
 	if !next.Equal(s.now) {
 		t.Fatalf("successful history was unnecessarily delayed: %s", next)
 	}
