@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 )
 
 func TestIntegrationReceiptMetadataLegacyProjection(t *testing.T) {
@@ -23,7 +23,7 @@ func TestIntegrationReceiptMetadataLegacyProjection(t *testing.T) {
 	if err := s.conn.QueryRow(t.Context(), `SELECT payload FROM public.almanac_slo_current_projections WHERE slo_id=$1`, id).Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
-	var legacy api.SloOperationalOverviewItem
+	var legacy projection.OverviewItem
 	if err := json.Unmarshal(payload, &legacy); err != nil {
 		t.Fatal(err)
 	}

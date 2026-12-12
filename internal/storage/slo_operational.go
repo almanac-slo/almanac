@@ -7,36 +7,33 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
-	"math/big"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
-	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 const (
 	operationalCalculationVersion = "occurrences-operational-v1"
 	sloOperationalFactsLimit      = 2_500_000
-	sloOperationalSeriesLimit     = 1500
+	sloOperationalSeriesLimit     = projection.SeriesLimit
 	sloOperationalReadAttempts    = 3
 )
 
 var (
-	ErrOperationalRange       = errors.New("storage: invalid operational range")
-	ErrOperationalRangeDense  = errors.New("storage: operational range too dense")
+	ErrOperationalRange       = projection.ErrRange
+	ErrOperationalRangeDense  = projection.ErrRangeDense
 	ErrOperationalResource    = errors.New("storage: operational resource limit")
 	ErrOperationalSnapshot    = errors.New("storage: invalid operational snapshot cursor")
 	ErrOperationalSnapshotOld = errors.New("storage: operational snapshot expired")
@@ -88,8 +85,8 @@ type OperationalDetailInput struct {
 
 // ReadSloOperationalDetail loads one authorized repeatable-read snapshot, then
 // reduces retained history without holding its connection and rechecks authority.
-func ReadSloOperationalDetail(ctx context.Context, databaseURL string, input OperationalDetailInput) (api.SloOperationalDetail, error) {
-	var result api.SloOperationalDetail
+func ReadSloOperationalDetail(ctx context.Context, databaseURL string, input OperationalDetailInput) (projection.Detail, error) {
+	var result projection.Detail
 	err := retryOperationalRead(ctx, func() error {
 		var attemptErr error
 		result, attemptErr = readSloOperationalDetailAttempt(ctx, databaseURL, input)
@@ -98,45 +95,45 @@ func ReadSloOperationalDetail(ctx context.Context, databaseURL string, input Ope
 	return result, err
 }
 
-func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, input OperationalDetailInput) (api.SloOperationalDetail, error) {
+func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, input OperationalDetailInput) (projection.Detail, error) {
 	if input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) || !canonicalUUIDCheck(input.ID) {
-		return api.SloOperationalDetail{}, ErrObjectiveInvalid
+		return projection.Detail{}, ErrObjectiveInvalid
 	}
 	if input.BurnWindow == 0 {
 		input.BurnWindow = 3600
 	}
 	if input.BurnWindow != 3600 && input.BurnWindow != 21600 || (input.Start == nil) != (input.End == nil) {
-		return api.SloOperationalDetail{}, ErrOperationalRange
+		return projection.Detail{}, ErrOperationalRange
 	}
 	id, _ := canonicalUUID(input.ID)
 	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	defer authTx.close()
 	if input.Runtime != nil {
 		// The bounded 20-MiB payload must fit each materialization/sort workspace.
 		if _, err := authTx.tx.Exec(ctx, "SET LOCAL work_mem = '32MB'"); err != nil {
-			return api.SloOperationalDetail{}, readTransactionError(ctx, "storage: operational read memory setup failed", err)
+			return projection.Detail{}, readTransactionError(ctx, "storage: operational read memory setup failed", err)
 		}
 	}
 	row, err := authTx.q.GetSlo(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return api.SloOperationalDetail{}, ErrObjectiveNotFound
+		return projection.Detail{}, ErrObjectiveNotFound
 	}
 	if err != nil {
-		return api.SloOperationalDetail{}, readTransactionError(ctx, "storage: operational SLO definition read failed", err)
+		return projection.Detail{}, readTransactionError(ctx, "storage: operational SLO definition read failed", err)
 	}
 	contextRow, err := authTx.q.GetSloOperationalContext(ctx, dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
 	if err != nil {
-		return api.SloOperationalDetail{}, readTransactionError(ctx, "storage: operational SLI context read failed", err)
+		return projection.Detail{}, readTransactionError(ctx, "storage: operational SLI context read failed", err)
 	}
 	if contextRow.PollingIntervalSeconds != row.CadenceSeconds || contextRow.MeasurementRevision != row.MeasurementRevision {
-		return api.SloOperationalDetail{}, ErrObjectiveInvalid
+		return projection.Detail{}, ErrObjectiveInvalid
 	}
 	input.maintenance, err = captureMaintenanceConsumer(ctx, authTx.tx, row, input.Runtime)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	released := false
 	input.releaseSnapshot = func() error {
@@ -150,7 +147,7 @@ func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, in
 	input.historyPublication = new(retainedHistoryPublication)
 	result, err := loadRetainedSloHistory(ctx, authTx.q, row, contextRow, input)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	result.Context.SliDisplayName = contextRow.SliDisplayName
 	result.Context.DatasourceDisplayName = contextRow.DatasourceDisplayName
@@ -160,18 +157,18 @@ func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, in
 		readStarted := authTx.started
 		if !released {
 			if err := authTx.commit(ctx); err != nil {
-				return api.SloOperationalDetail{}, err
+				return projection.Detail{}, err
 			}
 			authTx.close()
 		}
 		// Recheck authority after assembling the detached snapshot.
 		authTx, err = beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, "administrator", "editor", "viewer")
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 		defer authTx.close()
 		if authTx.started.Before(readStarted) {
-			return api.SloOperationalDetail{}, ErrInvalidSession
+			return projection.Detail{}, ErrInvalidSession
 		}
 	}
 	if input.maintenance != nil && (publication || preparation) {
@@ -181,17 +178,17 @@ func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, in
 			err = fenceMaintenanceConsumerSnapshot(ctx, authTx.tx, input.maintenance)
 		}
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	if publication {
 		result, err = publishRetainedHistory(input.Runtime.Bind(ctx), authTx.q, result, *input.historyPublication)
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	if err = authTx.commit(ctx); err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	return result, nil
 }
@@ -204,31 +201,14 @@ func sampleBucketLimit(start, end time.Time, cadence time.Duration) int {
 	return max(1, ticks)
 }
 
-func operationalComplianceDay(result slo.WindowResult, end, validFrom time.Time, sloID uuid.UUID, revision, target string, window, cadence time.Duration) api.SloDailyComplianceDay {
-	status, explanation := dailyComplianceStatus(result, result.End, validFrom, window, cadence)
-	quality, performance := operationalQuality(result), operationalPerformance(result)
-	if status == api.SloDailyComplianceDayStatusUnknown {
-		if performance.ObservedState == nil && (performance.State == "met" || performance.State == "violated") {
-			observed := api.SloEvaluationPerformanceObservedState(performance.State)
-			performance.ObservedState = &observed
-		}
-		performance.State, performance.Provisional = "unknown", true
-		performance.Reason, quality.Reason = &explanation, &explanation
-	}
-	return api.SloDailyComplianceDay{UtcDate: openapi_types.Date{Time: end.Add(-24 * time.Hour)},
-		DayStart: end.Add(-24 * time.Hour), DayEnd: end, RequestedAt: end, EffectiveAt: result.End, SloId: sloID,
-		DefinitionRevision: revision, Target: sli.NormalizeDecimal(target), Quality: quality, Performance: performance,
-		Status: status, Explanation: explanation}
-}
-
 func utcDayStart(value time.Time) time.Time {
 	value = value.UTC()
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-func dailyComplianceStatus(result slo.WindowResult, dayEnd, validFrom time.Time, window, cadence time.Duration) (api.SloDailyComplianceDayStatus, string) {
+func dailyComplianceStatus(result slo.WindowResult, dayEnd, validFrom time.Time, window, cadence time.Duration) (string, string) {
 	status, reason := result.DailyCompliance(dayEnd, validFrom, window, cadence)
-	return api.SloDailyComplianceDayStatus(status), reason
+	return status, reason
 }
 
 func bucketBoundaries(start, end time.Time, ticks, buckets int, cadence time.Duration) []time.Time {
@@ -240,19 +220,19 @@ func bucketBoundaries(start, end time.Time, ticks, buckets int, cadence time.Dur
 	return boundaries
 }
 
-func unavailableOperationalSamples(start, end time.Time, cadence time.Duration, revision string, buckets int, reason string) []api.SloOperationalSample {
+func unavailableOperationalSamples(start, end time.Time, cadence time.Duration, revision string, buckets int, reason string) []projection.Sample {
 	ticks := int(floorSliBoundary(end, cadence).Sub(floorSliBoundary(start, cadence)) / cadence)
 	if ticks <= 0 {
-		return []api.SloOperationalSample{}
+		return []projection.Sample{}
 	}
 	buckets = min(max(1, buckets), ticks)
 	boundaries := bucketBoundaries(start, end, ticks, buckets, cadence)
-	samples := make([]api.SloOperationalSample, 0, buckets)
+	samples := make([]projection.Sample, 0, buckets)
 	for index := range buckets {
 		reasonValue := reason
-		samples = append(samples, api.SloOperationalSample{BucketStart: boundaries[index], BucketEnd: boundaries[index+1], EvaluationAt: boundaries[index+1],
-			State: "missing", Quality: api.SloOperationalQuality{State: "unavailable", Freshness: "unknown", Reason: &reasonValue}, Revision: revision,
-			RetainedExtrema: []api.SloOperationalSampleRetainedExtrema{}})
+		samples = append(samples, projection.Sample{BucketStart: boundaries[index], BucketEnd: boundaries[index+1], EvaluationAt: boundaries[index+1],
+			State: "missing", Quality: projection.Quality{State: "unavailable", Freshness: "unknown", Reason: &reasonValue}, Revision: revision,
+			RetainedExtrema: []projection.Extremum{}})
 	}
 	return samples
 }
@@ -266,27 +246,27 @@ type overviewCursor struct {
 }
 
 // ReadSloOperationalOverview reads one authorized page and its current group counts.
-func ReadSloOperationalOverview(ctx context.Context, databaseURL string, input OperationalOverviewInput) (api.SloOperationalOverviewPage, error) {
+func ReadSloOperationalOverview(ctx context.Context, databaseURL string, input OperationalOverviewInput) (projection.OverviewPage, error) {
 	ctx, span := telemetry.Tracer().Start(ctx, "slo.overview.read")
 	defer span.End()
 	if input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) || input.Limit < 0 || input.Limit > 200 || !validOperationalQuery(input.Query) || len(input.Cursor) > 512 {
-		return api.SloOperationalOverviewPage{}, ErrOperationalRange
+		return projection.OverviewPage{}, ErrOperationalRange
 	}
 	if input.Limit == 0 {
 		input.Limit = 50
 	}
 	input.Query = strings.ToLower(strings.TrimSpace(input.Query))
 	if input.Urgency != "" && input.Urgency != "needs_attention" && input.Urgency != "watch" && input.Urgency != "healthy" {
-		return api.SloOperationalOverviewPage{}, ErrOperationalRange
+		return projection.OverviewPage{}, ErrOperationalRange
 	}
 	if input.ServiceID != "" {
 		id, ok := canonicalUUID(input.ServiceID)
 		if !ok {
-			return api.SloOperationalOverviewPage{}, ErrOperationalRange
+			return projection.OverviewPage{}, ErrOperationalRange
 		}
 		input.ServiceID = id.String()
 	}
-	var result api.SloOperationalOverviewPage
+	var result projection.OverviewPage
 	err := retryOperationalRead(ctx, func() error {
 		var err error
 		result, err = readSloOverviewPage(ctx, databaseURL, input)
@@ -295,7 +275,7 @@ func ReadSloOperationalOverview(ctx context.Context, databaseURL string, input O
 	return result, err
 }
 
-func readSloOverviewPage(ctx context.Context, databaseURL string, input OperationalOverviewInput) (api.SloOperationalOverviewPage, error) {
+func readSloOverviewPage(ctx context.Context, databaseURL string, input OperationalOverviewInput) (projection.OverviewPage, error) {
 	filters, _ := json.Marshal([]any{input.Query, input.ServiceID, input.Urgency, input.Limit})
 	digest := sha256.Sum256(filters)
 	filter := hex.EncodeToString(digest[:])
@@ -305,13 +285,13 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 		var valid bool
 		cursor, valid = decodeOverviewCursor(input.Cursor)
 		if !valid || cursor.Filter != filter {
-			return api.SloOperationalOverviewPage{}, ErrOperationalSnapshot
+			return projection.OverviewPage{}, ErrOperationalSnapshot
 		}
 		afterID, _ = canonicalUUID(cursor.ID)
 	}
 	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
-		return api.SloOperationalOverviewPage{}, err
+		return projection.OverviewPage{}, err
 	}
 	defer authTx.close()
 	now := normalizedAgentNow(input.Now)
@@ -319,12 +299,12 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 	query := pgtype.Text{String: input.Query, Valid: input.Query != ""}
 	totals, err := authTx.q.CountSloOverviewGroups(ctx, dbgen.CountSloOverviewGroupsParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(now), ServiceID: serviceID, QueryText: query})
 	if err != nil {
-		return api.SloOperationalOverviewPage{}, readTransactionError(ctx, "storage: overview counts read failed", err)
+		return projection.OverviewPage{}, readTransactionError(ctx, "storage: overview counts read failed", err)
 	}
-	counts := api.SloUrgencyCounts{NeedsAttention: totals.NeedsAttention, Watch: totals.Watch, Healthy: totals.Healthy}
+	counts := projection.UrgencyCounts{NeedsAttention: totals.NeedsAttention, Watch: totals.Watch, Healthy: totals.Healthy}
 	rows, err := authTx.q.ListSloOverviewPage(ctx, dbgen.ListSloOverviewPageParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(now), ServiceID: serviceID, QueryText: query, Urgency: urgency, AfterRank: int32(cursor.Rank), AfterSortName: cursor.Name, AfterID: afterID, Reverse: cursor.Reverse, PageLimit: int32(input.Limit + 1)})
 	if err != nil {
-		return api.SloOperationalOverviewPage{}, readTransactionError(ctx, "storage: overview page read failed", err)
+		return projection.OverviewPage{}, readTransactionError(ctx, "storage: overview page read failed", err)
 	}
 	more := len(rows) > input.Limit
 	if more {
@@ -333,21 +313,21 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 	if cursor.Reverse {
 		slices.Reverse(rows)
 	}
-	items := make([]api.SloOperationalOverviewItem, 0, len(rows))
+	items := make([]projection.OverviewItem, 0, len(rows))
 	for _, row := range rows {
-		var item api.SloOperationalOverviewItem
+		var item projection.OverviewItem
 		if unmarshalReceiptMetadata(row.Payload, &item) != nil || !item.Urgency.Valid() {
-			return api.SloOperationalOverviewPage{}, errors.New("storage: invalid overview snapshot item")
+			return projection.OverviewPage{}, errors.New("storage: invalid overview snapshot item")
 		}
 		item.Slo.Target = sli.NormalizeDecimal(item.Slo.Target)
 		if row.ProjectionCurrent {
 			if item.Generation != nil {
-				item.CurrentState = new(api.SloOperationalOverviewItemCurrentState("ready"))
+				item.CurrentState = new("ready")
 			}
 		} else if row.ProjectionValid && item.Generation != nil && item.CurrentState != nil && (*item.CurrentState == "stale" || *item.CurrentState == "failed") {
 			boundary := floorSliBoundary(now, time.Duration(item.Slo.CadenceSeconds)*time.Second)
 			item.Generation.CalculationLagSeconds = float32(max(0, boundary.Sub(item.Generation.EvaluatedThrough).Seconds()))
-			history := api.SloOperationalOverviewItemBudgetHistoryState("preparing")
+			history := "preparing"
 			if *item.CurrentState == "failed" {
 				history = "unavailable"
 			}
@@ -385,12 +365,12 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 	}
 	responseID, err := uuid.NewRandom()
 	if err != nil {
-		return api.SloOperationalOverviewPage{}, errors.New("storage: overview response identifier unavailable")
+		return projection.OverviewPage{}, errors.New("storage: overview response identifier unavailable")
 	}
 	if err := authTx.commit(ctx); err != nil {
-		return api.SloOperationalOverviewPage{}, err
+		return projection.OverviewPage{}, err
 	}
-	return api.SloOperationalOverviewPage{SnapshotId: responseID, Items: items, GroupCounts: counts, NextCursor: next, PreviousCursor: previous}, nil
+	return projection.OverviewPage{SnapshotId: responseID, Items: items, GroupCounts: counts, NextCursor: next, PreviousCursor: previous}, nil
 }
 
 func encodeOverviewCursor(value overviewCursor) string {
@@ -417,37 +397,7 @@ func evaluateOperationalAt(ctx context.Context, base slo.WindowInput, at time.Ti
 	return slo.EvaluateOperationalWindowContext(ctx, base)
 }
 
-func operationalQuality(result slo.WindowResult) api.SloOperationalQuality {
-	quality := api.SloOperationalQuality{State: api.SloOperationalQualityState(result.State), Freshness: api.SloOperationalQualityFreshness(result.Freshness),
-		ExpectedIntervals: result.Expected, ObservedIntervals: result.Observed, KnownEmptyIntervals: result.KnownEmpty,
-		MissingIntervals: result.Missing, ExpiredIntervals: result.Expired, ZeroTrafficIntervals: result.ZeroTraffic,
-		Coverage: result.Coverage, FirstObservationAt: result.FirstObservation, LastObservationAt: result.LastObservation,
-		LatestReceiptAt: result.LatestReceipt, Reason: stringPointer(result.Reason)}
-	if result.Excluded != 0 || result.ExcludedGood != nil || result.ExcludedTotal != nil {
-		quality = maintenancePublicQuality(result, quality)
-	}
-	return quality
-}
-
-func operationalPerformance(result slo.WindowResult) api.SloEvaluationPerformance {
-	performance := api.SloEvaluationPerformance{State: api.SloEvaluationPerformanceState(result.Performance), Provisional: result.Provisional,
-		Reason: stringPointer(result.Reason), Good: result.Good, Total: result.Total, Bad: result.Bad, Attainment: result.Attainment,
-		AllowedBudget: result.Allowed, RemainingBudget: result.Remaining, ConsumedFraction: result.Consumed,
-		RemainingFraction: result.RemainingFraction, Burn: result.Burn, BudgetUnit: "events"}
-	if result.ObservedPerformance != "" {
-		state := api.SloEvaluationPerformanceObservedState(result.ObservedPerformance)
-		performance.ObservedState = &state
-	}
-	return performance
-}
-
-func operationalValue(result slo.WindowResult) api.SloOperationalValue {
-	return api.SloOperationalValue{EvaluationAt: result.End, Quality: operationalQuality(result), Performance: operationalPerformance(result), Window: api.SloEvaluationWindow{RequestedStart: result.RequestedStart,
-		EffectiveStart: result.EffectiveStart, End: result.End, EligibleStart: result.EligibleStart, RetentionStart: result.RetentionStart,
-		ActivatedAt: result.End, EvaluationValidFrom: result.EligibleStart}}
-}
-
-func applyOperationalDefinitionWindow(value *api.SloOperationalValue, activatedAt, validFrom time.Time, requestedBy pgtype.UUID, requestedAt pgtype.Timestamptz) {
+func applyOperationalDefinitionWindow(value *projection.Value, activatedAt, validFrom time.Time, requestedBy pgtype.UUID, requestedAt pgtype.Timestamptz) {
 	value.Window.ActivatedAt = activatedAt
 	value.Window.EvaluationValidFrom = validFrom
 	if requestedAt.Valid {
@@ -458,129 +408,27 @@ func applyOperationalDefinitionWindow(value *api.SloOperationalValue, activatedA
 	}
 }
 
-func burnValue(result slo.WindowResult, seconds int) api.SloBurnValue {
-	value := eligibleBurnValue(result, seconds)
-	if result.EligibleStart.After(result.EffectiveStart) {
-		reason := "incomplete_measurements"
-		value.Quality.Reason, value.Performance.Reason, value.Performance.Provisional = &reason, &reason, true
-	}
-	return value
-}
-
-func eligibleBurnValue(result slo.WindowResult, seconds int) api.SloBurnValue {
-	return api.SloBurnValue{WindowSeconds: api.SloBurnValueWindowSeconds(seconds), Start: result.RequestedStart, End: result.End,
-		Quality: operationalQuality(result), Performance: operationalPerformance(result)}
-}
-
-func unavailableBurn(seconds int, at time.Time, reason string) api.SloBurnValue {
-	quality := api.SloOperationalQuality{State: "unavailable", Freshness: "unknown", Reason: &reason}
-	performance := api.SloEvaluationPerformance{State: "unknown", BudgetUnit: "events", Reason: &reason}
-	return api.SloBurnValue{WindowSeconds: api.SloBurnValueWindowSeconds(seconds), Start: at.Add(-time.Duration(seconds) * time.Second), End: at, Quality: quality, Performance: performance}
-}
-
-func exhaustionValue(current slo.WindowResult, burn api.SloBurnValue, oneHour *slo.WindowResult) api.SloExhaustionEstimate {
-	assumptions := []api.SloExhaustionEstimateAssumptions{"freezes_current_allowed_budget", "continues_observed_one_hour_bad_event_rate", "rolling_window_expiry_can_change_result", "future_traffic_can_change_result"}
-	estimate := current.Exhaustion(oneHour)
-	return api.SloExhaustionEstimate{State: api.SloExhaustionEstimateState(estimate.State), CurrentQuality: operationalQuality(current), OneHourQuality: burn.Quality, Assumptions: assumptions,
-		Reason: estimate.Reason, RemainingEvents: estimate.RemainingEvents, BadEventsPerHour: estimate.BadEventsPerHour, HoursUntilExhaustion: estimate.HoursUntilExhaustion}
-}
-
-func exactBurn(result *slo.WindowResult) *big.Rat {
-	if result == nil || result.ExactBurn == nil {
-		return nil
-	}
-	return new(big.Rat).Set(result.ExactBurn)
-}
-
-func operationalReasons(values []slo.OperationalReason) ([]api.SloUrgencyReason, api.SloUrgencyReason) {
-	reasons := make([]api.SloUrgencyReason, 0, len(values))
-	for _, value := range values {
-		reasons = append(reasons, api.SloUrgencyReason{Code: api.SloUrgencyReasonCode(value.Code), Provisional: value.Provisional})
-	}
-	if len(reasons) == 0 {
-		reasons = append(reasons, api.SloUrgencyReason{Code: "on_track"})
-	}
-	return reasons, reasons[0]
-}
-
-func stringPointer(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
-}
-
-func urgencyRank(value string) int {
-	switch value {
-	case "needs_attention":
-		return 0
-	case "watch":
-		return 1
-	case "healthy":
-		return 2
-	default:
-		return 3
-	}
-}
-
-func operationalSample(result slo.WindowResult, bucketStart, bucketEnd time.Time, revision string) api.SloOperationalSample {
-	state := api.SloOperationalSampleState("observed")
-	switch result.State {
-	case "unavailable":
-		state = "missing"
-	case "zero_traffic":
-		state = "zero_traffic"
-	case "excluded":
-		state = "excluded"
-	case "complete":
-		if result.Observed == 0 && result.KnownEmpty > 0 {
-			state = "known_empty"
-		} else if result.Observed > 0 && (result.KnownEmpty > 0 || result.Expired > 0 || result.Missing > 0) {
-			state = "partial"
-		}
-	case "no_data":
-		state = "missing"
-	case "expired_history":
-		if result.Observed > 0 {
-			state = "partial"
-		} else {
-			state = "expired"
-		}
-	case "not_applicable":
-		state = "not_applicable"
-	case "partial":
-		state = "partial"
-	}
-	if state == "observed" && result.Freshness == "stale" {
-		state = "stale"
-	}
-	return api.SloOperationalSample{BucketStart: bucketStart, BucketEnd: bucketEnd, EvaluationAt: result.End, State: state,
-		Quality: operationalQuality(result), Revision: revision, Good: result.Good, Total: result.Total,
-		Attainment: result.Attainment, AllowedBudget: result.Allowed, RemainingBudget: result.Remaining,
-		RemainingFraction: result.RemainingFraction, Burn: result.Burn, ReceivedAt: result.LatestReceipt,
-		RetainedExtrema: []api.SloOperationalSampleRetainedExtrema{}}
-}
-func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, contextRow dbgen.GetSloOperationalContextRow, input OperationalDetailInput) (api.SloOperationalDetail, error) {
+func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, contextRow dbgen.GetSloOperationalContextRow, input OperationalDetailInput) (projection.Detail, error) {
 	ctx, span := telemetry.Tracer().Start(ctx, "slo.operational.assemble")
 	defer span.End()
 	now := normalizedAgentNow(input.Now)
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
 	bound, err := resolveOperationalBounds(input, cadence, row.RollingWindowSeconds)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	requestedAt, effectiveAt, rangeStart, rangeEnd := bound.requestedAt, bound.effectiveAt, bound.start, bound.end
 	measurementEnd := effectiveAt
 	if input.At == nil {
 		measurementEnd, err = liveSloEvaluationEnd(ctx, q, row, requestedAt, contextRow.SettlingDelaySeconds)
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	if input.currentOnly && input.maintenance == nil {
 		start := measurementEnd.Add(-time.Duration(max(row.RollingWindowSeconds, 21600)) * time.Second)
 		if err := requireServiceMaintenanceReady(ctx, q, row.ID, start, measurementEnd); err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	window := time.Duration(row.RollingWindowSeconds) * time.Second
@@ -590,9 +438,9 @@ func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.
 		Target:         sli.NormalizeDecimal(row.Target)}
 	rolling, attainment, daily := input.retainedReader.rolling, input.retainedReader.attainment, input.retainedReader.daily
 	var currentWindows map[time.Duration]slo.WindowResult
-	var currentProvenance map[time.Duration]*api.SloCalculationProvenance
+	var currentProvenance map[time.Duration]*projection.CalculationProvenance
 	if input.maintenance != nil {
-		currentProvenance = make(map[time.Duration]*api.SloCalculationProvenance)
+		currentProvenance = make(map[time.Duration]*projection.CalculationProvenance)
 	}
 	if input.currentOnly || input.retainedReader != nil {
 		currentWindows = make(map[time.Duration]slo.WindowResult)
@@ -637,14 +485,14 @@ func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.
 			err = nil
 		}
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 		for index, value := range values {
 			currentWindows[inputs[index].Duration] = value
 			if currentBatch != nil {
 				currentProvenance[inputs[index].Duration], err = currentBatch.provenance(index)
 				if err != nil {
-					return api.SloOperationalDetail{}, err
+					return projection.Detail{}, err
 				}
 			}
 		}
@@ -665,114 +513,60 @@ func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.
 		}
 		return result, err
 	}
-	currentResult, err := evaluate(window)
-	if err != nil {
-		return api.SloOperationalDetail{}, err
-	}
-	burn1h := unavailableBurn(3600, effectiveAt, "cadence_mismatch")
-	burnEvaluation := burnValue
-	if input.At == nil {
-		burnEvaluation = eligibleBurnValue
-	}
-	var burn1hResult *slo.WindowResult
-	if time.Hour%cadence == 0 {
-		result, evalErr := evaluate(time.Hour)
-		if evalErr != nil {
-			return api.SloOperationalDetail{}, evalErr
-		}
-		burn1h = burnEvaluation(result, 3600)
-		burn1hResult = &result
-	}
-	burn6h := unavailableBurn(21600, effectiveAt, "cadence_mismatch")
-	if 6*time.Hour%cadence == 0 {
-		result, evalErr := evaluate(6 * time.Hour)
-		if evalErr != nil {
-			return api.SloOperationalDetail{}, evalErr
-		}
-		burn6h = burnEvaluation(result, 21600)
-	}
-	current := operationalValue(currentResult)
-	current.CalculationProvenance = currentProvenance[window]
-	burn1h.CalculationProvenance = currentProvenance[time.Hour]
-	burn6h.CalculationProvenance = currentProvenance[6*time.Hour]
-	if current.CalculationProvenance != nil {
-		current.Quality = maintenancePublicQuality(currentResult, current.Quality)
-	}
-	if burn1h.CalculationProvenance != nil {
-		burn1h.Quality = maintenancePublicQuality(currentWindows[time.Hour], burn1h.Quality)
-	}
-	if burn6h.CalculationProvenance != nil {
-		burn6h.Quality = maintenancePublicQuality(currentWindows[6*time.Hour], burn6h.Quality)
-	}
-	current.EvaluationAt = effectiveAt
-	current.Window.RequestedStart = requestedAt.Add(-time.Duration(row.RollingWindowSeconds) * time.Second)
-	applyOperationalDefinitionWindow(&current, row.ActivatedAt.Time.UTC(), row.EvaluationValidFrom.Time.UTC(), row.HistoricalRequestedBy, row.HistoricalRequestedAt)
-	urgency := slo.ClassifyOperational(slo.OperationalState{QualityState: currentResult.State, Freshness: currentResult.Freshness, PerformanceState: currentResult.Performance,
-		Provisional: currentResult.Provisional, ShortenedEligibility: currentResult.EligibleStart.After(currentResult.EffectiveStart), RemainingBudget: currentResult.Remaining,
-		RemainingFraction: currentResult.RemainingFraction, Burn1h: burn1h.Performance.Burn, Burn1hAvailable: burn1h.Performance.Burn != nil,
-		Burn1hQualityState: string(burn1h.Quality.State), Burn1hFreshness: string(burn1h.Quality.Freshness), Burn1hProvisional: burn1h.Performance.Provisional,
-		Burn1hShortenedEligibility: burn1hResult != nil && burn1hResult.EligibleStart.After(burn1hResult.EffectiveStart),
-		RemainingExact:             currentResult.ExactRemaining, RemainingFractionExact: currentResult.ExactRemainingFraction,
-		Burn1hExact: exactBurn(burn1hResult)})
-	reasons, leading := operationalReasons(urgency.Reasons)
-	if input.currentOnly {
-		return api.SloOperationalDetail{Objective: sloview.Objective(sloRecord(row)), RequestedAt: requestedAt, EffectiveAt: effectiveAt, CalculationVersion: operationalCalculationVersion,
-			Current: current, Urgency: api.SloOperationalDetailUrgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
-			Burn1h: burn1h, Burn6h: burn6h, Exhaustion: exhaustionValue(currentResult, burn1h, burn1hResult)}, nil
+	result, err := projection.CurrentDetail(projection.FromObjective(sloRecord(row)), requestedAt, effectiveAt, operationalCalculationVersion, input.At == nil, currentProvenance, evaluate)
+	if err != nil || input.currentOnly {
+		return result, err
 	}
 	if reader := input.retainedReader; reader != nil && input.releaseSnapshot != nil {
 		days, summary, err := daily(ctx, base, rangeStart, rangeEnd, effectiveAt,
 			uuid.UUID(row.ID.Bytes), strconv.FormatInt(row.DefinitionRevision, 10), sli.NormalizeDecimal(row.Target), window, cadence)
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 		reader.days, reader.daySummary = &days, summary
 		if err := input.releaseSnapshot(); err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	budgetSamples, err := rolling(ctx, base, rangeStart, rangeEnd, time.Duration(row.RollingWindowSeconds)*time.Second, cadence, strconv.FormatInt(row.DefinitionRevision, 10), "remaining_fraction", sampleBucketLimit(rangeStart, rangeEnd, cadence))
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	selectedBurn := time.Duration(input.BurnWindow) * time.Second
-	var burnSamples []api.SloOperationalSample
+	var burnSamples []projection.Sample
 	if selectedBurn%cadence != 0 {
 		burnSamples = unavailableOperationalSamples(rangeStart, rangeEnd, cadence, strconv.FormatInt(row.DefinitionRevision, 10), sampleBucketLimit(rangeStart, rangeEnd, cadence), "cadence_mismatch")
 	} else {
 		burnSamples, err = rolling(ctx, base, rangeStart, rangeEnd, selectedBurn, cadence, strconv.FormatInt(row.DefinitionRevision, 10), "burn", sampleBucketLimit(rangeStart, rangeEnd, cadence))
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	attainmentSamples, resolution, reduced, err := attainment(ctx, base, rangeStart, rangeEnd, cadence, strconv.FormatInt(row.DefinitionRevision, 10))
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	complianceSeries, complianceSummary, err := daily(ctx, base, rangeStart, rangeEnd, effectiveAt,
 		uuid.UUID(row.ID.Bytes), strconv.FormatInt(row.DefinitionRevision, 10), sli.NormalizeDecimal(row.Target), window, cadence)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	evaluationID, err := uuid.NewRandom()
 	if err != nil {
-		return api.SloOperationalDetail{}, errors.New("storage: operational evaluation identifier unavailable")
+		return projection.Detail{}, errors.New("storage: operational evaluation identifier unavailable")
 	}
-	result := api.SloOperationalDetail{RequestedAt: requestedAt, EffectiveAt: effectiveAt, EvaluationId: evaluationID,
-		CalculationVersion: operationalCalculationVersion, SnapshotKind: "current_operational_read", Objective: sloview.Objective(sloRecord(row)),
-		Context: api.SloOperationalContext{SliId: uuid.UUID(contextRow.SliID.Bytes), SliName: contextRow.SliName, SliDisplayName: contextRow.SliDisplayName,
-			DatasourceId: uuid.UUID(contextRow.DatasourceID.Bytes), DatasourceDisplayName: contextRow.DatasourceDisplayName,
-			MeasurementRevision: strconv.FormatInt(contextRow.MeasurementRevision, 10), PollingIntervalSeconds: int(contextRow.PollingIntervalSeconds),
-			SettlingDelaySeconds: int(contextRow.SettlingDelaySeconds), GoodQuery: contextRow.GoodQuery, TotalQuery: contextRow.TotalQuery},
-		Current: current, Urgency: api.SloOperationalDetailUrgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
-		Burn1h: burn1h, Burn6h: burn6h, Exhaustion: exhaustionValue(currentResult, burn1h, burn1hResult),
-		Range: api.SloOperationalRange{RequestedStart: rangeStart, RequestedEnd: rangeEnd, EffectiveStart: rangeStart, EffectiveEnd: rangeEnd,
-			SourceCadenceSeconds: int(row.CadenceSeconds), ResolutionSeconds: int(resolution / time.Second), Reduced: reduced,
-			MaxSamplesPerSeries: 1500, BucketBounds: "half_open"},
-		AttainmentSeries: api.SloOperationalSeries{Kind: "attainment", Samples: attainmentSamples},
-		BudgetSeries:     api.SloOperationalSeries{Kind: "rolling_budget", Samples: budgetSamples},
-		BurnSeries:       api.SloOperationalSeries{Kind: "burn", BurnWindowSeconds: new(api.SloOperationalSeriesBurnWindowSeconds(input.BurnWindow)), Samples: burnSamples},
-		ComplianceSeries: complianceSeries, ComplianceSummary: complianceSummary}
+	result.EvaluationId, result.SnapshotKind = evaluationID, "current_operational_read"
+	result.Context = projection.Source{SliId: uuid.UUID(contextRow.SliID.Bytes), SliName: contextRow.SliName, SliDisplayName: contextRow.SliDisplayName,
+		DatasourceId: uuid.UUID(contextRow.DatasourceID.Bytes), DatasourceDisplayName: contextRow.DatasourceDisplayName,
+		MeasurementRevision: strconv.FormatInt(contextRow.MeasurementRevision, 10), PollingIntervalSeconds: int(contextRow.PollingIntervalSeconds),
+		SettlingDelaySeconds: int(contextRow.SettlingDelaySeconds), GoodQuery: contextRow.GoodQuery, TotalQuery: contextRow.TotalQuery}
+	result.Range = projection.Range{RequestedStart: rangeStart, RequestedEnd: rangeEnd, EffectiveStart: rangeStart, EffectiveEnd: rangeEnd,
+		SourceCadenceSeconds: int(row.CadenceSeconds), ResolutionSeconds: int(resolution / time.Second), Reduced: reduced,
+		MaxSamplesPerSeries: projection.SeriesLimit, BucketBounds: "half_open"}
+	result.AttainmentSeries = projection.Series{Kind: "attainment", Samples: attainmentSamples}
+	result.BudgetSeries = projection.Series{Kind: "rolling_budget", Samples: budgetSamples}
+	result.BurnSeries = projection.Series{Kind: "burn", BurnWindowSeconds: new(input.BurnWindow), Samples: burnSamples}
+	result.ComplianceSeries, result.ComplianceSummary = complianceSeries, complianceSummary
 	if reader := input.retainedReader; reader != nil && reader.pending {
 		result.HistoryPreparation = &struct {
 			Failed       bool  `json:"failed"`

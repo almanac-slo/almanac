@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 )
@@ -38,7 +38,7 @@ func TestIntegrationMaintenanceConsumerCurrent(t *testing.T) {
 	if err != nil || got.Current.Performance.Good == nil || *got.Current.Performance.Good != "49500.000000000000" || got.Current.Performance.Total == nil || *got.Current.Performance.Total != "50000.000000000000" || got.Current.Quality.ExpectedIntervals != 50 || got.Burn1h.Performance.Total == nil || *got.Burn1h.Performance.Total != "50000.000000000000" {
 		t.Fatalf("current and one-hour burn did not share adjusted counts: %+v err=%v", got, err)
 	}
-	for _, p := range []*api.SloCalculationProvenance{got.Current.CalculationProvenance, got.Burn1h.CalculationProvenance} {
+	for _, p := range []*projection.CalculationProvenance{got.Current.CalculationProvenance, got.Burn1h.CalculationProvenance} {
 		if p == nil || p.RequestedRevision != "1" || p.ComputedRevision != "1" || p.BuildId == nil || p.BuildId.String() != h.BuildID.String() {
 			t.Fatalf("current public identity lost: %+v", p)
 		}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -256,7 +256,7 @@ func TestMaintenanceExtremaDayRetainedEdges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sample := operationalSample(value, parts[20].Start, parts[20].Start.Add(time.Hour), "1")
+		sample := projection.WindowSample(value, parts[20].Start, parts[20].Start.Add(time.Hour), "1")
 		mark.State, mark.Quality, mark.Freshness = sample.State, sample.Quality.State, sample.Quality.Freshness
 		mark.Good, mark.Total, mark.Observed = "0", "0", 0
 		mark.FirstObservation, mark.LastObservation, mark.LatestReceipt = nil, nil, nil
@@ -297,7 +297,7 @@ func TestMaintenanceExtremaDayBeforeValidity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		part.Lanes, err = makeExtremaLanes([4][]api.SloOperationalSample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h}, part.Start, part.Start.Add(time.Hour), base.Target, base.Cadence)
+		part.Lanes, err = makeExtremaLanes([4][]projection.Sample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h}, part.Start, part.Start.Add(time.Hour), base.Target, base.Cadence)
 		if err != nil {
 			t.Fatal(err)
 		}

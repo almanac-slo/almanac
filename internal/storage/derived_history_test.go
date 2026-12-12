@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -77,32 +77,32 @@ func TestPreparedHistoryRejectsCorruptProvenance(t *testing.T) {
 	generation := pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
 	key := dbgen.FindPreparedSloHistoryParams{SloID: id, DefinitionRevision: 3, MeasurementRevision: 4, SourceGeneration: 5,
 		EvaluatedThrough: timestamp(end), RangeStart: timestamp(start), RangeEnd: timestamp(end), BurnWindowSeconds: 3600, Kind: "detail"}
-	valid := func() api.SloOperationalDetail {
-		return api.SloOperationalDetail{Objective: api.Slo{Id: id.Bytes, DefinitionRevision: "3"},
+	valid := func() projection.Detail {
+		return projection.Detail{Objective: projection.Objective{Id: id.Bytes, DefinitionRevision: "3"},
 			EffectiveAt: end, CalculationVersion: operationalCalculationVersion, Urgency: "healthy",
-			Range:      api.SloOperationalRange{RequestedStart: start, RequestedEnd: end},
-			BurnSeries: api.SloOperationalSeries{BurnWindowSeconds: new(api.SloOperationalSeriesBurnWindowSeconds(3600))},
-			Generation: &api.DerivedGeneration{GenerationId: generation.Bytes, DefinitionRevision: "3", MeasurementRevision: "4", SourceGeneration: "5",
+			Range:      projection.Range{RequestedStart: start, RequestedEnd: end},
+			BurnSeries: projection.Series{BurnWindowSeconds: new(int(3600))},
+			Generation: &projection.DerivedGeneration{GenerationId: generation.Bytes, DefinitionRevision: "3", MeasurementRevision: "4", SourceGeneration: "5",
 				ExclusionRevision: "0", CalculationVersion: operationalCalculationVersion, EvaluatedThrough: end}}
 	}
 	if !preparedHistoryMatches(valid(), key, generation) {
 		t.Fatal("matching prepared history was rejected")
 	}
-	for name, corrupt := range map[string]func(*api.SloOperationalDetail){
-		"missing generation": func(v *api.SloOperationalDetail) { v.Generation = nil },
-		"wrong generation":   func(v *api.SloOperationalDetail) { v.Generation.GenerationId[0]++ },
-		"wrong objective":    func(v *api.SloOperationalDetail) { v.Objective.Id[0]++ },
-		"wrong definition":   func(v *api.SloOperationalDetail) { v.Generation.DefinitionRevision = "2" },
-		"wrong measurement":  func(v *api.SloOperationalDetail) { v.Generation.MeasurementRevision = "3" },
-		"wrong source":       func(v *api.SloOperationalDetail) { v.Generation.SourceGeneration = "4" },
-		"wrong exclusion":    func(v *api.SloOperationalDetail) { v.Generation.ExclusionRevision = "1" },
-		"old calculation":    func(v *api.SloOperationalDetail) { v.CalculationVersion = "old" },
-		"wrong endpoint":     func(v *api.SloOperationalDetail) { v.EffectiveAt = end.Add(-time.Minute) },
-		"wrong range":        func(v *api.SloOperationalDetail) { v.Range.RequestedStart = start.Add(time.Minute) },
-		"wrong burn": func(v *api.SloOperationalDetail) {
-			v.BurnSeries.BurnWindowSeconds = new(api.SloOperationalSeriesBurnWindowSeconds(21600))
+	for name, corrupt := range map[string]func(*projection.Detail){
+		"missing generation": func(v *projection.Detail) { v.Generation = nil },
+		"wrong generation":   func(v *projection.Detail) { v.Generation.GenerationId[0]++ },
+		"wrong objective":    func(v *projection.Detail) { v.Objective.Id[0]++ },
+		"wrong definition":   func(v *projection.Detail) { v.Generation.DefinitionRevision = "2" },
+		"wrong measurement":  func(v *projection.Detail) { v.Generation.MeasurementRevision = "3" },
+		"wrong source":       func(v *projection.Detail) { v.Generation.SourceGeneration = "4" },
+		"wrong exclusion":    func(v *projection.Detail) { v.Generation.ExclusionRevision = "1" },
+		"old calculation":    func(v *projection.Detail) { v.CalculationVersion = "old" },
+		"wrong endpoint":     func(v *projection.Detail) { v.EffectiveAt = end.Add(-time.Minute) },
+		"wrong range":        func(v *projection.Detail) { v.Range.RequestedStart = start.Add(time.Minute) },
+		"wrong burn": func(v *projection.Detail) {
+			v.BurnSeries.BurnWindowSeconds = new(int(21600))
 		},
-		"empty urgency": func(v *api.SloOperationalDetail) { v.Urgency = "" },
+		"empty urgency": func(v *projection.Detail) { v.Urgency = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			value := valid()
@@ -112,7 +112,7 @@ func TestPreparedHistoryRejectsCorruptProvenance(t *testing.T) {
 			}
 		})
 	}
-	if preparedHistoryMatches(api.SloOperationalDetail{}, key, generation) {
+	if preparedHistoryMatches(projection.Detail{}, key, generation) {
 		t.Fatal("empty JSON object was accepted as a complete history")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -91,7 +92,7 @@ func TestIntegrationMaintenanceExtremaProducerGrids(t *testing.T) {
 				input := base
 				input.At = start.Add(time.Duration(i+1) * cadence)
 				want := evaluationRawWindow(t, input, mask)
-				if !reflect.DeepEqual(p.Current.Performance, operationalPerformance(want)) || !p.Current.EvaluationAt.Equal(input.At) {
+				if !reflect.DeepEqual(p.Current.Performance, projection.Performance(want)) || !p.Current.EvaluationAt.Equal(input.At) {
 					t.Fatalf("current point %d changed original cutoff/counts", i)
 				}
 				if p.Current.CalculationProvenance == nil || p.Current.CalculationProvenance.RequestedRevision != "1" {

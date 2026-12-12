@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
@@ -56,7 +56,7 @@ func TestDailyExtremaMarkKeepsOriginalCutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lane, err := makeExtremaLane([]api.SloOperationalSample{operationalSample(value, day, at, "1")}, day, at, input.Target, "budget")
+	lane, err := makeExtremaLane([]projection.Sample{projection.WindowSample(value, day, at, "1")}, day, at, input.Target, "budget")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,15 +104,15 @@ func TestExtremaMarksReproduceCanonicalSamples(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var samples []api.SloOperationalSample
+				var samples []projection.Sample
 				for at := floorSliBoundary(start, cadence).Add(cadence); !at.After(end); at = at.Add(cadence) {
 					value, err := sweep.AtContext(t.Context(), at)
 					if err != nil {
 						t.Fatal(err)
 					}
-					sample := operationalSample(value, start, end, "1")
+					sample := projection.WindowSample(value, start, end, "1")
 					if lane.metric == "attainment" {
-						sample = operationalAttainmentSample(value, start, end, "1")
+						sample = projection.AttainmentSample(value, start, end, "1")
 					}
 					samples = append(samples, sample)
 				}
@@ -131,7 +131,7 @@ func TestExtremaMarksReproduceCanonicalSamples(t *testing.T) {
 				input := base
 				input.Observations = nil
 				got, err := replay.samples(t.Context(), input, start, end, "1", lane.metric)
-				want, reduceErr := reduceRetainedLaneLimit(samples, start, end, base.Target, lane.metric, sloOperationalSeriesLimit)
+				want, reduceErr := projection.ReduceLaneLimit(samples, start, end, base.Target, lane.metric, sloOperationalSeriesLimit)
 				if err != nil || reduceErr != nil || !reflect.DeepEqual(got, want) {
 					t.Fatalf("cadence %ds %s replay changed exact inputs, labels or quality: %v / %v\ngot=%+v\nwant=%+v", seconds, lane.metric, err, reduceErr, got, want)
 				}
@@ -142,19 +142,19 @@ func TestExtremaMarksReproduceCanonicalSamples(t *testing.T) {
 
 func TestExtremaDenseTransitionsKeepPresence(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	var samples []api.SloOperationalSample
+	var samples []projection.Sample
 	for i := range 1600 {
-		state, quality := api.SloOperationalSampleState("missing"), api.SloOperationalQualityState("no_data")
+		state, quality := projection.SampleState("missing"), projection.QualityState("no_data")
 		if i%2 == 0 {
 			state, quality = "known_empty", "complete"
 		}
-		samples = append(samples, api.SloOperationalSample{EvaluationAt: start.Add(time.Duration(i+1) * time.Second),
-			State: state, Quality: api.SloOperationalQuality{State: quality, Freshness: "unknown"}})
+		samples = append(samples, projection.Sample{EvaluationAt: start.Add(time.Duration(i+1) * time.Second),
+			State: state, Quality: projection.Quality{State: quality, Freshness: "unknown"}})
 	}
 	lane, err := makeExtremaLane(samples, start, start.Add(time.Hour), "0.99", "budget")
 	if err != nil || !lane.Coarse || len(lane.Marks) != 2 ||
-		!slices.Contains(lane.States, api.SloDisplayCoverageStates("missing")) ||
-		!slices.Contains(lane.States, api.SloDisplayCoverageStates("known_empty")) {
+		!slices.Contains(lane.States, "missing") ||
+		!slices.Contains(lane.States, "known_empty") {
 		t.Fatalf("dense transitions lost presence or exceeded labelled marks: %+v, %v", lane, err)
 	}
 }

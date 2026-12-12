@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -23,7 +23,7 @@ func liveSloEvaluationEnd(ctx context.Context, q *dbgen.Queries, row dbgen.GetSl
 	return ready.Time.UTC(), nil
 }
 
-func currentCacheDeadline(row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, at time.Time, qualities ...api.SloOperationalQuality) time.Time {
+func currentCacheDeadline(row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, at time.Time, qualities ...projection.Quality) time.Time {
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
 	until := floorSliBoundary(at, cadence).Add(cadence)
 	grace := cadence + time.Duration(source.SettlingDelaySeconds)*time.Second + sli.DispatchPhase(row.SliID.String(), int(row.CadenceSeconds))

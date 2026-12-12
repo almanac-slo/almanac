@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -15,9 +15,9 @@ import (
 func TestRetainedDailyReusesTheProtectedGraphRead(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	end := start.Add(24 * time.Hour)
-	day := api.SloDailyComplianceDay{DayStart: start, DayEnd: end, DefinitionRevision: "1", Status: "met"}
-	reader := retainedSeriesReader{days: &api.SloDailyComplianceSeries{Days: []api.SloDailyComplianceDay{day}},
-		daySummary: api.SloDailyComplianceSummary{MetDays: 1, EvaluableDays: 1}}
+	day := projection.DailyComplianceDay{DayStart: start, DayEnd: end, DefinitionRevision: "1", Status: "met"}
+	reader := retainedSeriesReader{days: &projection.DailyComplianceSeries{Days: []projection.DailyComplianceDay{day}},
+		daySummary: projection.DailyComplianceSummary{MetDays: 1, EvaluableDays: 1}}
 	// No query handle: a second database read cannot satisfy this cached day.
 	series, summary, err := reader.daily(t.Context(), slo.WindowInput{Cadence: time.Minute}, start, end, end, day.SloId, "1", "0.99", 24*time.Hour, time.Minute)
 	if err != nil || len(series.Days) != 1 || series.Days[0].Status != "met" || !series.Days[0].DayEnd.Equal(end) || summary.MetDays != 1 || summary.EvaluableDays != 1 {
@@ -28,12 +28,12 @@ func TestRetainedDailyReusesTheProtectedGraphRead(t *testing.T) {
 func TestRetainedDenseYearKeepsExactExtremaAndDisclosesMissingCoverage(t *testing.T) {
 	start := time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC)
 	end := start.Add(365 * 24 * time.Hour)
-	var samples []api.SloOperationalSample
+	var samples []projection.Sample
 	for hour := range 365 * 24 {
 		from := start.Add(time.Duration(hour) * time.Hour)
 		for index, minute := range []int{1, 2, 60} {
-			sample := api.SloOperationalSample{EvaluationAt: from.Add(time.Duration(minute) * time.Minute), State: "observed", Revision: "1",
-				Good: new("99"), Total: new("100"), Quality: api.SloOperationalQuality{State: "complete", Freshness: "fresh"}}
+			sample := projection.Sample{EvaluationAt: from.Add(time.Duration(minute) * time.Minute), State: "observed", Revision: "1",
+				Good: new("99"), Total: new("100"), Quality: projection.Quality{State: "complete", Freshness: "fresh"}}
 			if index == 1 {
 				sample.State, sample.Quality.State, sample.Good, sample.Total = "missing", "no_data", nil, nil
 			} else if hour == 4000 && index == 0 {
@@ -42,14 +42,14 @@ func TestRetainedDenseYearKeepsExactExtremaAndDisclosesMissingCoverage(t *testin
 			samples = append(samples, sample)
 		}
 	}
-	got, err := reduceRetainedDisplay(samples, start, end, "0.99", "attainment", 375)
+	got, err := projection.ReduceDisplay(samples, start, end, "0.99", "attainment", 375)
 	if err != nil || len(got) == 0 || len(got) > 1500 {
 		t.Fatalf("dense year unavailable or unbounded: samples=%d err=%v", len(got), err)
 	}
 	peak := false
 	for _, sample := range got {
-		if sample.DisplayCoverage == nil || !slices.Contains(sample.DisplayCoverage.States, api.SloDisplayCoverageStates("missing")) ||
-			!slices.Contains(sample.DisplayCoverage.QualityStates, api.SloDisplayCoverageQualityStates("no_data")) {
+		if sample.DisplayCoverage == nil || !slices.Contains(sample.DisplayCoverage.States, "missing") ||
+			!slices.Contains(sample.DisplayCoverage.QualityStates, "no_data") {
 			t.Fatal("coarse bucket hid missing coverage")
 		}
 		if sample.Good != nil && *sample.Good == "1" {
@@ -59,20 +59,20 @@ func TestRetainedDenseYearKeepsExactExtremaAndDisclosesMissingCoverage(t *testin
 	if !peak || !got[0].EvaluationAt.Equal(samples[0].EvaluationAt) || !got[len(got)-1].EvaluationAt.Equal(end) {
 		t.Fatal("coarse graph changed an exact incident extremum or endpoint")
 	}
-	composed, err := reduceRetainedDisplay(got, start, end, "0.99", "attainment", 10)
+	composed, err := projection.ReduceDisplay(got, start, end, "0.99", "attainment", 10)
 	if err != nil || len(composed) > 40 {
 		t.Fatalf("coarse composition is unavailable or unbounded: %d %v", len(composed), err)
 	}
 	for _, sample := range composed {
-		if sample.DisplayCoverage == nil || !slices.Contains(sample.DisplayCoverage.States, api.SloDisplayCoverageStates("missing")) {
+		if sample.DisplayCoverage == nil || !slices.Contains(sample.DisplayCoverage.States, "missing") {
 			t.Fatal("repeated reduction lost the original missing coverage")
 		}
 	}
 	got[0].DisplayCoverage.States = nil
-	if _, err := reduceRetainedDisplay(got, start, end, "0.99", "attainment", 10); !errors.Is(err, slo.ErrOperationalFacts) {
+	if _, err := projection.ReduceDisplay(got, start, end, "0.99", "attainment", 10); !errors.Is(err, slo.ErrOperationalFacts) {
 		t.Fatalf("malformed retained coverage accepted: %v", err)
 	}
-	fine, err := reduceRetainedDisplay(samples[4000*3:4001*3], start.Add(4000*time.Hour), start.Add(4001*time.Hour), "0.99", "attainment", 375)
+	fine, err := projection.ReduceDisplay(samples[4000*3:4001*3], start.Add(4000*time.Hour), start.Add(4001*time.Hour), "0.99", "attainment", 375)
 	if err != nil || len(fine) != 3 || fine[1].State != "missing" || fine[0].DisplayCoverage != nil {
 		t.Fatal("narrow range did not restore the individual gap")
 	}
@@ -81,7 +81,7 @@ func TestRetainedDenseYearKeepsExactExtremaAndDisclosesMissingCoverage(t *testin
 func TestRetainedDisplayIncludesPartialGridBucketsInItsBound(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 30, 0, 0, time.UTC)
 	end := start.Add(375 * time.Hour)
-	width := retainedDisplayWidth(start, end, 375)
+	width := projection.DisplayWidth(start, end, 375)
 	if width != 2*time.Hour {
 		t.Fatalf("unaligned range creates more buckets than its limit: %s", width)
 	}
@@ -136,7 +136,7 @@ func TestUnpreparedHistoryIsUnavailableRatherThanMissingMeasurements(t *testing.
 	for _, failed := range []bool{false, true} {
 		reader.failed = failed
 		tile := reader.unpreparedTile(base, part)
-		for _, lane := range [][]api.SloOperationalSample{tile.Attainment, tile.Budget, tile.Burn1h, tile.Burn6h} {
+		for _, lane := range [][]projection.Sample{tile.Attainment, tile.Budget, tile.Burn1h, tile.Burn6h} {
 			if len(lane) != 1 || lane[0].Quality.State != "unavailable" || lane[0].Quality.MissingIntervals != 0 || lane[0].Good != nil || lane[0].Total != nil || lane[0].Attainment != nil || lane[0].RemainingFraction != nil || lane[0].Burn != nil {
 				t.Fatalf("uncalculated history fabricated measurements: %+v", lane)
 			}
@@ -177,7 +177,7 @@ func TestRetainedAttainmentMatchesCanonicalSingleInterval(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			actual := operationalAttainmentSample(value, start, end, "1")
+			actual := projection.AttainmentSample(value, start, end, "1")
 			if !reflect.DeepEqual(actual, canonical[0]) {
 				t.Fatalf("retained attainment differs from canonical %s: %+v / %+v", state, actual, canonical[0])
 			}
@@ -188,10 +188,10 @@ func TestRetainedAttainmentMatchesCanonicalSingleInterval(t *testing.T) {
 func TestRetainedDisplayPreservesExtremaGapsAndYearBounds(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 17, 0, 0, time.UTC)
 	end := start.Add(365 * 24 * time.Hour)
-	var samples []api.SloOperationalSample
+	var samples []projection.Sample
 	for index, offset := range []time.Duration{0, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, 60 * time.Minute, end.Sub(start)} {
-		value := api.SloOperationalSample{EvaluationAt: start.Add(offset), Revision: "1", State: "observed", Good: new("99"), Total: new("100"),
-			Quality: api.SloOperationalQuality{State: "complete", Freshness: "fresh"}}
+		value := projection.Sample{EvaluationAt: start.Add(offset), Revision: "1", State: "observed", Good: new("99"), Total: new("100"),
+			Quality: projection.Quality{State: "complete", Freshness: "fresh"}}
 		if index == 1 {
 			value.Good = new("50")
 		}
@@ -200,8 +200,8 @@ func TestRetainedDisplayPreservesExtremaGapsAndYearBounds(t *testing.T) {
 		}
 		samples = append(samples, value)
 	}
-	before := append([]api.SloOperationalSample(nil), samples...)
-	selected, err := reduceRetainedDisplay(samples, start, end, "0.99", "budget", 375)
+	before := append([]projection.Sample(nil), samples...)
+	selected, err := projection.ReduceDisplay(samples, start, end, "0.99", "budget", 375)
 	if err != nil || len(selected) != len(samples) {
 		t.Fatalf("display lost first/last, exact extremum or gap boundaries: %d, %v", len(selected), err)
 	}
@@ -225,7 +225,7 @@ func TestRetainedBeforeValidityDoesNotBecomeMissingMeasurements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, lane := range [][]api.SloOperationalSample{tile.Attainment, tile.Budget, tile.Burn1h, tile.Burn6h} {
+	for _, lane := range [][]projection.Sample{tile.Attainment, tile.Budget, tile.Burn1h, tile.Burn6h} {
 		if len(lane) == 0 {
 			t.Fatal("before-validity region is invisible")
 		}

@@ -17,7 +17,7 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authhttp"
 	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/sloview"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
@@ -361,7 +361,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		if isSlo {
 			items := make([]api.Slo, 0, len(page.Slos))
 			for _, item := range page.Slos {
-				items = append(items, sloview.Objective(item))
+				items = append(items, api.Slo(projection.FromObjective(item)))
 			}
 			write(w, 200, api.SloPage{Items: items, NextCursor: page.NextCursor})
 		} else {
@@ -416,7 +416,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		if isSlo {
 			w.Header().Set("Location", "/api/v1/slos/"+objective.ID)
 			w.Header().Set("ETag", etag("slo", objective.ID, objective.Version))
-			write(w, 201, sloview.Objective(objective))
+			write(w, 201, projection.FromObjective(objective))
 		} else {
 			w.Header().Set("Location", "/api/v1/services/"+service.ID)
 			w.Header().Set("ETag", etag("service", service.ID, service.Version))
@@ -505,7 +505,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 	}
 	if isSlo {
 		w.Header().Set("ETag", etag(kind, id, objective.Version))
-		write(w, 200, sloview.Objective(objective))
+		write(w, 200, projection.FromObjective(objective))
 	} else {
 		w.Header().Set("ETag", etag(kind, id, service.Version))
 		write(w, 200, serviceDTO(service))

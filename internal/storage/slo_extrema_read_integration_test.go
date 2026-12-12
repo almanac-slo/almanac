@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -138,7 +138,7 @@ func verifyExtremaDetailReaders(t *testing.T, q *dbgen.Queries, row dbgen.GetSlo
 	for _, lane := range []struct {
 		name     string
 		duration time.Duration
-		samples  []api.SloOperationalSample
+		samples  []projection.Sample
 	}{
 		{"budget", window, got.BudgetSeries.Samples},
 		{"burn", time.Duration(input.BurnWindow) * time.Second, got.BurnSeries.Samples},
@@ -163,14 +163,14 @@ func verifyExtremaDetailReaders(t *testing.T, q *dbgen.Queries, row dbgen.GetSlo
 			if err != nil {
 				t.Fatal(err)
 			}
-			expected := operationalSample(value, sample.BucketStart, sample.BucketEnd, sample.Revision)
+			expected := projection.WindowSample(value, sample.BucketStart, sample.BucketEnd, sample.Revision)
 			if lane.name == "burn" {
-				burn := burnValue(value, int(lane.duration/time.Second))
-				expected = retainedWindowSample(sample.EvaluationAt, burn.Quality, burn.Performance, sample.Revision)
+				burn := projection.Burn(value, int(lane.duration/time.Second))
+				expected = projection.RetainedSample(sample.EvaluationAt, burn.Quality, burn.Performance, sample.Revision)
 				expected.BucketStart, expected.BucketEnd = sample.BucketStart, sample.BucketEnd
 			}
 			if lane.name == "attainment" {
-				expected = operationalAttainmentSample(value, sample.EvaluationAt.Add(-base.Cadence), sample.EvaluationAt, sample.Revision)
+				expected = projection.AttainmentSample(value, sample.EvaluationAt.Add(-base.Cadence), sample.EvaluationAt, sample.Revision)
 				expected.BucketStart, expected.BucketEnd = sample.BucketStart, sample.BucketEnd
 			}
 			expected.RetainedExtrema, expected.DisplayCoverage = sample.RetainedExtrema, sample.DisplayCoverage

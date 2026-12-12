@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/datasource"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -202,7 +202,7 @@ WHERE NOT (NOT $8 AND point=$7::timestamptz)`, measurement.ID, created.Agent.ID,
 		}
 
 	})
-	var page api.SloOperationalOverviewPage
+	var page projection.OverviewPage
 	for refresh := range 5 {
 		page, err = readOperationalOverviewForTest(t.Context(), f.databaseURL, OperationalOverviewInput{Proof: proof, Limit: 50, Now: readNow})
 		if err != nil {
@@ -311,7 +311,7 @@ VALUES ($1::timestamptz,$2,1,'observed',1000,1000,decode(repeat('cd',32),'hex'),
 	if err != nil {
 		t.Fatalf("daily violated detail: %v", err)
 	}
-	if len(violatedDaily.ComplianceSeries.Days) != 1 || violatedDaily.ComplianceSeries.Days[0].Status != api.SloDailyComplianceDayStatusViolated ||
+	if len(violatedDaily.ComplianceSeries.Days) != 1 || violatedDaily.ComplianceSeries.Days[0].Status != "violated" ||
 		!violatedDaily.ComplianceSeries.Days[0].RequestedAt.Equal(at) || !violatedDaily.ComplianceSeries.Days[0].DayEnd.Equal(at) ||
 		!violatedDaily.ComplianceSeries.Days[0].EffectiveAt.Equal(at) || violatedDaily.ComplianceSummary.EvaluableDays != 1 || violatedDaily.ComplianceSummary.ViolatedDays != 1 ||
 		violatedDaily.ComplianceSeries.Days[0].Performance.Attainment == nil || !sameDecimal(*violatedDaily.ComplianceSeries.Days[0].Performance.Attainment, "0.166666666667") {
@@ -319,13 +319,13 @@ VALUES ($1::timestamptz,$2,1,'observed',1000,1000,decode(repeat('cd',32),'hex'),
 	}
 	dailyRange.ID = healthy.ID
 	metDaily, err := readOperationalDetailForTest(t.Context(), f.databaseURL, dailyRange)
-	if err != nil || len(metDaily.ComplianceSeries.Days) != 1 || metDaily.ComplianceSeries.Days[0].Status != api.SloDailyComplianceDayStatusMet || metDaily.ComplianceSummary.MetDays != 1 ||
+	if err != nil || len(metDaily.ComplianceSeries.Days) != 1 || metDaily.ComplianceSeries.Days[0].Status != "met" || metDaily.ComplianceSummary.MetDays != 1 ||
 		metDaily.ComplianceSeries.Days[0].Performance.Attainment == nil || !sameDecimal(*metDaily.ComplianceSeries.Days[0].Performance.Attainment, "0.99") {
 		t.Fatalf("completed rolling exact target result = %+v / %+v, %v", metDaily.ComplianceSeries, metDaily.ComplianceSummary, err)
 	}
 	dailyRange.ID = watch.ID
 	shortenedDaily, err := readOperationalDetailForTest(t.Context(), f.databaseURL, dailyRange)
-	if err != nil || len(shortenedDaily.ComplianceSeries.Days) != 1 || shortenedDaily.ComplianceSeries.Days[0].Status != api.SloDailyComplianceDayStatusUnknown ||
+	if err != nil || len(shortenedDaily.ComplianceSeries.Days) != 1 || shortenedDaily.ComplianceSeries.Days[0].Status != "unknown" ||
 		!shortenedDaily.ComplianceSeries.Days[0].Performance.Provisional || shortenedDaily.ComplianceSeries.Days[0].Explanation != "shortened_window" || shortenedDaily.ComplianceSummary.UnknownDays != 1 {
 		t.Fatalf("shortened daily rolling result = %+v / %+v, %v", shortenedDaily.ComplianceSeries, shortenedDaily.ComplianceSummary, err)
 	}
@@ -348,7 +348,7 @@ WHERE sli_id=$1 AND interval_start >= $3 AND interval_start < $2`, badSLI.ID, at
 			t.Fatalf("pre-validity observation entered attainment sample: %+v", sample)
 		}
 	}
-	if len(activationDetail.ComplianceSeries.Days) != 7 || activationDetail.ComplianceSummary.NotApplicableDays != 7 || activationDetail.ComplianceSeries.Days[len(activationDetail.ComplianceSeries.Days)-1].Status != api.SloDailyComplianceDayStatusNotApplicable {
+	if len(activationDetail.ComplianceSeries.Days) != 7 || activationDetail.ComplianceSummary.NotApplicableDays != 7 || activationDetail.ComplianceSeries.Days[len(activationDetail.ComplianceSeries.Days)-1].Status != "not_applicable" {
 		t.Fatalf("pre-validity completed day classification = %+v / %+v", activationDetail.ComplianceSeries, activationDetail.ComplianceSummary)
 	}
 	longHistory := at.Add(-40 * 24 * time.Hour)

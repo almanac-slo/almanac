@@ -80,3 +80,4 @@ well as benefits. Do not invent alternatives or measurements to justify a choice
 | [ADR-0052](0052-compiled-maintenance-populations.md) | Compile scoped maintenance populations for the shared calculator | accepted |
 | [ADR-0053](0053-service-maintenance-workflow.md) | Coordinate maintenance exclusion and notification suppression | accepted |
 | [ADR-0054](0054-storage-responsibilities.md) | Separate storage, calculation and scheduling responsibilities | accepted |
+| [ADR-0055](0055-storage-and-application-boundaries.md) | Storage and application boundaries | accepted |

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -15,15 +15,15 @@ type extremaBudgetCache struct {
 	// Only a completely prepared closed sample set may be reused. Source cursor
 	// readiness alone cannot certify maintenance compatibility; completing that
 	// preparation need not change the retained rows' publication timestamps.
-	ClosedReady   bool                       `json:"closed_ready"`
-	ClosedThrough time.Time                  `json:"closed_through"`
-	PublishedAt   time.Time                  `json:"published_at"`
-	RangeStart    time.Time                  `json:"range_start"`
-	LastStart     time.Time                  `json:"last_start"`
-	Closed        []api.SloOperationalSample `json:"closed"`
+	ClosedReady   bool                `json:"closed_ready"`
+	ClosedThrough time.Time           `json:"closed_through"`
+	PublishedAt   time.Time           `json:"published_at"`
+	RangeStart    time.Time           `json:"range_start"`
+	LastStart     time.Time           `json:"last_start"`
+	Closed        []projection.Sample `json:"closed"`
 }
 
-func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOperationalOverviewItem, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, now time.Time, maintenance *maintenanceConsumerSession) ([]byte, error) {
+func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *projection.OverviewItem, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, now time.Time, maintenance *maintenanceConsumerSession) ([]byte, error) {
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
 	at := item.Current.EvaluationAt
 	start, closed := floorSliBoundary(at.Add(-7*24*time.Hour), cadence), at.Truncate(time.Hour)
@@ -35,7 +35,7 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 	if err != nil {
 		return nil, err
 	}
-	history := api.SloOperationalOverviewItemBudgetHistoryState("ready")
+	history := "ready"
 	if state.ReadyHours < max(0, int64(closed.Sub(eligible)/time.Hour)) {
 		history = "preparing"
 		if state.Failing {
@@ -43,7 +43,7 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 		}
 	}
 	item.BudgetHistoryState = &history
-	var previous []api.SloOperationalSample
+	var previous []projection.Sample
 	var cache extremaBudgetCache
 	cacheHit := unmarshalReceiptMetadata(state.Cache, &cache) == nil && unmarshalReceiptMetadata(state.Samples, &previous) == nil &&
 		cache.ClosedReady &&
@@ -53,9 +53,9 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 	if cacheHit {
 		start = cache.RangeStart
 	}
-	width := retainedDisplayWidth(start, at, 30)
+	width := projection.DisplayWidth(start, at, 30)
 	lastStart := maxTime(start, at.Add(-time.Microsecond).Truncate(width))
-	var samples []api.SloOperationalSample
+	var samples []projection.Sample
 	if cacheHit {
 		for _, sample := range previous {
 			if sample.BucketStart.Before(lastStart) {
@@ -91,7 +91,7 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 				return nil, err
 			}
 			history = "unavailable"
-			item.BudgetSparkline = []api.SloOperationalSample{}
+			item.BudgetSparkline = []projection.Sample{}
 			return marshalReceiptMetadata(extremaBudgetCache{ClosedThrough: closed, PublishedAt: state.PublishedAt.Time, RangeStart: start})
 		}
 		if reader.pending {
@@ -103,7 +103,7 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 		revision := strconv.FormatInt(row.DefinitionRevision, 10)
 		if reader.first != nil {
 			first := reader.first.Current
-			sample := retainedWindowSample(start, first.Quality, first.Performance, revision)
+			sample := projection.RetainedSample(start, first.Quality, first.Performance, revision)
 			sample.CalculationProvenance = first.CalculationProvenance
 			samples = append(samples, sample)
 		} else {
@@ -124,14 +124,14 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 			}
 		}
 		if len(cache.Closed) > 0 {
-			selected, reduceErr := reduceRetainedLaneLimit(cache.Closed, lastStart, closed, row.Target, "budget", 120)
+			selected, reduceErr := projection.ReduceLaneLimit(cache.Closed, lastStart, closed, row.Target, "budget", 120)
 			if reduceErr != nil {
 				return nil, reduceErr
 			}
 			cache.Closed = selected
 		}
 	}
-	current := retainedWindowSample(at, item.Current.Quality, item.Current.Performance, strconv.FormatInt(row.DefinitionRevision, 10))
+	current := projection.RetainedSample(at, item.Current.Quality, item.Current.Performance, strconv.FormatInt(row.DefinitionRevision, 10))
 	current.CalculationProvenance = item.Current.CalculationProvenance
 	if !item.Current.Window.End.Equal(at) {
 		base.At = at
@@ -146,14 +146,14 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 		}
 		switch {
 		case evalErr == nil:
-			current = operationalSample(values[0], at, at, strconv.FormatInt(row.DefinitionRevision, 10))
+			current = projection.WindowSample(values[0], at, at, strconv.FormatInt(row.DefinitionRevision, 10))
 			if maintenance != nil {
 				current.CalculationProvenance, err = batch.provenance(0)
 				if err != nil {
 					return nil, err
 				}
 				if current.CalculationProvenance != nil {
-					current.Quality = maintenancePublicQuality(values[0], current.Quality)
+					current.Quality = projection.WithExclusions(values[0], current.Quality)
 				}
 			}
 		case errors.Is(evalErr, ErrDerivedPending), errors.Is(evalErr, ErrDerivedSourceFailed):
@@ -174,9 +174,9 @@ func attachExtremaBudget(ctx context.Context, q *dbgen.Queries, item *api.SloOpe
 		samples = samples[:len(samples)-1]
 	}
 	samples = append(samples, current)
-	item.BudgetSparkline, err = reduceRetainedDisplay(samples, start, at, row.Target, "budget", 30)
+	item.BudgetSparkline, err = projection.ReduceDisplay(samples, start, at, row.Target, "budget", 30)
 	if err == nil && len(item.BudgetSparkline) > 120 {
-		item.BudgetSparkline, err = reduceRetainedDisplayLimit(samples, start, at, row.Target, "budget", 30, 4)
+		item.BudgetSparkline, err = projection.ReduceDisplayLimit(samples, start, at, row.Target, "budget", 30, 4)
 	}
 	if err != nil {
 		return nil, err

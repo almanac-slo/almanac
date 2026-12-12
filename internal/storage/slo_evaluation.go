@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -42,10 +42,10 @@ func readTransactionError(ctx context.Context, message string, err error) error 
 
 const sloEvaluationAttempts = 3
 
-func retrySloEvaluation(ctx context.Context, attempt func() (api.SloEvaluation, error)) (api.SloEvaluation, error) {
+func retrySloEvaluation(ctx context.Context, attempt func() (projection.Evaluation, error)) (projection.Evaluation, error) {
 	for range sloEvaluationAttempts {
 		if err := ctx.Err(); err != nil {
-			return api.SloEvaluation{}, operationError(ctx, "storage: SLO evaluation cancelled", err)
+			return projection.Evaluation{}, operationError(ctx, "storage: SLO evaluation cancelled", err)
 		}
 		result, err := attempt()
 		if err == nil {
@@ -55,10 +55,10 @@ func retrySloEvaluation(ctx context.Context, attempt func() (api.SloEvaluation, 
 			err = errReadSerialization
 		}
 		if !errors.Is(err, errReadSerialization) {
-			return api.SloEvaluation{}, err
+			return projection.Evaluation{}, err
 		}
 	}
-	return api.SloEvaluation{}, errReadSerialization
+	return projection.Evaluation{}, errReadSerialization
 }
 
 func optionalTime(v pgtype.Timestamptz) *time.Time {
@@ -69,39 +69,39 @@ func optionalTime(v pgtype.Timestamptz) *time.Time {
 }
 
 // EvaluateSlo reads the aggregate and bounded timeline in one repeatable-read snapshot.
-func EvaluateSlo(ctx context.Context, databaseURL string, input EvaluateSloInput) (api.SloEvaluation, error) {
+func EvaluateSlo(ctx context.Context, databaseURL string, input EvaluateSloInput) (projection.Evaluation, error) {
 	id, valid := canonicalUUID(input.ID)
 	if !valid || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
-		return api.SloEvaluation{}, ErrObjectiveInvalid
+		return projection.Evaluation{}, ErrObjectiveInvalid
 	}
 	if (input.TimelineStart == nil) != (input.TimelineEnd == nil) {
-		return api.SloEvaluation{}, ErrObjectiveTimelineRange
+		return projection.Evaluation{}, ErrObjectiveTimelineRange
 	}
-	return retrySloEvaluation(ctx, func() (api.SloEvaluation, error) {
+	return retrySloEvaluation(ctx, func() (projection.Evaluation, error) {
 		return evaluateSloAttempt(ctx, databaseURL, input, id)
 	})
 }
 
-func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateSloInput, id pgtype.UUID) (api.SloEvaluation, error) {
+func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateSloInput, id pgtype.UUID) (projection.Evaluation, error) {
 	authTx, err := beginSessionTxWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
-		return api.SloEvaluation{}, err
+		return projection.Evaluation{}, err
 	}
 	defer authTx.close()
 	row, err := authTx.q.GetSlo(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return api.SloEvaluation{}, ErrObjectiveNotFound
+		return projection.Evaluation{}, ErrObjectiveNotFound
 	}
 	if err != nil {
-		return api.SloEvaluation{}, err
+		return projection.Evaluation{}, err
 	}
 	// This increment supports only the one immutable SLI revision captured at creation.
 	measurement, err := authTx.q.GetSli(ctx, row.SliID)
 	if err != nil {
-		return api.SloEvaluation{}, err
+		return projection.Evaluation{}, err
 	}
 	if measurement.MeasurementRevision != row.MeasurementRevision || measurement.PollingIntervalSeconds != row.CadenceSeconds || measurement.MeasurementKind != "event_counts" || measurement.ComponentMode != "interval_count" {
-		return api.SloEvaluation{}, ErrObjectiveInvalid
+		return projection.Evaluation{}, ErrObjectiveInvalid
 	}
 	now := normalizedAgentNow(input.Now)
 	requested := now
@@ -109,7 +109,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 		_, offset := input.At.Zone()
 		requested = input.At.UTC()
 		if offset != 0 || requested.IsZero() || requested.Nanosecond()%1000 != 0 || requested.After(now) {
-			return api.SloEvaluation{}, ErrObjectiveEvaluationTime
+			return projection.Evaluation{}, ErrObjectiveEvaluationTime
 		}
 	}
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
@@ -117,7 +117,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	if input.At == nil {
 		end, err = liveSloEvaluationEnd(ctx, authTx.q, row, requested, measurement.SettlingDelaySeconds)
 		if err != nil {
-			return api.SloEvaluation{}, err
+			return projection.Evaluation{}, err
 		}
 	}
 	windowDuration := time.Duration(row.RollingWindowSeconds) * time.Second
@@ -141,25 +141,25 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 		intervalStart = input.TimelineStart.UTC()
 		intervalEnd = input.TimelineEnd.UTC()
 		if startOffset != 0 || endOffset != 0 || intervalStart.IsZero() || intervalEnd.IsZero() || intervalStart.Before(start) || intervalEnd.After(end) || !intervalEnd.After(intervalStart) || !floorSliBoundary(intervalStart, cadence).Equal(intervalStart) || !floorSliBoundary(intervalEnd, cadence).Equal(intervalEnd) || intervalEnd.Sub(intervalStart) > 1500*cadence {
-			return api.SloEvaluation{}, ErrObjectiveTimelineRange
+			return projection.Evaluation{}, ErrObjectiveTimelineRange
 		}
 	}
 	if row.ExclusionRevision > 0 {
-		return api.SloEvaluation{}, ErrSloEvaluationMaintenanceUnsupported
+		return projection.Evaluation{}, ErrSloEvaluationMaintenanceUnsupported
 	}
 	aggregate, err := authTx.q.AggregateSloObservations(ctx, dbgen.AggregateSloObservationsParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(retainedStart), IntervalEnd: timestamp(end)})
 	if err != nil {
-		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO aggregate failed", err)
+		return projection.Evaluation{}, readTransactionError(ctx, "storage: SLO aggregate failed", err)
 	}
 	facts, err := authTx.q.ListSloTimelineFacts(ctx, dbgen.ListSloTimelineFactsParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(maxTime(intervalStart, retainedStart)), IntervalEnd: timestamp(intervalEnd)})
 	if err != nil {
-		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO timeline failed", err)
+		return projection.Evaluation{}, readTransactionError(ctx, "storage: SLO timeline failed", err)
 	}
 	missing := expected - expired - aggregate.ObservedIntervals - aggregate.KnownEmptyIntervals
 	if missing < 0 {
-		return api.SloEvaluation{}, errors.New("storage: inconsistent SLO coverage")
+		return projection.Evaluation{}, errors.New("storage: inconsistent SLO coverage")
 	}
-	quality := api.SloEvaluationQuality{State: "complete", ExpectedIntervals: expected, ExpiredIntervals: expired, ObservedIntervals: aggregate.ObservedIntervals, KnownEmptyIntervals: aggregate.KnownEmptyIntervals, ZeroTrafficIntervals: aggregate.ZeroTrafficIntervals, MissingIntervals: missing, FirstObservationAt: optionalTime(aggregate.FirstObservationAt), LastObservationAt: optionalTime(aggregate.LastObservationAt), LatestReceiptAt: optionalTime(aggregate.LatestReceiptAt), Freshness: "unknown"}
+	quality := projection.EvaluationQuality{State: "complete", ExpectedIntervals: expected, ExpiredIntervals: expired, ObservedIntervals: aggregate.ObservedIntervals, KnownEmptyIntervals: aggregate.KnownEmptyIntervals, ZeroTrafficIntervals: aggregate.ZeroTrafficIntervals, MissingIntervals: missing, FirstObservationAt: optionalTime(aggregate.FirstObservationAt), LastObservationAt: optionalTime(aggregate.LastObservationAt), LatestReceiptAt: optionalTime(aggregate.LatestReceiptAt), Freshness: "unknown"}
 	if expected > 0 {
 		quality.Coverage = new(slo.FormatFraction(aggregate.ObservedIntervals+aggregate.KnownEmptyIntervals, expected))
 	}
@@ -182,7 +182,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	case aggregate.ObservedIntervals > 0 && aggregate.ObservedIntervals == aggregate.ZeroTrafficIntervals && aggregate.KnownEmptyIntervals == 0:
 		quality.State = "zero_traffic"
 	}
-	performance := api.SloEvaluationPerformance{State: "unknown", BudgetUnit: "events"}
+	performance := projection.EvaluationPerformance{State: "unknown", BudgetUnit: "events"}
 	provisional := missing > 0 || expired > 0 || aggregate.KnownEmptyIntervals > 0
 	performance.Provisional = provisional
 	if expected == 0 {
@@ -202,10 +202,10 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 				performance.Reason = new("zero_traffic")
 			}
 		} else if e != nil {
-			return api.SloEvaluation{}, e
+			return projection.Evaluation{}, e
 		} else {
-			performance.State = api.SloEvaluationPerformanceState(calc.State)
-			observed := api.SloEvaluationPerformanceObservedState(calc.ObservedState)
+			performance.State = projection.EvaluationPerformanceState(calc.State)
+			observed := string(calc.ObservedState)
 			performance.ObservedState = &observed
 			performance.Provisional = calc.Provisional
 			if provisional {
@@ -224,9 +224,9 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	for _, fact := range facts {
 		byStart[fact.IntervalStart.Time.UnixMicro()] = fact
 	}
-	items := make([]api.SloTimelineItem, 0, int(intervalEnd.Sub(intervalStart)/cadence))
+	items := make([]projection.TimelineItem, 0, int(intervalEnd.Sub(intervalStart)/cadence))
 	for at := intervalStart; at.Before(intervalEnd); at = at.Add(cadence) {
-		item := api.SloTimelineItem{Start: at, End: at.Add(cadence), State: "missing"}
+		item := projection.TimelineItem{Start: at, End: at.Add(cadence), State: "missing"}
 		switch {
 		case at.Before(eligible):
 			item.State = "not_applicable"
@@ -246,7 +246,7 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 					if errors.Is(e, slo.ErrNoTraffic) {
 						item.State = "zero_traffic"
 					} else if e != nil {
-						return api.SloEvaluation{}, e
+						return projection.Evaluation{}, e
 					} else {
 						item.Attainment = &c.Attainment
 						item.Burn = &c.Burn
@@ -258,9 +258,9 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	}
 	evaluationID, err := uuid.NewRandom()
 	if err != nil {
-		return api.SloEvaluation{}, err
+		return projection.Evaluation{}, err
 	}
-	result := api.SloEvaluation{EvaluationId: evaluationID, RequestedAt: requested, EffectiveEnd: end, CalculationVersion: "occurrences-v1", SnapshotKind: "current_evaluation", Objective: api.SloEvaluationObjective{SloId: uuid.UUID(row.ID.Bytes), DefinitionRevision: strconv.FormatInt(row.DefinitionRevision, 10), SliId: uuid.UUID(row.SliID.Bytes), MeasurementRevision: strconv.FormatInt(row.MeasurementRevision, 10), Target: sli.NormalizeDecimal(row.Target), Method: "occurrences", RollingWindowSeconds: row.RollingWindowSeconds, CadenceSeconds: int(row.CadenceSeconds)}, Window: api.SloEvaluationWindow{RequestedStart: requestedStart, EffectiveStart: start, End: end, EligibleStart: eligible, RetentionStart: retention, ActivatedAt: row.ActivatedAt.Time.UTC(), EvaluationValidFrom: row.EvaluationValidFrom.Time.UTC(), HistoricalRequestedAt: optionalTime(row.HistoricalRequestedAt)}, Quality: quality, Performance: performance, Timeline: api.SloEvaluationTimeline{Start: intervalStart, End: intervalEnd, CadenceSeconds: int(row.CadenceSeconds), MaxIntervals: 1500, Items: items}}
+	result := projection.Evaluation{EvaluationId: evaluationID, RequestedAt: requested, EffectiveEnd: end, CalculationVersion: "occurrences-v1", SnapshotKind: "current_evaluation", Objective: projection.EvaluationObjective{SloId: uuid.UUID(row.ID.Bytes), DefinitionRevision: strconv.FormatInt(row.DefinitionRevision, 10), SliId: uuid.UUID(row.SliID.Bytes), MeasurementRevision: strconv.FormatInt(row.MeasurementRevision, 10), Target: sli.NormalizeDecimal(row.Target), Method: "occurrences", RollingWindowSeconds: row.RollingWindowSeconds, CadenceSeconds: int(row.CadenceSeconds)}, Window: projection.EvaluationWindow{RequestedStart: requestedStart, EffectiveStart: start, End: end, EligibleStart: eligible, RetentionStart: retention, ActivatedAt: row.ActivatedAt.Time.UTC(), EvaluationValidFrom: row.EvaluationValidFrom.Time.UTC(), HistoricalRequestedAt: optionalTime(row.HistoricalRequestedAt)}, Quality: quality, Performance: performance, Timeline: projection.EvaluationTimeline{Start: intervalStart, End: intervalEnd, CadenceSeconds: int(row.CadenceSeconds), MaxIntervals: 1500, Items: items}}
 	if row.HistoricalRequestedBy.Valid {
 		result.Window.HistoricalRequestedBy = new(uuid.UUID(row.HistoricalRequestedBy.Bytes))
 	}
@@ -268,22 +268,22 @@ func evaluateSloAttempt(ctx context.Context, databaseURL string, input EvaluateS
 	// commit rejects this old snapshot with 40001; the retry sees the guard above.
 	revision, err := authTx.q.FenceMaintenanceState(ctx, row.ID)
 	if err != nil {
-		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO evaluation authority fence failed", err)
+		return projection.Evaluation{}, readTransactionError(ctx, "storage: SLO evaluation authority fence failed", err)
 	}
 	if revision != 0 {
-		return api.SloEvaluation{}, ErrSloEvaluationMaintenanceUnsupported
+		return projection.Evaluation{}, ErrSloEvaluationMaintenanceUnsupported
 	}
 	if _, err := authTx.q.FenceServiceMaintenanceAuthority(ctx); err != nil {
-		return api.SloEvaluation{}, readTransactionError(ctx, "storage: SLO evaluation service maintenance fence failed", err)
+		return projection.Evaluation{}, readTransactionError(ctx, "storage: SLO evaluation service maintenance fence failed", err)
 	}
 	if err := requireServiceMaintenanceReady(ctx, authTx.q, row.ID, start, end); err != nil {
 		if errors.Is(err, ErrDerivedPending) {
-			return api.SloEvaluation{}, ErrSloEvaluationMaintenanceUnsupported
+			return projection.Evaluation{}, ErrSloEvaluationMaintenanceUnsupported
 		}
-		return api.SloEvaluation{}, err
+		return projection.Evaluation{}, err
 	}
 	if err = authTx.commit(ctx); err != nil {
-		return api.SloEvaluation{}, err
+		return projection.Evaluation{}, err
 	}
 	return result, nil
 }

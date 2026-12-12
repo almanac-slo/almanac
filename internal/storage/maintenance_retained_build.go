@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 )
 
@@ -36,7 +37,7 @@ func (mark extremaMark) withMaintenanceInputs(in maintenanceEvaluationInput, res
 		mark.Maintenance, mark.Good, mark.Total = m, "0", "0"
 		mark.Observed, mark.KnownEmpty, mark.ZeroTraffic = 0, 0, 0
 		mark.FirstObservation, mark.LastObservation, mark.LatestReceipt = nil, nil, nil
-		sample := operationalSample(value, window.At.Add(-window.Duration), window.At, "")
+		sample := projection.WindowSample(value, window.At.Add(-window.Duration), window.At, "")
 		mark.State, mark.Quality, mark.Freshness = sample.State, sample.Quality.State, sample.Quality.Freshness
 		return mark, nil
 	}

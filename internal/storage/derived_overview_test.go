@@ -4,15 +4,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 )
 
 func TestUnavailableOverviewRowNeverInventsCurrentSuccessOrSourceGaps(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 0, 23, 0, time.UTC)
-	objective := api.Slo{CadenceSeconds: 60, RollingWindowSeconds: 86400, Target: "0.99",
+	objective := projection.Objective{CadenceSeconds: 60, RollingWindowSeconds: 86400, Target: "0.99",
 		ActivatedAt: now.Add(-48 * time.Hour), EvaluationValidFrom: now.Add(-48 * time.Hour)}
 	for _, reason := range []string{"current_calculation_pending", "current_calculation_failed", "source_aggregate_failed"} {
-		item := unavailableOverviewItem(api.SloOperationalOverviewItem{Slo: objective, BudgetSparkline: []api.SloOperationalSample{}}, now, reason)
+		item := unavailableOverviewItem(projection.OverviewItem{Slo: objective, BudgetSparkline: []projection.Sample{}}, now, reason)
 		if item.Urgency != "watch" || item.LeadingReason.Code != "evaluation_unavailable" || item.Generation != nil ||
 			item.Current.Quality.State != "unavailable" || item.Current.Quality.Freshness != "unknown" || item.Current.Quality.MissingIntervals != 0 ||
 			item.Current.Quality.Coverage != nil || item.Current.Performance.State != "unknown" || !item.Current.Performance.Provisional ||
@@ -24,7 +24,7 @@ func TestUnavailableOverviewRowNeverInventsCurrentSuccessOrSourceGaps(t *testing
 			!item.Current.Window.EvaluationValidFrom.Equal(objective.EvaluationValidFrom) || item.Burn1h.Performance.Burn != nil || item.Burn6h.Performance.Burn != nil {
 			t.Fatal("unavailable row changed provenance or retained a numeric burn")
 		}
-		wantHistory := api.SloOperationalOverviewItemBudgetHistoryState("unavailable")
+		wantHistory := "unavailable"
 		if reason == "current_calculation_pending" {
 			wantHistory = "preparing"
 		}
@@ -36,9 +36,9 @@ func TestUnavailableOverviewRowNeverInventsCurrentSuccessOrSourceGaps(t *testing
 
 func TestUnavailableCurrentOverviewPreservesSeparatelyQualifiedHistory(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 0, 23, 0, time.UTC)
-	stamp := &api.DerivedGeneration{EvaluatedThrough: now.Add(-time.Minute), SourceGeneration: "7"}
-	previous := api.SloOperationalOverviewItem{Slo: api.Slo{CadenceSeconds: 60, RollingWindowSeconds: 86400},
-		BudgetSparkline:         []api.SloOperationalSample{{EvaluationAt: now.Add(-time.Minute), RemainingFraction: new("0.125"), State: "observed"}},
+	stamp := &projection.DerivedGeneration{EvaluatedThrough: now.Add(-time.Minute), SourceGeneration: "7"}
+	previous := projection.OverviewItem{Slo: projection.Objective{CadenceSeconds: 60, RollingWindowSeconds: 86400},
+		BudgetSparkline:         []projection.Sample{{EvaluationAt: now.Add(-time.Minute), RemainingFraction: new("0.125"), State: "observed"}},
 		BudgetHistoryGeneration: stamp, Generation: stamp}
 	for _, reason := range []string{"current_calculation_pending", "current_calculation_failed", "source_aggregate_failed"} {
 		got := unavailableOverviewItem(previous, now, reason)

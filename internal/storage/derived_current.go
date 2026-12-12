@@ -7,15 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -26,32 +24,32 @@ type CurrentSloInput struct {
 	Now     func() time.Time
 }
 
-func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input CurrentSloInput) (api.SloCurrentStatus, error) {
+func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input CurrentSloInput) (projection.CurrentStatus, error) {
 	id, valid := canonicalUUID(input.ID)
 	if !valid || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
-		return api.SloCurrentStatus{}, ErrObjectiveInvalid
+		return projection.CurrentStatus{}, ErrObjectiveInvalid
 	}
 	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
 	defer authTx.close()
 	now := normalizedAgentNow(input.Now)
 	row, err := authTx.q.GetPublishedCurrentProjection(ctx, dbgen.GetPublishedCurrentProjectionParams{SloID: id, Now: timestamp(now), CalculationVersion: operationalCalculationVersion})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return api.SloCurrentStatus{}, ErrObjectiveNotFound
+		return projection.CurrentStatus{}, ErrObjectiveNotFound
 	}
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
-	var result api.SloCurrentStatus
+	var result projection.CurrentStatus
 	var maintenance *maintenanceConsumerSession
 	if row.Current && row.GenerationID.Valid {
 		result, err = publishedCurrentStatus(row)
 		if err != nil {
 			definition, readErr := authTx.q.GetSlo(ctx, id)
 			if readErr != nil {
-				return api.SloCurrentStatus{}, readErr
+				return projection.CurrentStatus{}, readErr
 			}
 			row.Usable = false
 			result, err = currentStatusDuringPreparation(ctx, authTx.q, row, definition, now, ErrDerivedFailed)
@@ -59,15 +57,15 @@ func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input Current
 	} else {
 		definition, readErr := authTx.q.GetSlo(ctx, id)
 		if readErr != nil {
-			return api.SloCurrentStatus{}, readErr
+			return projection.CurrentStatus{}, readErr
 		}
 		exhausted, readErr := authTx.q.CurrentPreparationExhausted(ctx, dbgen.CurrentPreparationExhaustedParams{SloID: id, CalculationVersion: operationalCalculationVersion})
 		if readErr != nil {
-			return api.SloCurrentStatus{}, readErr
+			return projection.CurrentStatus{}, readErr
 		}
 		failed, readErr := hasFailedSourceAt(ctx, authTx.q, definition, now, floorSliBoundary(now, time.Duration(definition.CadenceSeconds)*time.Second))
 		if readErr != nil {
-			return api.SloCurrentStatus{}, readErr
+			return projection.CurrentStatus{}, readErr
 		}
 		switch {
 		case exhausted:
@@ -86,29 +84,29 @@ func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input Current
 		}
 	}
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
 	if maintenance != nil && len(maintenance.preparation) > 0 {
 		readStarted := authTx.started
 		if err := authTx.commit(ctx); err != nil {
-			return api.SloCurrentStatus{}, err
+			return projection.CurrentStatus{}, err
 		}
 		authTx.close()
 		authTx, err = beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, "administrator", "editor", "viewer")
 		if err != nil {
-			return api.SloCurrentStatus{}, err
+			return projection.CurrentStatus{}, err
 		}
 		defer authTx.close()
 		if authTx.started.Before(readStarted) {
-			return api.SloCurrentStatus{}, ErrInvalidSession
+			return projection.CurrentStatus{}, ErrInvalidSession
 		}
 		if err := publishCurrentMaintenancePreparation(ctx, authTx.tx, maintenance, input.Now); err != nil {
-			return api.SloCurrentStatus{}, err
+			return projection.CurrentStatus{}, err
 		}
 	}
 
 	if err := authTx.commit(ctx); err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
 	return result, nil
 }
@@ -132,15 +130,15 @@ func publishCurrentMaintenancePreparation(ctx context.Context, tx pgx.Tx, mainte
 	return work.Commit(ctx)
 }
 
-func publishedCurrentStatus(row dbgen.GetPublishedCurrentProjectionRow) (api.SloCurrentStatus, error) {
-	var item api.SloOperationalOverviewItem
+func publishedCurrentStatus(row dbgen.GetPublishedCurrentProjectionRow) (projection.CurrentStatus, error) {
+	var item projection.OverviewItem
 	if err := unmarshalReceiptMetadata(row.Payload, &item); err != nil || !validPublishedCurrentItem(item, row) {
-		return api.SloCurrentStatus{}, errors.New("storage: invalid current projection")
+		return projection.CurrentStatus{}, errors.New("storage: invalid current projection")
 	}
-	return api.SloCurrentStatus{CurrentState: new(api.SloCurrentStatusCurrentState("ready")), Slo: item.Slo, Current: item.Current,
-		Urgency: api.SloCurrentStatusUrgency(item.Urgency), LeadingReason: item.LeadingReason, Reasons: item.Reasons,
-		Burn1h: item.Burn1h, Burn6h: item.Burn6h, Exhaustion: item.Exhaustion, Generation: api.DerivedGeneration{
-			GenerationId: openapi_types.UUID(row.GenerationID.Bytes), SourceGeneration: strconv.FormatInt(row.SourceGeneration.Int64, 10),
+	return projection.CurrentStatus{CurrentState: new("ready"), Slo: item.Slo, Current: item.Current,
+		Urgency: item.Urgency, LeadingReason: item.LeadingReason, Reasons: item.Reasons,
+		Burn1h: item.Burn1h, Burn6h: item.Burn6h, Exhaustion: item.Exhaustion, Generation: projection.DerivedGeneration{
+			GenerationId: uuid.UUID(row.GenerationID.Bytes), SourceGeneration: strconv.FormatInt(row.SourceGeneration.Int64, 10),
 			MeasurementRevision: strconv.FormatInt(row.MeasurementRevision.Int64, 10), DefinitionRevision: strconv.FormatInt(row.DefinitionRevision.Int64, 10),
 			ExclusionRevision: strconv.FormatInt(row.ExclusionRevision.Int64, 10), CalculationVersion: row.CalculationVersion.String,
 			EvaluatedThrough: row.EvaluatedThrough.Time.UTC(), PublishedAt: row.PublishedAt.Time.UTC(), RetentionStart: new(row.RetentionStart.Time.UTC()),
@@ -149,11 +147,11 @@ func publishedCurrentStatus(row dbgen.GetPublishedCurrentProjectionRow) (api.Slo
 
 // A JSON object can decode successfully while missing required nested values.
 // Validate its identity and provenance before treating it as retained evidence.
-func validPublishedCurrentItem(item api.SloOperationalOverviewItem, row dbgen.GetPublishedCurrentProjectionRow) bool {
+func validPublishedCurrentItem(item projection.OverviewItem, row dbgen.GetPublishedCurrentProjectionRow) bool {
 	g := item.Generation
-	if !item.Urgency.Valid() || item.Slo.Id != openapi_types.UUID(row.SloID.Bytes) ||
+	if !item.Urgency.Valid() || item.Slo.Id != uuid.UUID(row.SloID.Bytes) ||
 		item.Slo.DefinitionRevision != strconv.FormatInt(row.DefinitionRevision.Int64, 10) ||
-		g == nil || g.GenerationId != openapi_types.UUID(row.GenerationID.Bytes) ||
+		g == nil || g.GenerationId != uuid.UUID(row.GenerationID.Bytes) ||
 		g.DefinitionRevision != item.Slo.DefinitionRevision || g.MeasurementRevision != strconv.FormatInt(row.MeasurementRevision.Int64, 10) ||
 		g.ExclusionRevision != strconv.FormatInt(row.ExclusionRevision.Int64, 10) || g.SourceGeneration != strconv.FormatInt(row.SourceGeneration.Int64, 10) ||
 		g.CalculationVersion != row.CalculationVersion.String || !g.EvaluatedThrough.Equal(row.EvaluatedThrough.Time) ||
@@ -171,12 +169,12 @@ func validPublishedCurrentItem(item api.SloOperationalOverviewItem, row dbgen.Ge
 		w.RetentionStart.IsZero() || w.ActivatedAt.IsZero() || w.EvaluationValidFrom.IsZero() {
 		return false
 	}
-	for _, quality := range []api.SloOperationalQuality{item.Current.Quality, item.Burn1h.Quality, item.Burn6h.Quality, item.Exhaustion.CurrentQuality, item.Exhaustion.OneHourQuality} {
+	for _, quality := range []projection.Quality{item.Current.Quality, item.Burn1h.Quality, item.Burn6h.Quality, item.Exhaustion.CurrentQuality, item.Exhaustion.OneHourQuality} {
 		if !quality.State.Valid() || !quality.Freshness.Valid() {
 			return false
 		}
 	}
-	for _, performance := range []api.SloEvaluationPerformance{item.Current.Performance, item.Burn1h.Performance, item.Burn6h.Performance} {
+	for _, performance := range []projection.EvaluationPerformance{item.Current.Performance, item.Burn1h.Performance, item.Burn6h.Performance} {
 		if !performance.State.Valid() || !performance.BudgetUnit.Valid() {
 			return false
 		}
@@ -194,8 +192,8 @@ func validPublishedCurrentItem(item api.SloOperationalOverviewItem, row dbgen.Ge
 		!item.Burn1h.Start.IsZero() && !item.Burn1h.End.IsZero() && !item.Burn6h.Start.IsZero() && !item.Burn6h.End.IsZero()
 }
 
-func currentStatusDuringPreparation(ctx context.Context, q *dbgen.Queries, row dbgen.GetPublishedCurrentProjectionRow, definition dbgen.GetSloRow, now time.Time, preparationErr error) (api.SloCurrentStatus, error) {
-	state, reason := api.SloCurrentStatusCurrentState("stale"), "current_calculation_pending"
+func currentStatusDuringPreparation(ctx context.Context, q *dbgen.Queries, row dbgen.GetPublishedCurrentProjectionRow, definition dbgen.GetSloRow, now time.Time, preparationErr error) (projection.CurrentStatus, error) {
+	state, reason := "stale", "current_calculation_pending"
 	if errors.Is(preparationErr, ErrDerivedSourceFailed) {
 		state, reason = "failed", "source_aggregate_failed"
 	} else if errors.Is(preparationErr, ErrDerivedFailed) {
@@ -215,26 +213,26 @@ func currentStatusDuringPreparation(ctx context.Context, q *dbgen.Queries, row d
 	}
 	// There is no compatible prior evaluation. Return explicit unavailable values
 	// for this read, not values from a different definition or a successful zero.
-	item := unavailableOverviewItem(api.SloOperationalOverviewItem{Slo: sloview.Objective(sloRecord(definition))}, now, reason)
+	item := unavailableOverviewItem(projection.OverviewItem{Slo: projection.FromObjective(sloRecord(definition))}, now, reason)
 	generation, err := currentReadGeneration(ctx, q, definition, item.Current.EvaluationAt, now)
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
-	return api.SloCurrentStatus{CurrentState: new(api.SloCurrentStatusCurrentState("unavailable")), Slo: item.Slo, Current: item.Current,
-		Urgency: api.SloCurrentStatusUrgency(item.Urgency), LeadingReason: item.LeadingReason, Reasons: item.Reasons,
+	return projection.CurrentStatus{CurrentState: new("unavailable"), Slo: item.Slo, Current: item.Current,
+		Urgency: item.Urgency, LeadingReason: item.LeadingReason, Reasons: item.Reasons,
 		Burn1h: item.Burn1h, Burn6h: item.Burn6h, Exhaustion: item.Exhaustion, Generation: generation}, nil
 }
 
-func currentReadGeneration(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, at, now time.Time) (api.DerivedGeneration, error) {
+func currentReadGeneration(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, at, now time.Time) (projection.DerivedGeneration, error) {
 	generation, err := q.GetDerivedSourceGeneration(ctx, dbgen.GetDerivedSourceGenerationParams{SliID: row.SliID, MeasurementRevision: row.MeasurementRevision})
 	if errors.Is(err, pgx.ErrNoRows) {
 		generation = 0
 	} else if err != nil {
-		return api.DerivedGeneration{}, err
+		return projection.DerivedGeneration{}, err
 	}
 	id, err := uuid.NewRandom()
 	if err != nil {
-		return api.DerivedGeneration{}, err
+		return projection.DerivedGeneration{}, err
 	}
 	stamp := generationStamp(pgtype.UUID{Bytes: id, Valid: true}, generation, row.DefinitionRevision, row.MeasurementRevision,
 		operationalCalculationVersion, at, now, ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
@@ -242,20 +240,20 @@ func currentReadGeneration(ctx context.Context, q *dbgen.Queries, row dbgen.GetS
 	return stamp, nil
 }
 
-func readCurrentSloFromAggregates(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, now time.Time, maintenance *maintenanceConsumerSession) (api.SloCurrentStatus, error) {
+func readCurrentSloFromAggregates(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, now time.Time, maintenance *maintenanceConsumerSession) (projection.CurrentStatus, error) {
 	source, err := q.GetSloOperationalContext(ctx, dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
 	detail, err := buildSloOperationalDetail(ctx, q, row, source, OperationalDetailInput{maintenance: maintenance, currentOnly: true, Now: func() time.Time { return now }, BurnWindow: 3600})
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
 	stamp, err := currentReadGeneration(ctx, q, row, detail.EffectiveAt, now)
 	if err != nil {
-		return api.SloCurrentStatus{}, err
+		return projection.CurrentStatus{}, err
 	}
-	return api.SloCurrentStatus{CurrentState: new(api.SloCurrentStatusCurrentState("ready")), Slo: detail.Objective, Current: detail.Current, Urgency: api.SloCurrentStatusUrgency(detail.Urgency),
+	return projection.CurrentStatus{CurrentState: new("ready"), Slo: detail.Objective, Current: detail.Current, Urgency: detail.Urgency,
 		LeadingReason: detail.LeadingReason, Reasons: detail.Reasons, Burn1h: detail.Burn1h, Burn6h: detail.Burn6h, Exhaustion: detail.Exhaustion, Generation: stamp}, nil
 }
 
@@ -387,8 +385,8 @@ func (r *Runtime) refreshCurrentProjection(ctx context.Context, id pgtype.UUID, 
 	} else if err != nil {
 		return err
 	}
-	item := api.SloOperationalOverviewItem{Slo: detail.Objective, Current: detail.Current, Urgency: api.SloOperationalOverviewItemUrgency(detail.Urgency),
-		LeadingReason: detail.LeadingReason, Reasons: detail.Reasons, Burn1h: detail.Burn1h, Burn6h: detail.Burn6h, Exhaustion: detail.Exhaustion, BudgetSparkline: []api.SloOperationalSample{}}
+	item := projection.OverviewItem{Slo: detail.Objective, Current: detail.Current, Urgency: detail.Urgency,
+		LeadingReason: detail.LeadingReason, Reasons: detail.Reasons, Burn1h: detail.Burn1h, Burn6h: detail.Burn6h, Exhaustion: detail.Exhaustion, BudgetSparkline: []projection.Sample{}}
 	budgetCache, err := attachExtremaBudget(bounded, q, &item, row, contextRow, now, maintenance)
 	if err != nil {
 		return err
@@ -413,9 +411,9 @@ func (r *Runtime) refreshCurrentProjection(ctx context.Context, id pgtype.UUID, 
 	item.Generation = &stamp
 	item.BudgetHistoryGeneration = &stamp
 	payload, err := marshalReceiptMetadata(struct {
-		api.SloOperationalOverviewItem
+		projection.OverviewItem
 		ValidUntil time.Time `json:"_current_valid_until"`
-	}{SloOperationalOverviewItem: item, ValidUntil: currentCacheDeadline(row, contextRow, now, detail.Current.Quality, detail.Burn1h.Quality, detail.Burn6h.Quality)})
+	}{OverviewItem: item, ValidUntil: currentCacheDeadline(row, contextRow, now, detail.Current.Quality, detail.Burn1h.Quality, detail.Burn6h.Quality)})
 	if err != nil {
 		return err
 	}

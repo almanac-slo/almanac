@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -100,7 +100,7 @@ func TestIntegrationMaintenanceWorkerClockPrecision(t *testing.T) {
 			if err = f.conn.QueryRow(t.Context(), `SELECT payload,coalesce((payload#>>'{_budget_cache,closed_ready}')::boolean,false) FROM almanac_slo_current_projections WHERE slo_id=$1`, f.sloID).Scan(&payload, &closedReady); err != nil {
 				t.Fatal(err)
 			}
-			var item api.SloOperationalOverviewItem
+			var item projection.OverviewItem
 			if err = unmarshalReceiptMetadata(payload, &item); err != nil {
 				t.Fatal(err)
 			}

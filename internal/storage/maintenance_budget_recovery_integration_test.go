@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 )
@@ -36,7 +36,7 @@ func TestIntegrationMaintenanceBudgetRecovery(t *testing.T) {
 			build := compilerCapture(t, f, nil)
 			compilerFinish(t, f, build.ID, 10)
 			f.runtime.maintenanceConsumers.Store(&maintenanceConsumerOptions{Windows: maintenanceWindowLimits{MaxSourceHours: 1000, MaxRawRows: 20000, MaxFragments: 20000}, Preparation: maintenancePreparationLimits{MaxRequests: 16, MaxSourceHours: 1000}, MaxRetainedProofs: 960})
-			refresh := func() api.SloOperationalOverviewItem {
+			refresh := func() projection.OverviewItem {
 				t.Helper()
 				if err := f.runtime.refreshCurrentProjection(t.Context(), mustPGUUID(f.ids[0]), f.clock); err != nil {
 					t.Fatal(err)
@@ -45,7 +45,7 @@ func TestIntegrationMaintenanceBudgetRecovery(t *testing.T) {
 				if err := f.conn.QueryRow(t.Context(), `SELECT payload FROM almanac_slo_current_projections WHERE slo_id=$1`, f.ids[0]).Scan(&payload); err != nil {
 					t.Fatal(err)
 				}
-				var item api.SloOperationalOverviewItem
+				var item projection.OverviewItem
 				if err := json.Unmarshal(payload, &item); err != nil {
 					t.Fatal(err)
 				}
@@ -125,7 +125,7 @@ func TestIntegrationMaintenanceBudgetRecoveryTerminalFirstWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := api.SloOperationalOverviewItem{Current: detail.Current}
+	item := projection.OverviewItem{Current: detail.Current}
 	if _, err := attachExtremaBudget(t.Context(), q, &item, row, source, s.now, nil); err != nil {
 		t.Fatal(err)
 	}

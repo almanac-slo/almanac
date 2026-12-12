@@ -9,10 +9,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
-	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
@@ -34,9 +33,9 @@ type canonicalSampleCandidate struct {
 
 func buildCanonicalDailyCompliance(ctx context.Context, base slo.WindowInput, rangeStart, rangeEnd, effectiveAt time.Time,
 	sloID uuid.UUID, definitionRevision, target string, window, cadence time.Duration,
-) (api.SloDailyComplianceSeries, api.SloDailyComplianceSummary, error) {
-	series := api.SloDailyComplianceSeries{Kind: api.SloDailyComplianceSeriesKind("daily_compliance"), Days: []api.SloDailyComplianceDay{}}
-	summary := api.SloDailyComplianceSummary{}
+) (projection.DailyComplianceSeries, projection.DailyComplianceSummary, error) {
+	series := projection.DailyComplianceSeries{Kind: "daily_compliance", Days: []projection.DailyComplianceDay{}}
+	summary := projection.DailyComplianceSummary{}
 	visibleEnd := rangeEnd.UTC()
 	completedThrough := utcDayStart(effectiveAt)
 	if visibleEnd.After(completedThrough) {
@@ -45,12 +44,12 @@ func buildCanonicalDailyCompliance(ctx context.Context, base slo.WindowInput, ra
 	dayEnd := utcDayStart(rangeStart).Add(24 * time.Hour)
 	for dayEnd.Before(visibleEnd) || dayEnd.Equal(visibleEnd) {
 		if err := ctx.Err(); err != nil {
-			return api.SloDailyComplianceSeries{}, api.SloDailyComplianceSummary{}, err
+			return projection.DailyComplianceSeries{}, projection.DailyComplianceSummary{}, err
 		}
 		if len(series.Days) == 365 {
-			return api.SloDailyComplianceSeries{}, api.SloDailyComplianceSummary{}, ErrOperationalRangeDense
+			return projection.DailyComplianceSeries{}, projection.DailyComplianceSummary{}, ErrOperationalRangeDense
 		}
-		series.Days = append(series.Days, api.SloDailyComplianceDay{})
+		series.Days = append(series.Days, projection.DailyComplianceDay{})
 		dayEnd = dayEnd.Add(24 * time.Hour)
 	}
 	if len(series.Days) == 0 {
@@ -59,30 +58,30 @@ func buildCanonicalDailyCompliance(ctx context.Context, base slo.WindowInput, ra
 	base.Duration = window
 	sweep, err := slo.NewWindowSweepContext(ctx, base)
 	if err != nil {
-		return api.SloDailyComplianceSeries{}, api.SloDailyComplianceSummary{}, err
+		return projection.DailyComplianceSeries{}, projection.DailyComplianceSummary{}, err
 	}
 	firstDayEnd := utcDayStart(rangeStart).Add(24 * time.Hour)
 	for index := range series.Days {
 		if index&31 == 0 {
 			if err := ctx.Err(); err != nil {
-				return api.SloDailyComplianceSeries{}, api.SloDailyComplianceSummary{}, err
+				return projection.DailyComplianceSeries{}, projection.DailyComplianceSummary{}, err
 			}
 		}
 		end := firstDayEnd.Add(time.Duration(index) * 24 * time.Hour)
 		evaluationAt := floorSliBoundary(end, cadence)
 		result, evalErr := sweep.AtContext(ctx, evaluationAt)
 		if evalErr != nil {
-			return api.SloDailyComplianceSeries{}, api.SloDailyComplianceSummary{}, evalErr
+			return projection.DailyComplianceSeries{}, projection.DailyComplianceSummary{}, evalErr
 		}
-		series.Days[index] = operationalComplianceDay(result, end, base.ValidFrom, sloID, definitionRevision, target, window, cadence)
+		series.Days[index] = projection.ComplianceDay(result, end, base.ValidFrom, sloID, definitionRevision, target, window, cadence)
 		switch series.Days[index].Status {
-		case api.SloDailyComplianceDayStatusMet:
+		case "met":
 			summary.MetDays++
-		case api.SloDailyComplianceDayStatusViolated:
+		case "violated":
 			summary.ViolatedDays++
-		case api.SloDailyComplianceDayStatusUnknown:
+		case "unknown":
 			summary.UnknownDays++
-		case api.SloDailyComplianceDayStatusNotApplicable:
+		case "not_applicable":
 			summary.NotApplicableDays++
 		}
 	}
@@ -95,10 +94,10 @@ func clipCanonicalFacts(facts []slo.Observation, start time.Time) []slo.Observat
 	return facts[index:]
 }
 
-func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, start, end time.Time, cadence time.Duration, revision string, explicitBounds ...[]time.Time) ([]api.SloOperationalSample, time.Duration, bool, error) {
+func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, start, end time.Time, cadence time.Duration, revision string, explicitBounds ...[]time.Time) ([]projection.Sample, time.Duration, bool, error) {
 	ticks := int(end.Sub(start) / cadence)
 	if ticks <= 0 {
-		return []api.SloOperationalSample{}, cadence, false, nil
+		return []projection.Sample{}, cadence, false, nil
 	}
 	buckets := sampleBucketLimit(start, end, cadence)
 	if len(explicitBounds) == 1 {
@@ -106,7 +105,7 @@ func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, 
 	}
 	resolutionTicks := (ticks + buckets - 1) / buckets
 	resolution := time.Duration(resolutionTicks) * cadence
-	samples := make([]api.SloOperationalSample, 0, buckets)
+	samples := make([]projection.Sample, 0, buckets)
 	factIndex := 0
 	boundaries := bucketBoundaries(start, end, ticks, buckets, cadence)
 	if len(explicitBounds) == 1 {
@@ -206,11 +205,11 @@ func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, 
 			value := slo.FormatFraction(observed+empty, expected)
 			coverage = &value
 		}
-		quality := api.SloOperationalQuality{State: api.SloOperationalQualityState(qualityState), Freshness: api.SloOperationalQualityFreshness(freshness),
+		quality := projection.Quality{State: projection.QualityState(qualityState), Freshness: projection.QualityFreshness(freshness),
 			ExpectedIntervals: expected, ObservedIntervals: observed, KnownEmptyIntervals: empty, MissingIntervals: missing, ExpiredIntervals: expired, ZeroTrafficIntervals: zeros,
 			Coverage: coverage, FirstObservationAt: first, LastObservationAt: last, LatestReceiptAt: receipt}
 		var attainment, goodValue, totalValue *string
-		state := api.SloOperationalSampleState("observed")
+		state := projection.SampleState("observed")
 		if observed > 0 {
 			g := slo.FormatRational(&good)
 			goodValue = &g
@@ -238,8 +237,8 @@ func buildCanonicalAttainmentSamples(ctx context.Context, base slo.WindowInput, 
 		} else if observed > 0 && (empty > 0 || expired > 0 || missing > 0) {
 			state = "partial"
 		}
-		samples = append(samples, api.SloOperationalSample{BucketStart: bucketStart, BucketEnd: bucketEnd, EvaluationAt: bucketEnd, State: state,
-			Quality: quality, Revision: revision, Good: goodValue, Total: totalValue, Attainment: attainment, RetainedExtrema: []api.SloOperationalSampleRetainedExtrema{}})
+		samples = append(samples, projection.Sample{BucketStart: bucketStart, BucketEnd: bucketEnd, EvaluationAt: bucketEnd, State: state,
+			Quality: quality, Revision: revision, Good: goodValue, Total: totalValue, Attainment: attainment, RetainedExtrema: []projection.Extremum{}})
 	}
 	return samples, resolution, ticks > sloOperationalSeriesLimit, nil
 }
@@ -254,10 +253,10 @@ func canonicalFactsStart(currentAt time.Time, currentWindow, currentBurn time.Du
 	return ceilSliBoundary(maxTime(horizon, validFrom, sliValidFrom, retentionStart), cadence)
 }
 
-func buildCanonicalSamples(ctx context.Context, base slo.WindowInput, start, end time.Time, duration, cadence time.Duration, revision, metric string, maxBuckets int) ([]api.SloOperationalSample, error) {
+func buildCanonicalSamples(ctx context.Context, base slo.WindowInput, start, end time.Time, duration, cadence time.Duration, revision, metric string, maxBuckets int) ([]projection.Sample, error) {
 	ticks := int(end.Sub(start) / cadence)
 	if ticks <= 0 {
-		return []api.SloOperationalSample{}, nil
+		return []projection.Sample{}, nil
 	}
 	buckets := min(ticks, maxBuckets)
 	if buckets <= 0 {
@@ -268,12 +267,12 @@ func buildCanonicalSamples(ctx context.Context, base slo.WindowInput, start, end
 	return buildCanonicalRollingBuckets(ctx, base, boundaries, duration, cadence, revision, metric, true, sampleLimit)
 }
 
-func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, boundaries []time.Time, duration, cadence time.Duration, revision, metric string, includeStart bool, sampleLimit int) ([]api.SloOperationalSample, error) {
+func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, boundaries []time.Time, duration, cadence time.Duration, revision, metric string, includeStart bool, sampleLimit int) ([]projection.Sample, error) {
 	ctx, span := telemetry.Tracer().Start(ctx, "slo.rolling.buckets")
 	defer span.End()
 	buckets := len(boundaries) - 1
 	if buckets <= 0 {
-		return []api.SloOperationalSample{}, nil
+		return []projection.Sample{}, nil
 	}
 	start, end := boundaries[0], boundaries[len(boundaries)-1]
 	base.Observations = clipCanonicalFacts(base.Observations, maxTime(start.Add(-duration), base.RetentionStart))
@@ -365,7 +364,7 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 		if evalErr != nil {
 			return nil, evalErr
 		}
-		sample := operationalSample(result, collected[bucketIndex].start, collected[bucketIndex].end, revision)
+		sample := projection.WindowSample(result, collected[bucketIndex].start, collected[bucketIndex].end, revision)
 		key := at.UnixMicro()
 		bucket := &collected[bucketIndex]
 		stateKey := string(sample.State) + ":" + string(sample.Quality.State) + ":" + string(sample.Quality.Freshness)
@@ -419,7 +418,7 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 			}
 		}
 	}
-	result := make([]api.SloOperationalSample, 0, sampleLimit)
+	result := make([]projection.Sample, 0, sampleLimit)
 	for bucketIndex, bucket := range collected {
 		if bucketIndex&127 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -433,7 +432,7 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 		slices.Sort(keys)
 		for _, key := range keys {
 			candidate := bucket.byTime[key]
-			labels := make([]api.SloOperationalSampleRetainedExtrema, 0, 4)
+			labels := make([]projection.Extremum, 0, 4)
 			if bucket.hasFirst && key == bucket.firstKey {
 				labels = append(labels, "first")
 			}
@@ -446,7 +445,7 @@ func buildCanonicalRollingBuckets(ctx context.Context, base slo.WindowInput, bou
 			if bucket.hasMax && key == bucket.maxKey {
 				labels = append(labels, "maximum")
 			}
-			value := operationalSample(candidate.value.WithValues(), bucket.start, bucket.end, revision)
+			value := projection.WindowSample(candidate.value.WithValues(), bucket.start, bucket.end, revision)
 			value.RetainedExtrema = labels
 			result = append(result, value)
 		}
@@ -477,12 +476,12 @@ func canonicalSampleMetric(result slo.WindowResult, metric string) *big.Rat {
 	return result.ExactRemaining
 }
 
-func buildCanonicalOperationalDetail(ctx context.Context, facts []slo.Observation, row dbgen.GetSloRow, contextRow dbgen.GetSloOperationalContextRow, input OperationalDetailInput) (api.SloOperationalDetail, error) {
+func buildCanonicalOperationalDetail(ctx context.Context, facts []slo.Observation, row dbgen.GetSloRow, contextRow dbgen.GetSloOperationalContextRow, input OperationalDetailInput) (projection.Detail, error) {
 	now := normalizedAgentNow(input.Now)
 	cadence := time.Duration(row.CadenceSeconds) * time.Second
 	bound, err := resolveOperationalBounds(input, cadence, row.RollingWindowSeconds)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	requestedAt, effectiveAt, rangeStart, rangeEnd := bound.requestedAt, bound.effectiveAt, bound.start, bound.end
 	window := time.Duration(row.RollingWindowSeconds) * time.Second
@@ -512,31 +511,31 @@ func buildCanonicalOperationalDetail(ctx context.Context, facts []slo.Observatio
 	}
 	currentResult, err := evaluate(window)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
-	burn1h := unavailableBurn(3600, effectiveAt, "cadence_mismatch")
-	burnEvaluation := burnValue
+	burn1h := projection.UnavailableBurn(3600, effectiveAt, "cadence_mismatch")
+	burnEvaluation := projection.Burn
 	if input.At == nil {
-		burnEvaluation = eligibleBurnValue
+		burnEvaluation = projection.EligibleBurn
 	}
 	var burn1hResult *slo.WindowResult
 	if time.Hour%cadence == 0 {
 		result, evalErr := evaluate(time.Hour)
 		if evalErr != nil {
-			return api.SloOperationalDetail{}, evalErr
+			return projection.Detail{}, evalErr
 		}
 		burn1h = burnEvaluation(result, 3600)
 		burn1hResult = &result
 	}
-	burn6h := unavailableBurn(21600, effectiveAt, "cadence_mismatch")
+	burn6h := projection.UnavailableBurn(21600, effectiveAt, "cadence_mismatch")
 	if 6*time.Hour%cadence == 0 {
 		result, evalErr := evaluate(6 * time.Hour)
 		if evalErr != nil {
-			return api.SloOperationalDetail{}, evalErr
+			return projection.Detail{}, evalErr
 		}
 		burn6h = burnEvaluation(result, 21600)
 	}
-	current := operationalValue(currentResult)
+	current := projection.WindowValue(currentResult)
 	current.EvaluationAt = effectiveAt
 	current.Window.RequestedStart = requestedAt.Add(-time.Duration(row.RollingWindowSeconds) * time.Second)
 	applyOperationalDefinitionWindow(&current, row.ActivatedAt.Time.UTC(), row.EvaluationValidFrom.Time.UTC(), row.HistoricalRequestedBy, row.HistoricalRequestedAt)
@@ -547,53 +546,60 @@ func buildCanonicalOperationalDetail(ctx context.Context, facts []slo.Observatio
 		Burn1hShortenedEligibility: burn1hResult != nil && burn1hResult.EligibleStart.After(burn1hResult.EffectiveStart),
 		RemainingExact:             currentResult.ExactRemaining, RemainingFractionExact: currentResult.ExactRemainingFraction,
 		Burn1hExact: exactBurn(burn1hResult)})
-	reasons, leading := operationalReasons(urgency.Reasons)
+	reasons, leading := projection.Reasons(urgency.Reasons)
 	if input.currentOnly {
-		return api.SloOperationalDetail{Objective: sloview.Objective(sloRecord(row)), RequestedAt: requestedAt, EffectiveAt: effectiveAt, CalculationVersion: operationalCalculationVersion,
-			Current: current, Urgency: api.SloOperationalDetailUrgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
-			Burn1h: burn1h, Burn6h: burn6h, Exhaustion: exhaustionValue(currentResult, burn1h, burn1hResult)}, nil
+		return projection.Detail{Objective: projection.FromObjective(sloRecord(row)), RequestedAt: requestedAt, EffectiveAt: effectiveAt, CalculationVersion: operationalCalculationVersion,
+			Current: current, Urgency: projection.Urgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
+			Burn1h: burn1h, Burn6h: burn6h, Exhaustion: projection.Exhaustion(currentResult, burn1h, burn1hResult)}, nil
 	}
 	budgetSamples, err := rolling(ctx, base, rangeStart, rangeEnd, time.Duration(row.RollingWindowSeconds)*time.Second, cadence, strconv.FormatInt(row.DefinitionRevision, 10), "remaining_fraction", sampleBucketLimit(rangeStart, rangeEnd, cadence))
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	selectedBurn := time.Duration(input.BurnWindow) * time.Second
-	var burnSamples []api.SloOperationalSample
+	var burnSamples []projection.Sample
 	if selectedBurn%cadence != 0 {
 		burnSamples = unavailableOperationalSamples(rangeStart, rangeEnd, cadence, strconv.FormatInt(row.DefinitionRevision, 10), sampleBucketLimit(rangeStart, rangeEnd, cadence), "cadence_mismatch")
 	} else {
 		burnSamples, err = rolling(ctx, base, rangeStart, rangeEnd, selectedBurn, cadence, strconv.FormatInt(row.DefinitionRevision, 10), "burn", sampleBucketLimit(rangeStart, rangeEnd, cadence))
 		if err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	attainmentSamples, resolution, reduced, err := attainment(ctx, base, rangeStart, rangeEnd, cadence, strconv.FormatInt(row.DefinitionRevision, 10))
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	complianceSeries, complianceSummary, err := daily(ctx, base, rangeStart, rangeEnd, effectiveAt,
 		uuid.UUID(row.ID.Bytes), strconv.FormatInt(row.DefinitionRevision, 10), sli.NormalizeDecimal(row.Target), window, cadence)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	evaluationID, err := uuid.NewRandom()
 	if err != nil {
-		return api.SloOperationalDetail{}, errors.New("storage: operational evaluation identifier unavailable")
+		return projection.Detail{}, errors.New("storage: operational evaluation identifier unavailable")
 	}
-	result := api.SloOperationalDetail{RequestedAt: requestedAt, EffectiveAt: effectiveAt, EvaluationId: evaluationID,
-		CalculationVersion: operationalCalculationVersion, SnapshotKind: "current_operational_read", Objective: sloview.Objective(sloRecord(row)),
-		Context: api.SloOperationalContext{SliId: uuid.UUID(contextRow.SliID.Bytes), SliName: contextRow.SliName, SliDisplayName: contextRow.SliDisplayName,
+	result := projection.Detail{RequestedAt: requestedAt, EffectiveAt: effectiveAt, EvaluationId: evaluationID,
+		CalculationVersion: operationalCalculationVersion, SnapshotKind: "current_operational_read", Objective: projection.FromObjective(sloRecord(row)),
+		Context: projection.Source{SliId: uuid.UUID(contextRow.SliID.Bytes), SliName: contextRow.SliName, SliDisplayName: contextRow.SliDisplayName,
 			DatasourceId: uuid.UUID(contextRow.DatasourceID.Bytes), DatasourceDisplayName: contextRow.DatasourceDisplayName,
 			MeasurementRevision: strconv.FormatInt(contextRow.MeasurementRevision, 10), PollingIntervalSeconds: int(contextRow.PollingIntervalSeconds),
 			SettlingDelaySeconds: int(contextRow.SettlingDelaySeconds), GoodQuery: contextRow.GoodQuery, TotalQuery: contextRow.TotalQuery},
-		Current: current, Urgency: api.SloOperationalDetailUrgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
-		Burn1h: burn1h, Burn6h: burn6h, Exhaustion: exhaustionValue(currentResult, burn1h, burn1hResult),
-		Range: api.SloOperationalRange{RequestedStart: rangeStart, RequestedEnd: rangeEnd, EffectiveStart: rangeStart, EffectiveEnd: rangeEnd,
+		Current: current, Urgency: projection.Urgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
+		Burn1h: burn1h, Burn6h: burn6h, Exhaustion: projection.Exhaustion(currentResult, burn1h, burn1hResult),
+		Range: projection.Range{RequestedStart: rangeStart, RequestedEnd: rangeEnd, EffectiveStart: rangeStart, EffectiveEnd: rangeEnd,
 			SourceCadenceSeconds: int(row.CadenceSeconds), ResolutionSeconds: int(resolution / time.Second), Reduced: reduced,
 			MaxSamplesPerSeries: 1500, BucketBounds: "half_open"},
-		AttainmentSeries: api.SloOperationalSeries{Kind: "attainment", Samples: attainmentSamples},
-		BudgetSeries:     api.SloOperationalSeries{Kind: "rolling_budget", Samples: budgetSamples},
-		BurnSeries:       api.SloOperationalSeries{Kind: "burn", BurnWindowSeconds: new(api.SloOperationalSeriesBurnWindowSeconds(input.BurnWindow)), Samples: burnSamples},
+		AttainmentSeries: projection.Series{Kind: "attainment", Samples: attainmentSamples},
+		BudgetSeries:     projection.Series{Kind: "rolling_budget", Samples: budgetSamples},
+		BurnSeries:       projection.Series{Kind: "burn", BurnWindowSeconds: new(int(input.BurnWindow)), Samples: burnSamples},
 		ComplianceSeries: complianceSeries, ComplianceSummary: complianceSummary}
 	return result, nil
+}
+
+func exactBurn(result *slo.WindowResult) *big.Rat {
+	if result == nil || result.ExactBurn == nil {
+		return nil
+	}
+	return new(big.Rat).Set(result.ExactBurn)
 }

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -34,7 +34,7 @@ func composeMaintenanceExtremaDay(ctx context.Context, row dbgen.GetSloRow, base
 	}
 	start := end.Add(-24 * time.Hour)
 	scope := maintenancePreparationScope{SloID: row.ID, SliID: row.SliID, DefinitionRevision: row.DefinitionRevision, MeasurementRevision: row.MeasurementRevision}
-	var samples [4][]api.SloOperationalSample
+	var samples [4][]projection.Sample
 	var originals [4]map[time.Time]extremaMark
 	for i := range originals {
 		originals[i] = make(map[time.Time]extremaMark)
@@ -100,7 +100,7 @@ func composeMaintenanceExtremaDay(ctx context.Context, row dbgen.GetSloRow, base
 		if err != nil {
 			return extremaLanes{}, err
 		}
-		for laneIndex, values := range [4][]api.SloOperationalSample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h} {
+		for laneIndex, values := range [4][]projection.Sample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h} {
 			samples[laneIndex] = append(samples[laneIndex], values...)
 			if lane := part.Lanes.list()[laneIndex]; lane != nil {
 				for _, mark := range lane.Marks {

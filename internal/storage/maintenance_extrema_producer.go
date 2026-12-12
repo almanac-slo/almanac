@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -68,7 +69,7 @@ func buildMaintenanceExtremaHour(ctx context.Context, session *maintenanceConsum
 
 // Edge repair uses the same endpoint order and batch cap as canonical repair.
 // Each public value retains the provenance for its own actual duration.
-func buildMaintenanceRetainedRepairPoints(ctx context.Context, session *maintenanceConsumerSession, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, start, end, now time.Time) ([]retainedSloPoint, error) {
+func buildMaintenanceRetainedRepairPoints(ctx context.Context, session *maintenanceConsumerSession, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, start, end, now time.Time) ([]projection.Point, error) {
 	if session == nil || session.tx == nil || session.requestedRevision != row.ExclusionRevision || row.CadenceSeconds <= 0 {
 		return nil, ErrMaintenanceInvalid
 	}
@@ -90,13 +91,13 @@ func buildMaintenanceRetainedRepairPoints(ctx context.Context, session *maintena
 		}
 	}
 	if len(inputs) == 0 {
-		return []retainedSloPoint{}, nil
+		return []projection.Point{}, nil
 	}
 	batch, err := session.evaluate(ctx, row, inputs, false, false)
 	if err != nil {
 		return nil, err
 	}
-	points := make([]retainedSloPoint, len(inputs)/len(durations))
+	points := make([]projection.Point, len(inputs)/len(durations))
 	revision := strconv.FormatInt(row.DefinitionRevision, 10)
 	for index, value := range batch.values {
 		input := inputs[index]
@@ -107,18 +108,18 @@ func buildMaintenanceRetainedRepairPoints(ctx context.Context, session *maintena
 		}
 		switch index % len(durations) {
 		case 0:
-			point.Current = operationalValue(value)
-			point.Current.Quality = maintenancePublicQuality(value, point.Current.Quality)
+			point.Current = projection.WindowValue(value)
+			point.Current.Quality = projection.WithExclusions(value, point.Current.Quality)
 			point.Current.CalculationProvenance = provenance
 			applyOperationalDefinitionWindow(&point.Current, row.ActivatedAt.Time.UTC(), row.EvaluationValidFrom.Time.UTC(), row.HistoricalRequestedBy, row.HistoricalRequestedAt)
-			point.Burn1h, point.Burn6h = unavailableBurn(3600, input.At, "cadence_mismatch"), unavailableBurn(21600, input.At, "cadence_mismatch")
+			point.Burn1h, point.Burn6h = projection.UnavailableBurn(3600, input.At, "cadence_mismatch"), projection.UnavailableBurn(21600, input.At, "cadence_mismatch")
 		case 1:
-			point.Attainment = operationalAttainmentSample(value, input.At.Add(-cadence), input.At, revision)
-			point.Attainment.Quality = maintenancePublicQuality(value, point.Attainment.Quality)
+			point.Attainment = projection.AttainmentSample(value, input.At.Add(-cadence), input.At, revision)
+			point.Attainment.Quality = projection.WithExclusions(value, point.Attainment.Quality)
 			point.Attainment.CalculationProvenance = provenance
 		default:
-			burn := burnValue(value, int(input.Duration/time.Second))
-			burn.Quality = maintenancePublicQuality(value, burn.Quality)
+			burn := projection.Burn(value, int(input.Duration/time.Second))
+			burn.Quality = projection.WithExclusions(value, burn.Quality)
 			burn.CalculationProvenance = provenance
 			if input.Duration == time.Hour {
 				point.Burn1h = burn

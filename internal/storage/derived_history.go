@@ -7,9 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/jackc/pgx/v5"
@@ -21,7 +20,7 @@ var ErrDerivedFailed = errors.New("storage: derived preparation exhausted")
 
 // Treat a syntactically valid but incomplete or wrongly addressed cache entry as
 // corrupt too. None of these provenance fields can be inferred from empty JSON.
-func preparedHistoryMatches(value api.SloOperationalDetail, key dbgen.FindPreparedSloHistoryParams, generation pgtype.UUID) bool {
+func preparedHistoryMatches(value projection.Detail, key dbgen.FindPreparedSloHistoryParams, generation pgtype.UUID) bool {
 	stamp := value.Generation
 	return stamp != nil && generation.Valid && stamp.GenerationId == generation.Bytes &&
 		value.Objective.Id == key.SloID.Bytes &&
@@ -36,7 +35,7 @@ func preparedHistoryMatches(value api.SloOperationalDetail, key dbgen.FindPrepar
 		value.EffectiveAt.Equal(key.EvaluatedThrough.Time) &&
 		value.Range.RequestedStart.Equal(key.RangeStart.Time) &&
 		value.Range.RequestedEnd.Equal(key.RangeEnd.Time) &&
-		(value.BurnSeries.BurnWindowSeconds != nil && *value.BurnSeries.BurnWindowSeconds == api.SloOperationalSeriesBurnWindowSeconds(key.BurnWindowSeconds)) &&
+		(value.BurnSeries.BurnWindowSeconds != nil && *value.BurnSeries.BurnWindowSeconds == int(key.BurnWindowSeconds)) &&
 		value.Urgency.Valid()
 }
 
@@ -155,7 +154,7 @@ type retainedHistoryPublication struct {
 
 // Response generations pin exact tables. A cache miss composes maintained series
 // and bounded edges synchronously; normal navigation never admits graph jobs.
-func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, input OperationalDetailInput) (result api.SloOperationalDetail, resultErr error) {
+func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow, source dbgen.GetSloOperationalContextRow, input OperationalDetailInput) (result projection.Detail, resultErr error) {
 	ctx, span := telemetry.Tracer().Start(ctx, "slo.history.read")
 	found := false
 	defer func() {
@@ -172,7 +171,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 	calculation.Now = func() time.Time { return now }
 	bound, err := resolveOperationalBounds(calculation, time.Duration(row.CadenceSeconds)*time.Second, row.RollingWindowSeconds)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	maintenanceStart := bound.start.Add(-time.Duration(max(row.RollingWindowSeconds, int64(input.BurnWindow))) * time.Second)
 	currentStart := bound.effectiveAt.Add(-time.Duration(max(row.RollingWindowSeconds, 21600)) * time.Second)
@@ -180,7 +179,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 		maintenanceStart = currentStart
 	}
 	if err := requireServiceMaintenanceReady(ctx, q, row.ID, maintenanceStart, bound.effectiveAt); err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	if input.maintenance != nil {
 		input.maintenance.trackServiceMaintenanceRange(maintenanceStart, bound.effectiveAt)
@@ -190,7 +189,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 	if errors.Is(err, pgx.ErrNoRows) {
 		sourceGeneration = 0
 	} else if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	retention := timestamp(ceilSliBoundary(now.Add(-sli.ObservationRetention), time.Duration(row.CadenceSeconds)*time.Second))
 	if input.maintenance != nil {
@@ -200,13 +199,13 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 		ExclusionRevision: row.ExclusionRevision, EvaluatedThrough: timestamp(bound.effectiveAt), RangeStart: timestamp(bound.start), RangeEnd: timestamp(bound.end), BurnWindowSeconds: int32(input.BurnWindow), Live: input.At == nil}
 	cached, err := q.FindPreparedSloHistory(ctx, key)
 	if err == nil {
-		var result api.SloOperationalDetail
+		var result projection.Detail
 		if unmarshalReceiptMetadata(cached.Payload, &result) == nil && preparedHistoryMatches(result, key, cached.GenerationID) {
 			if input.Runtime != nil {
 				input.Runtime.metrics.historyHits.Add(1)
 			}
 			// Display metadata is mutable independently of calculation revisions.
-			result.Objective = sloview.Objective(sloRecord(row))
+			result.Objective = projection.FromObjective(sloRecord(row))
 			result.RequestedAt = bound.requestedAt
 			result.Current.Window.RequestedStart = bound.requestedAt.Add(-time.Duration(row.RollingWindowSeconds) * time.Second)
 			found = true
@@ -214,7 +213,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 		}
 		input.historyPublication.corruptGeneration = cached.GenerationID
 	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	if input.Runtime != nil {
 		input.Runtime.metrics.historyMisses.Add(1)
@@ -223,12 +222,12 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 	reader := &extremaReader{retainedSeriesReader: *calculation.retainedReader}
 	base := extremaWindowInput(row, source, now, retention.Time)
 	if err := reader.prepare(ctx, base, bound); err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	calculation.retainedReader = &reader.retainedSeriesReader
 	result, err = buildSloOperationalDetail(ctx, q, row, source, calculation)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	input.historyPublication.generation = dbgen.InsertDerivedGenerationParams{SloID: row.ID,
 		DefinitionRevision: row.DefinitionRevision, MeasurementRevision: row.MeasurementRevision, SourceGeneration: sourceGeneration, ExclusionRevision: row.ExclusionRevision,
@@ -243,15 +242,15 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 
 // Cache accounting shares a budget row. Publish after the protected calculation
 // snapshot commits so unrelated cache writers cannot invalidate that snapshot.
-func publishRetainedHistory(ctx context.Context, q *dbgen.Queries, result api.SloOperationalDetail, publication retainedHistoryPublication) (api.SloOperationalDetail, error) {
+func publishRetainedHistory(ctx context.Context, q *dbgen.Queries, result projection.Detail, publication retainedHistoryPublication) (projection.Detail, error) {
 	if publication.corruptGeneration.Valid {
 		if _, err := q.DeleteCorruptPreparedSloHistory(ctx, publication.corruptGeneration); err != nil {
-			return api.SloOperationalDetail{}, err
+			return projection.Detail{}, err
 		}
 	}
 	generationID, err := q.InsertDerivedGeneration(ctx, publication.generation)
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	g := publication.generation
 	stamp := generationStamp(generationID, g.SourceGeneration, g.DefinitionRevision, g.MeasurementRevision, g.CalculationVersion,
@@ -259,19 +258,19 @@ func publishRetainedHistory(ctx context.Context, q *dbgen.Queries, result api.Sl
 	stamp.ExclusionRevision = strconv.FormatInt(g.ExclusionRevision, 10)
 	result.Generation = &stamp
 	payload, err := marshalReceiptMetadata(struct {
-		api.SloOperationalDetail
+		projection.Detail
 		Live       bool      `json:"_live"`
 		ValidUntil time.Time `json:"_current_valid_until,omitzero"`
-	}{SloOperationalDetail: result, Live: publication.live, ValidUntil: publication.validUntil})
+	}{Detail: result, Live: publication.live, ValidUntil: publication.validUntil})
 	if err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	if len(payload) > 20<<20 {
-		return api.SloOperationalDetail{}, ErrOperationalResource
+		return projection.Detail{}, ErrOperationalResource
 	}
 	publication.history.GenerationID, publication.history.Payload = generationID, payload
 	if err := q.InsertPreparedSloHistory(ctx, publication.history); err != nil {
-		return api.SloOperationalDetail{}, err
+		return projection.Detail{}, err
 	}
 	return result, nil
 }

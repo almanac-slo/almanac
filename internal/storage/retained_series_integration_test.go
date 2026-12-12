@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
-func verifyRetainedRepairBatch(t *testing.T, databaseURL string, proof DatasourceProof, id string, clock func() time.Time, oracle api.SloOperationalDetail) {
+func verifyRetainedRepairBatch(t *testing.T, databaseURL string, proof DatasourceProof, id string, clock func() time.Time, oracle projection.Detail) {
 	t.Helper()
 	conn := integrationConnect(t, databaseURL)
 	defer closeIntegrationConn(conn)
@@ -53,7 +53,7 @@ func verifyRetainedRepairBatch(t *testing.T, databaseURL string, proof Datasourc
 		if err != nil {
 			t.Fatal(err)
 		}
-		var hourly []retainedSloPoint
+		var hourly []projection.Point
 		for cursor := from; cursor.Before(end); {
 			through := floorSliBoundary(cursor.Add(max(time.Hour, cadence)), cadence)
 			if through.After(end) {

@@ -1,4 +1,4 @@
-package storage
+package projection
 
 import (
 	"errors"
@@ -6,19 +6,22 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
-type retainedSloTile struct {
-	Attainment []api.SloOperationalSample `json:"attainment"`
-	Budget     []api.SloOperationalSample `json:"budget"`
-	Burn1h     []api.SloOperationalSample `json:"burn_1h"`
-	Burn6h     []api.SloOperationalSample `json:"burn_6h"`
-	Compliance *api.SloDailyComplianceDay `json:"compliance,omitempty"`
+const SeriesLimit = 1500
+
+var ErrRange = errors.New("storage: invalid operational range")
+
+type Tile struct {
+	Attainment []Sample            `json:"attainment"`
+	Budget     []Sample            `json:"budget"`
+	Burn1h     []Sample            `json:"burn_1h"`
+	Burn6h     []Sample            `json:"burn_6h"`
+	Compliance *DailyComplianceDay `json:"compliance,omitempty"`
 }
 
-func retainedOperationalResult(value api.SloOperationalValue) slo.WindowResult {
+func WindowResult(value Value) slo.WindowResult {
 	q, p, w := value.Quality, value.Performance, value.Window
 	result := slo.WindowResult{End: value.EvaluationAt, RequestedStart: w.RequestedStart, EffectiveStart: w.EffectiveStart,
 		EligibleStart: w.EligibleStart, RetentionStart: w.RetentionStart, State: string(q.State), Freshness: string(q.Freshness),
@@ -36,7 +39,7 @@ func retainedOperationalResult(value api.SloOperationalValue) slo.WindowResult {
 	return result
 }
 
-func retainedWindowSample(at time.Time, quality api.SloOperationalQuality, performance api.SloEvaluationPerformance, revision string) api.SloOperationalSample {
+func RetainedSample(at time.Time, quality Quality, performance EvaluationPerformance, revision string) Sample {
 	value := slo.WindowResult{End: at, State: string(quality.State), Freshness: string(quality.Freshness),
 		Observed: int64(quality.ObservedIntervals), KnownEmpty: int64(quality.KnownEmptyIntervals), Missing: int64(quality.MissingIntervals),
 		Expired: int64(quality.ExpiredIntervals), Expected: int64(quality.ExpectedIntervals), ZeroTraffic: int64(quality.ZeroTrafficIntervals),
@@ -47,60 +50,60 @@ func retainedWindowSample(at time.Time, quality api.SloOperationalQuality, perfo
 	if quality.Reason != nil {
 		value.Reason = *quality.Reason
 	}
-	sample := operationalSample(value, at, at, revision)
-	// Quality is already the exact public projection. Reconstructing it from
+	sample := WindowSample(value, at, at, revision)
+	// Quality is already the exact public  Reconstructing it from
 	// the legacy subset above would erase supplied excluded populations.
 	sample.Quality = quality
 	return sample
 }
 
-func compactRetainedPoints(points []retainedSloPoint, start, end time.Time, target, revision string) (retainedSloTile, error) {
-	var tile retainedSloTile
-	attainment, budget, burn1h, burn6h := make([]api.SloOperationalSample, 0, len(points)), make([]api.SloOperationalSample, 0, len(points)), make([]api.SloOperationalSample, 0, len(points)), make([]api.SloOperationalSample, 0, len(points))
+func CompactPoints(points []Point, start, end time.Time, target, revision string) (Tile, error) {
+	var tile Tile
+	attainment, budget, burn1h, burn6h := make([]Sample, 0, len(points)), make([]Sample, 0, len(points)), make([]Sample, 0, len(points)), make([]Sample, 0, len(points))
 	for _, point := range points {
 		at := point.Current.EvaluationAt
 		if !at.Equal(point.Attainment.EvaluationAt) || !at.Equal(point.Burn1h.End) || !at.Equal(point.Burn6h.End) {
 			return tile, slo.ErrOperationalFacts
 		}
 		attainment = append(attainment, point.Attainment)
-		budgetSample := retainedWindowSample(at, point.Current.Quality, point.Current.Performance, revision)
+		budgetSample := RetainedSample(at, point.Current.Quality, point.Current.Performance, revision)
 		budgetSample.CalculationProvenance = point.Current.CalculationProvenance
 		budget = append(budget, budgetSample)
-		shortSample := retainedWindowSample(at, point.Burn1h.Quality, point.Burn1h.Performance, revision)
+		shortSample := RetainedSample(at, point.Burn1h.Quality, point.Burn1h.Performance, revision)
 		shortSample.CalculationProvenance = point.Burn1h.CalculationProvenance
 		burn1h = append(burn1h, shortSample)
-		longSample := retainedWindowSample(at, point.Burn6h.Quality, point.Burn6h.Performance, revision)
+		longSample := RetainedSample(at, point.Burn6h.Quality, point.Burn6h.Performance, revision)
 		longSample.CalculationProvenance = point.Burn6h.CalculationProvenance
 		burn6h = append(burn6h, longSample)
 	}
-	return compactRetainedTile(retainedSloTile{Attainment: attainment, Budget: budget, Burn1h: burn1h, Burn6h: burn6h}, start, end, target)
+	return CompactTile(Tile{Attainment: attainment, Budget: budget, Burn1h: burn1h, Burn6h: burn6h}, start, end, target)
 }
 
-func compactRetainedTile(tile retainedSloTile, start, end time.Time, target string) (retainedSloTile, error) {
-	return compactRetainedTileLimit(tile, start, end, target, sloOperationalSeriesLimit)
+func CompactTile(tile Tile, start, end time.Time, target string) (Tile, error) {
+	return CompactTileLimit(tile, start, end, target, SeriesLimit)
 }
 
-func compactRetainedTileLimit(tile retainedSloTile, start, end time.Time, target string, limit int) (retainedSloTile, error) {
+func CompactTileLimit(tile Tile, start, end time.Time, target string, limit int) (Tile, error) {
 	var err error
-	tile.Attainment, err = reduceRetainedLaneLimit(tile.Attainment, start, end, target, "attainment", limit)
+	tile.Attainment, err = ReduceLaneLimit(tile.Attainment, start, end, target, "attainment", limit)
 	if err != nil {
 		return tile, err
 	}
-	tile.Budget, err = reduceRetainedLaneLimit(tile.Budget, start, end, target, "budget", limit)
+	tile.Budget, err = ReduceLaneLimit(tile.Budget, start, end, target, "budget", limit)
 	if err != nil {
 		return tile, err
 	}
-	tile.Burn1h, err = reduceRetainedLaneLimit(tile.Burn1h, start, end, target, "burn", limit)
+	tile.Burn1h, err = ReduceLaneLimit(tile.Burn1h, start, end, target, "burn", limit)
 	if err != nil {
 		return tile, err
 	}
-	tile.Burn6h, err = reduceRetainedLaneLimit(tile.Burn6h, start, end, target, "burn", limit)
+	tile.Burn6h, err = ReduceLaneLimit(tile.Burn6h, start, end, target, "burn", limit)
 	return tile, err
 }
 
 // At a fixed target, attainment and remaining budget increase together, while
 // burn decreases. Their exact extrema need only the unrounded attainment ratio.
-func retainedExtremumKey(sample api.SloOperationalSample, metric string) (*big.Rat, error) {
+func ExtremumKey(sample Sample, metric string) (*big.Rat, error) {
 	if sample.Good == nil && sample.Total == nil {
 		return nil, nil
 	}
@@ -126,22 +129,22 @@ func retainedExtremumKey(sample api.SloOperationalSample, metric string) (*big.R
 
 // Keep exact extrema and both sides of quality changes; page boundaries never
 // participate in selecting the points retained by a stable tile.
-func reduceRetainedLane(samples []api.SloOperationalSample, start, end time.Time, target, metric string) ([]api.SloOperationalSample, error) {
-	return reduceRetainedLaneLimit(samples, start, end, target, metric, sloOperationalSeriesLimit)
+func ReduceLane(samples []Sample, start, end time.Time, target, metric string) ([]Sample, error) {
+	return ReduceLaneLimit(samples, start, end, target, metric, SeriesLimit)
 }
 
-func reduceRetainedLaneLimit(samples []api.SloOperationalSample, start, end time.Time, target, metric string, limit int) ([]api.SloOperationalSample, error) {
-	return reduceRetainedLaneWithKey(samples, start, end, target, limit, func(_ int, sample api.SloOperationalSample) (*big.Rat, error) {
-		return retainedExtremumKey(sample, metric)
+func ReduceLaneLimit(samples []Sample, start, end time.Time, target, metric string, limit int) ([]Sample, error) {
+	return ReduceLaneWithKey(samples, start, end, target, limit, func(_ int, sample Sample) (*big.Rat, error) {
+		return ExtremumKey(sample, metric)
 	})
 }
 
-func reduceRetainedLaneWithKey(samples []api.SloOperationalSample, start, end time.Time, target string, limit int, key func(int, api.SloOperationalSample) (*big.Rat, error)) ([]api.SloOperationalSample, error) {
+func ReduceLaneWithKey(samples []Sample, start, end time.Time, target string, limit int, key func(int, Sample) (*big.Rat, error)) ([]Sample, error) {
 	if !start.Before(end) {
-		return nil, ErrOperationalRange
+		return nil, ErrRange
 	}
 	if len(samples) == 0 {
-		return []api.SloOperationalSample{}, nil
+		return []Sample{}, nil
 	}
 	if _, err := slo.CalculateOccurrences("0", "1", target, false); err != nil {
 		return nil, err
@@ -176,14 +179,14 @@ func reduceRetainedLaneWithKey(samples []api.SloOperationalSample, start, end ti
 	if minimum >= 0 {
 		selected[minimum], selected[maximum] = true, true
 	}
-	var coverage *api.SloDisplayCoverage
+	var coverage *DisplayCoverage
 	coarse := len(selected) > limit
 	for _, sample := range samples {
 		coarse = coarse || sample.DisplayCoverage != nil
 	}
 	if coarse {
 		var err error
-		coverage, err = retainedDisplayCoverage(samples)
+		coverage, err = Coverage(samples)
 		if err != nil {
 			return nil, err
 		}
@@ -194,17 +197,17 @@ func reduceRetainedLaneWithKey(samples []api.SloOperationalSample, start, end ti
 			selected[minimum], selected[maximum] = true, true
 		}
 	}
-	result := make([]api.SloOperationalSample, 0, len(selected))
+	result := make([]Sample, 0, len(selected))
 	for index, sample := range samples {
 		if !selected[index] {
 			continue
 		}
 		sample.BucketStart, sample.BucketEnd = start, end
 		sample.DisplayCoverage = coverage
-		sample.RetainedExtrema = []api.SloOperationalSampleRetainedExtrema{}
+		sample.RetainedExtrema = []Extremum{}
 		for _, mark := range []struct {
 			index int
-			name  api.SloOperationalSampleRetainedExtrema
+			name  Extremum
 		}{{0, "first"}, {len(samples) - 1, "last"}, {minimum, "minimum"}, {maximum, "maximum"}} {
 			if mark.index == index {
 				sample.RetainedExtrema = append(sample.RetainedExtrema, mark.name)
@@ -216,12 +219,12 @@ func reduceRetainedLaneWithKey(samples []api.SloOperationalSample, start, end ti
 }
 
 // Presence survives repeated reduction; reduced samples cannot establish counts.
-func retainedDisplayCoverage(samples []api.SloOperationalSample) (*api.SloDisplayCoverage, error) {
-	coverage := &api.SloDisplayCoverage{}
+func Coverage(samples []Sample) (*DisplayCoverage, error) {
+	coverage := &DisplayCoverage{}
 	for _, sample := range samples {
-		states := []api.SloDisplayCoverageStates{api.SloDisplayCoverageStates(sample.State)}
-		qualities := []api.SloDisplayCoverageQualityStates{api.SloDisplayCoverageQualityStates(sample.Quality.State)}
-		freshness := []api.SloDisplayCoverageFreshness{api.SloDisplayCoverageFreshness(sample.Quality.Freshness)}
+		states := []string{string(sample.State)}
+		qualities := []string{string(sample.Quality.State)}
+		freshness := []string{string(sample.Quality.Freshness)}
 		if sample.DisplayCoverage != nil {
 			stored := sample.DisplayCoverage
 			if len(stored.States) == 0 || len(stored.States) > 9 || len(stored.QualityStates) == 0 || len(stored.QualityStates) > 9 || len(stored.Freshness) == 0 || len(stored.Freshness) > 3 ||
@@ -233,7 +236,7 @@ func retainedDisplayCoverage(samples []api.SloOperationalSample) (*api.SloDispla
 			freshness = append(freshness, sample.DisplayCoverage.Freshness...)
 		}
 		for _, state := range states {
-			if !api.SloOperationalSampleState(state).Valid() {
+			if !SampleState(state).Valid() {
 				return nil, slo.ErrOperationalFacts
 			}
 			if !slices.Contains(coverage.States, state) {
@@ -241,7 +244,7 @@ func retainedDisplayCoverage(samples []api.SloOperationalSample) (*api.SloDispla
 			}
 		}
 		for _, quality := range qualities {
-			if !api.SloOperationalQualityState(quality).Valid() {
+			if !QualityState(quality).Valid() {
 				return nil, slo.ErrOperationalFacts
 			}
 			if !slices.Contains(coverage.QualityStates, quality) {
@@ -249,7 +252,7 @@ func retainedDisplayCoverage(samples []api.SloOperationalSample) (*api.SloDispla
 			}
 		}
 		for _, state := range freshness {
-			if !api.SloOperationalQualityFreshness(state).Valid() {
+			if !QualityFreshness(state).Valid() {
 				return nil, slo.ErrOperationalFacts
 			}
 			if !slices.Contains(coverage.Freshness, state) {
@@ -258,4 +261,61 @@ func retainedDisplayCoverage(samples []api.SloOperationalSample) (*api.SloDispla
 		}
 	}
 	return coverage, nil
+}
+
+var ErrRangeDense = errors.New("storage: operational range too dense")
+
+func ReduceDisplay(samples []Sample, start, end time.Time, target, metric string, buckets int) ([]Sample, error) {
+	result, err := ReduceDisplayLimit(samples, start, end, target, metric, buckets, SeriesLimit)
+	if errors.Is(err, ErrRangeDense) && buckets > 0 {
+		return ReduceDisplayLimit(samples, start, end, target, metric, buckets, 4)
+	}
+	return result, err
+}
+
+func ReduceDisplayLimit(samples []Sample, start, end time.Time, target, metric string, buckets, perBucketLimit int) ([]Sample, error) {
+	if len(samples) == 0 {
+		return []Sample{}, nil
+	}
+	if buckets <= 0 {
+		return nil, ErrRangeDense
+	}
+	result := make([]Sample, 0, min(len(samples), SeriesLimit))
+	width := DisplayWidth(start, end, buckets)
+	for first := 0; first < len(samples); {
+		bucketStart := samples[first].EvaluationAt.Add(-time.Microsecond).Truncate(width)
+		if samples[first].EvaluationAt.Equal(start) {
+			bucketStart = start.Truncate(width)
+		}
+		from, to := bucketStart, bucketStart.Add(width)
+		if start.After(from) {
+			from = start
+		}
+		if end.Before(to) {
+			to = end
+		}
+		last := first + 1
+		for last < len(samples) && !samples[last].EvaluationAt.After(to) {
+			last++
+		}
+		selected, err := ReduceLaneLimit(samples[first:last], from, to, target, metric, perBucketLimit)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, selected...)
+		if len(result) > SeriesLimit {
+			return nil, ErrRangeDense
+		}
+		first = last
+	}
+	return result, nil
+}
+
+func DisplayWidth(start, end time.Time, buckets int) time.Duration {
+	grid := time.Hour
+	if end.Sub(start) > 28*24*time.Hour {
+		grid = 24 * time.Hour
+	}
+	ticks := (end.Sub(start.Truncate(grid)) + grid - 1) / grid
+	return max(1, (ticks+time.Duration(buckets)-1)/time.Duration(buckets)) * grid
 }
