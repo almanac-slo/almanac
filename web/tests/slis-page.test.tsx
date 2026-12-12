@@ -107,7 +107,7 @@ describe('SLI page', () => {
     expect(await screen.findByRole('button', { name: 'New SLI' })).toBeVisible();
   });
 
-  it('returns to the filtered list and cancels unfinished detail history', async () => {
+  it.each(['initial', 'pagination'])('returns to the filtered list and cancels unfinished detail history (%s)', async phase => {
     const list = '/slis?q=success&page_size=10';
     history.replaceState({}, '', list);
     const pending = deferredResponse();
@@ -116,6 +116,9 @@ describe('SLI page', () => {
       const url = String(input);
       if (url.startsWith('/api/v1/datasources')) return response({ items: [source()], next_cursor: '' });
       if (url.includes('/observations')) {
+        if (phase === 'pagination' && !url.includes('cursor=')) {
+          return response({ ...historyPage([sli().latest_observation]), next_cursor: 'next' });
+        }
         signal = init?.signal;
         return pending.promise;
       }
@@ -126,6 +129,11 @@ describe('SLI page', () => {
     await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Sort by' }), 'name');
     const row = await screen.findByRole('link', { name: 'Request success' });
     act(() => { history.pushState({}, '', row.getAttribute('href')!); window.dispatchEvent(new PopStateEvent('popstate')); });
+    if (phase === 'pagination') {
+      await screen.findByRole('heading', { name: 'Measurements' });
+      (document.getElementById('sli-intervals') as HTMLDetailsElement).open = true;
+      await userEvent.click(await screen.findByRole('button', { name: 'Load more intervals' }));
+    }
     await waitFor(() => expect(signal?.aborted).toBe(false));
     const back = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'SLIs' });
     expect(back).toHaveAttribute('href', list);
@@ -243,6 +251,55 @@ describe('SLI page', () => {
     if (order === 'refresh-first') await act(async () => initial.resolve(response(historyPage([]))));
     expectObservedHistory();
     expect(screen.queryByText('Refreshing observation history')).not.toBeInTheDocument();
+  });
+
+  it('restores the chosen range only for the same SLI', async () => {
+    const otherID = 'c2e0739a-3c86-4a7f-b7e5-c15e9626e71c';
+    history.replaceState({}, '', `/slis/${sliID}`);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/observations')) return response(historyPage([]));
+      if (url.includes('/measurements')) return response({ bucket_seconds: 10800, buckets: [] });
+      if (url.startsWith('/api/v1/datasources')) return response({ items: [source()], next_cursor: '' });
+      if (url.startsWith('/api/v1/slis?')) return response({ items: [sli()], next_cursor: '' });
+      const id = url.includes(otherID) ? otherID : sliID;
+      return response({ ...sli(), id }, 200, { ETag: `"sli:${id}:2"` });
+    }));
+    const visit = (path: string) => act(() => {
+      history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    render(<SlisPage context={editor} />);
+    await userEvent.click(await screen.findByRole('radio', { name: '30d' }));
+    visit('/slis');
+    await screen.findByRole('link', { name: 'Request success' });
+    visit(`/slis/${sliID}`);
+    expect(await screen.findByRole('radio', { name: '30d' })).toBeChecked();
+    visit(`/slis/${otherID}`);
+    expect(await screen.findByRole('radio', { name: '1h' })).toBeChecked();
+  });
+
+  it('keeps refreshed objectives when the initial projection finishes last', async () => {
+    history.replaceState({}, '', `/slis/${sliID}`);
+    const initial = deferredResponse();
+    let reads = 0;
+    const objective = { id: 'c2e0739a-3c86-4a7f-b7e5-c15e9626e71c', name: 'availability', display_name: 'New objective' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/observations')) return response(historyPage([]));
+      if (url.startsWith('/api/v1/datasources')) return response({ items: [source()], next_cursor: '' });
+      if (url.startsWith('/api/v1/slos/')) return response({}, 503);
+      if (url.startsWith('/api/v1/slis?')) {
+        if (++reads === 1) return initial.promise;
+        return response({ items: [{ ...sli(), linked_slos: { items: [objective], total_count: 1 } }], next_cursor: '' });
+      }
+      return response(sli(), 200, { ETag: `"sli:${sliID}:2"` });
+    }));
+    render(<SlisPage context={editor} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh SLI' }));
+    await screen.findByRole('link', { name: 'New objective' });
+    await act(async () => initial.resolve(response({ items: [sli()], next_cursor: '' })));
+    expect(screen.getByRole('link', { name: 'New objective' })).toBeVisible();
   });
 
   it('retains loaded history while a refresh is pending', async () => {
@@ -637,12 +694,13 @@ describe('SLI page', () => {
     const other = { ...sli(), id: otherID, name: 'checkout', display_name: 'Checkout' };
     let resolveOld!: (value: Response) => void;
     let reads = 0;
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    let refreshSignal: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/observations')) return response(historyPage([]));
       if (url.startsWith('/api/v1/datasources')) return response({ items: [source()], next_cursor: '' });
       if (url === `/api/v1/slis/${otherID}`) return response(other, 200, { ETag: `"sli:${otherID}:2"` });
-      if (url === `/api/v1/slis/${sliID}` && ++reads > 1) return new Promise<Response>((resolve) => { resolveOld = resolve; });
+      if (url === `/api/v1/slis/${sliID}` && ++reads > 1) return new Promise<Response>((resolve) => { refreshSignal = init?.signal; resolveOld = resolve; });
       return response(sli(), 200, { ETag: `"sli:${sliID}:2"` });
     }));
     const user = userEvent.setup();
@@ -652,6 +710,7 @@ describe('SLI page', () => {
     await waitFor(() => expect(reads).toBe(2));
     act(() => { history.pushState({}, '', `/slis/${otherID}`); window.dispatchEvent(new PopStateEvent('popstate')); });
     expect(await screen.findByRole('heading', { name: 'Checkout' })).toBeVisible();
+    expect(refreshSignal?.aborted).toBe(true);
     await act(async () => { resolveOld(response(sli(), 200, { ETag: `"sli:${sliID}:2"` })); });
     expect(screen.getByRole('heading', { name: 'Checkout' })).toBeVisible();
   });
