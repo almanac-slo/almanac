@@ -424,6 +424,46 @@ func (q *Queries) ListAgentDatasourceDependencies(ctx context.Context, arg ListA
 	return items, nil
 }
 
+const listDatasourceReassignments = `-- name: ListDatasourceReassignments :many
+SELECT datasource_id, source_agent_id, target_agent_id, requested_at, authority_expires_at, removal_revision, source_config_version, uses_v2_removal, drained_at, retry_at, state, actor_id, request_id, target_configuration_revision FROM public.almanac_datasource_reassignments
+WHERE datasource_id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListDatasourceReassignments(ctx context.Context, datasourceIds []pgtype.UUID) ([]AlmanacDatasourceReassignment, error) {
+	rows, err := q.db.Query(ctx, listDatasourceReassignments, datasourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AlmanacDatasourceReassignment{}
+	for rows.Next() {
+		var i AlmanacDatasourceReassignment
+		if err := rows.Scan(
+			&i.DatasourceID,
+			&i.SourceAgentID,
+			&i.TargetAgentID,
+			&i.RequestedAt,
+			&i.AuthorityExpiresAt,
+			&i.RemovalRevision,
+			&i.SourceConfigVersion,
+			&i.UsesV2Removal,
+			&i.DrainedAt,
+			&i.RetryAt,
+			&i.State,
+			&i.ActorID,
+			&i.RequestID,
+			&i.TargetConfigurationRevision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDatasourceSliMeasurements = `-- name: ListDatasourceSliMeasurements :many
 SELECT m.sli_id, m.revision, m.agent_id, m.effective_from, m.activated_at
 FROM public.almanac_sli_measurements m JOIN public.almanac_slis s ON s.id = m.sli_id AND s.measurement_revision = m.revision

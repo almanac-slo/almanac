@@ -927,13 +927,13 @@ func buildDatasourceConfigurationSnapshot(ctx context.Context, queries *dbgen.Qu
 	if err != nil {
 		return nil, operationError(ctx, "storage: agent datasource configuration read failed", err)
 	}
+	moves, err := datasourceReassignments(ctx, queries, rows)
+	if err != nil {
+		return nil, err
+	}
 	assignments := make([]agentprotocol.DatasourceAssignment, 0, len(rows))
 	for _, row := range rows {
-		transition, transitionErr := queries.GetDatasourceReassignment(ctx, row.ID)
-		if transitionErr != nil && !errors.Is(transitionErr, pgx.ErrNoRows) {
-			return nil, transitionErr
-		}
-		if transitionErr == nil && transition.SourceAgentID == agentID {
+		if transition, ok := moves[row.ID]; ok && transition.SourceAgentID == agentID {
 			if transition.UsesV2Removal {
 				continue
 			}

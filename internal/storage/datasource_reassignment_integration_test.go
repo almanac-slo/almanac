@@ -39,6 +39,28 @@ func TestIntegrationReassignmentRetryPaginationDoesNotStarveLaterMoves(t *testin
 			t.Fatal(err)
 		}
 	}
+	proof := DatasourceProof{SessionVerifier: f.verifier}
+	clock := func() time.Time { return now }
+	runtime, queries := tracedRuntime(t, f.databaseURL, InteractiveTraffic)
+	ctx := runtime.Bind(t.Context())
+	page, err := ListDatasources(ctx, f.databaseURL, proof, 50, "", true, clock)
+	if err != nil || len(page.Items) != 50 || page.NextCursor == "" {
+		t.Fatalf("datasource page: %d items, %v", len(page.Items), err)
+	}
+	deps, err := ListAgentDatasourceDependencies(ctx, f.databaseURL, proof, target.Agent.ID, 50, "", clock)
+	if err != nil || len(deps.Items) != 50 || deps.NextCursor == "" {
+		t.Fatalf("target dependencies: %d items, %v", len(deps.Items), err)
+	}
+	if reads := queries.reassignmentReads.Load(); reads != 2 {
+		t.Fatalf("two 50-row pages made %d reassignment queries, want one per page", reads)
+	}
+	for i, item := range page.Items {
+		dep := deps.Items[i]
+		if item.ID != dep.ID || item.Reassignment == nil || item.Reassignment.TargetAgentID != target.Agent.ID ||
+			dep.Reassignment == nil || dep.Reassignment.SourceAgentID != source.Agent.ID || item.Usage == nil || dep.Usage != nil {
+			t.Fatalf("inconsistent reassignment on row %d", i)
+		}
+	}
 	q := dbgen.New(conn)
 	if err := q.SetAgentHandoffConfiguration(t.Context(), dbgen.SetAgentHandoffConfigurationParams{AgentID: mustPGUUID(source.Agent.ID), Revision: 1}); err != nil {
 		t.Fatal(err)
