@@ -29,39 +29,40 @@ type AlertMaintenanceSuppressionPage struct {
 }
 
 func ListAlertMaintenanceSuppressions(ctx context.Context, databaseURL string, input ListAlertMaintenanceSuppressionsInput) (AlertMaintenanceSuppressionPage, error) {
-	page := AlertMaintenanceSuppressionPage{Items: []AlertMaintenanceSuppressionRecord{}}
+	empty := AlertMaintenanceSuppressionPage{Items: []AlertMaintenanceSuppressionRecord{}}
 	id, valid := canonicalUUID(input.ID)
 	if !valid || input.Revision < 1 || input.Limit < 1 || input.Limit > 200 {
-		return page, ErrAlertInvalid
+		return empty, ErrAlertInvalid
 	}
 	const kind = "alert-maintenance-suppressions"
 	filter := input.ID + ":" + strconv.FormatInt(input.Revision, 10)
 	cursor, err := decodeAlertReadCursor(input.Cursor, kind, filter)
 	if err != nil {
-		return page, err
+		return empty, err
 	}
 	var after pgtype.Timestamptz
 	if input.Cursor != "" {
 		cutoff := time.UnixMicro(cursor.Time).UTC()
 		if cutoff.Year() < 1970 || cutoff.Year() > 9999 {
-			return page, ErrAlertInvalid
+			return empty, ErrAlertInvalid
 		}
 		after = timestamp(cutoff)
 	}
-	err = alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertMaintenanceSuppressionPage, error) {
+		page := empty
 		exists, err := q.AlertPolicyRevisionExists(ctx, dbgen.AlertPolicyRevisionExistsParams{PolicyID: id, Revision: input.Revision})
 		if err != nil {
-			return err
+			return page, err
 		}
 		if !exists {
-			return ErrAlertNotFound
+			return page, ErrAlertNotFound
 		}
 		const scanLimit = 500
 		rows, err := q.ScanAlertMaintenanceSuppressions(ctx, dbgen.ScanAlertMaintenanceSuppressionsParams{
 			PolicyID: id, Revision: input.Revision, AfterCutoff: after, ScanLimit: scanLimit + 1,
 		})
 		if err != nil {
-			return err
+			return page, err
 		}
 		consumed := 0
 		for _, row := range rows[:min(len(rows), scanLimit)] {
@@ -76,12 +77,12 @@ func ListAlertMaintenanceSuppressions(ctx context.Context, databaseURL string, i
 				EvaluationID: row.ID.String(), Cutoff: row.EffectiveCutoff.Time.UTC(), ScheduledAt: row.ScheduledAt.Time.UTC(), CommittedAt: row.CommittedAt.Time.UTC(),
 			}
 			if err := unmarshalAlertData([]byte(row.Suppression), &item.Suppression); err != nil {
-				return err
+				return page, err
 			}
 			coverage := item.Suppression
 			if !canonicalUUIDCheck(coverage.WindowID) || coverage.Revision <= 0 || !coverage.OpeningSuppressed ||
 				item.Cutoff.Before(coverage.Start) || !item.Cutoff.Before(coverage.End) {
-				return ErrAlertInvalid
+				return page, ErrAlertInvalid
 			}
 			page.Items = append(page.Items, item)
 		}
@@ -91,10 +92,6 @@ func ListAlertMaintenanceSuppressions(ctx context.Context, databaseURL string, i
 				Version: 1, Kind: kind, Filter: filter, ID: last.ID.String(), Time: last.EffectiveCutoff.Time.UnixMicro(),
 			})
 		}
-		return err
+		return page, err
 	})
-	if err != nil {
-		return AlertMaintenanceSuppressionPage{}, err
-	}
-	return page, nil
 }

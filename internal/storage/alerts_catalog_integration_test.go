@@ -375,3 +375,16 @@ func TestIntegrationAlertCatalogReadAuthority(t *testing.T) {
 		t.Fatalf("revoked session received policy catalogue: %+v %v", saved, err)
 	}
 }
+
+func TestIntegrationAlertPolicyDetailConcurrentSessionTouch(t *testing.T) {
+	t.Parallel()
+	f := newAlertTestFixture(t)
+	id := f.policy(t, "Concurrent policy detail")
+	input := ReadAlertInput{Runtime: f.runtime, Proof: alertManagementCommand(f, "policy-detail").Proof, Now: f.clock, ID: id}
+	policy, err := readDuringSessionTouch(t, f.selfHealFixture, input.Proof, func() (AlertPolicyRecord, error) {
+		return ReadAlertPolicy(t.Context(), f.f.databaseURL, input)
+	})
+	if err != nil || policy.ID != id {
+		t.Fatalf("policy after concurrent session touch: %s, %v", policy.ID, err)
+	}
+}

@@ -156,59 +156,60 @@ func alertCatalogFilter(input ListAlertsInput) (dbgen.CountAlertCatalogParams, s
 }
 
 func ListAlerts(ctx context.Context, databaseURL string, input ListAlertsInput) (AlertPage, error) {
-	page := AlertPage{Items: []AlertCatalogItem{}, Groups: []AlertGroup{}}
+	empty := AlertPage{Items: []AlertCatalogItem{}, Groups: []AlertGroup{}}
 	filter, identity, err := alertCatalogFilter(input)
 	if err != nil {
-		return page, fmt.Errorf("storage: alert catalogue filter: %w", err)
+		return empty, fmt.Errorf("storage: alert catalogue filter: %w", err)
 	}
 	cursor, err := decodeAlertReadCursor(input.Cursor, "alerts", identity)
 	if err != nil {
-		return page, fmt.Errorf("storage: alert catalogue cursor: %w", err)
+		return empty, fmt.Errorf("storage: alert catalogue cursor: %w", err)
 	}
 	groupValid := canonicalUUIDCheck(cursor.Group)
 	if input.GroupBy == "none" {
 		groupValid = cursor.Group == "00000000-0000-0000-0000-000000000000"
 	}
 	if input.Cursor != "" && (!groupValid || cursor.Priority < 0 || cursor.Priority > 2 || input.Sort == "newest" && cursor.Priority != 0) {
-		return page, fmt.Errorf("storage: alert catalogue cursor values: %w", ErrAlertInvalid)
+		return empty, fmt.Errorf("storage: alert catalogue cursor values: %w", ErrAlertInvalid)
 	}
-	read := func(q *dbgen.Queries, _ string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertPage, error) {
+		page := empty
 		readAsOf := normalizedAgentNow(input.Now)
 		if readAsOf.IsZero() {
-			return ErrAlertInvalid
+			return page, ErrAlertInvalid
 		}
 		filter.ReadAsOf = timestamp(readAsOf)
 		var err error
 		page.Total, err = q.CountAlertCatalog(ctx, filter)
 		if err != nil {
-			return err
+			return page, err
 		}
 		rows, err := q.ListAlertCatalog(ctx, dbgen.ListAlertCatalogParams{GroupSlo: input.GroupBy == "slo", SortSeverity: input.Sort == "severity", States: filter.States, Severities: filter.Severities, SloID: filter.SloID, ServiceID: filter.ServiceID, Search: filter.Search, EvidenceFilter: filter.EvidenceFilter, MinimumDurationSeconds: filter.MinimumDurationSeconds, ReadAsOf: filter.ReadAsOf, HasCursor: input.Cursor != "", AfterGroup: uuidOrZero(cursor.Group), AfterPriority: cursor.Priority, AfterTime: cursor.Time, AfterID: uuidOrZero(cursor.ID), PageLimit: int32(input.Limit + 1)})
 		if err != nil {
-			return err
+			return page, err
 		}
 		var groupIDs []pgtype.UUID
 		for _, row := range rows[:min(input.Limit, len(rows))] {
 			var occurrence alert.Occurrence
 			if err := unmarshalAlertData(row.Payload, &occurrence); err != nil {
-				return err
+				return page, err
 			}
 			if occurrence.ID != row.ID.String() || occurrence.PolicyID != row.PolicyID.String() || occurrence.Revision != row.Revision || string(occurrence.State) != row.State {
-				return fmt.Errorf("storage: alert catalogue occurrence identity mismatch: %w", ErrAlertInvalid)
+				return page, fmt.Errorf("storage: alert catalogue occurrence identity mismatch: %w", ErrAlertInvalid)
 			}
 			var original AlertOriginalPolicy
 			if err := unmarshalAlertData(row.PolicySnapshot, &original); err != nil {
-				return err
+				return page, err
 			}
 			var saved struct {
 				FormatVersion int
 				Evaluation    alert.Evaluation
 			}
 			if err := unmarshalAlertData(row.Evidence, &saved); err != nil {
-				return err
+				return page, err
 			}
 			if saved.FormatVersion != 1 || saved.Evaluation.PolicyID != occurrence.PolicyID || saved.Evaluation.Revision != occurrence.Revision || saved.Evaluation.Snapshot != occurrence.LatestSnapshot {
-				return fmt.Errorf("storage: alert catalogue evidence identity mismatch: %w", ErrAlertInvalid)
+				return page, fmt.Errorf("storage: alert catalogue evidence identity mismatch: %w", ErrAlertInvalid)
 			}
 			processing := alertProcessingRecord(dbgen.AlmanacAlertCursor{PolicyID: row.PolicyID, Revision: row.Revision, Schedulable: row.Schedulable, NextScheduledAt: row.NextScheduledAt, AvailableAt: row.AvailableAt, PendingCutoff: row.PendingCutoff, LastCutoff: row.LastCutoff, LastEvaluationID: row.LastEvaluationID, WaitingReason: row.WaitingReason, FailureAttempts: row.FailureAttempts, Exhausted: row.Exhausted}, readAsOf)
 			page.Items = append(page.Items, AlertCatalogItem{Alert: AlertRecord{Occurrence: occurrence, Version: row.Version, Sequence: row.TransitionSequence, OriginalPolicy: original}, PolicyName: row.PolicyName, Severity: row.Severity, SLOID: row.SloID.String(), SLOName: row.SloName, ServiceID: row.ServiceID.String(), ServiceName: row.ServiceName, EvaluationID: row.EvaluationID.String(), Evaluation: saved.Evaluation, ScheduledAt: row.ScheduledAt.Time.UTC(), CommittedAt: row.CommittedAt.Time.UTC(), Processing: processing})
@@ -219,7 +220,7 @@ func ListAlerts(ctx context.Context, databaseURL string, input ListAlertsInput) 
 		if input.GroupBy == "slo" && len(groupIDs) > 0 {
 			groups, err := q.GroupAlertCatalog(ctx, dbgen.GroupAlertCatalogParams{States: filter.States, Severities: filter.Severities, SloID: filter.SloID, ServiceID: filter.ServiceID, Search: filter.Search, EvidenceFilter: filter.EvidenceFilter, MinimumDurationSeconds: filter.MinimumDurationSeconds, ReadAsOf: filter.ReadAsOf, PageSlos: groupIDs})
 			if err != nil {
-				return err
+				return page, err
 			}
 			for _, group := range groups {
 				page.Groups = append(page.Groups, AlertGroup{SLOID: group.SloID.String(), SLOName: group.SloName, Total: group.Total, Firing: group.Firing})
@@ -229,17 +230,8 @@ func ListAlerts(ctx context.Context, databaseURL string, input ListAlertsInput) 
 			last := rows[input.Limit-1]
 			page.NextCursor, err = encodeAlertReadCursor(alertReadCursor{Version: 1, Kind: "alerts", Filter: identity, Group: last.GroupKey.String(), Priority: last.PriorityKey, Time: last.TimeKey, ID: last.ID.String()})
 		}
-		return err
-	}
-	// A concurrent session touch can invalidate the repeatable-read snapshot.
-	err = retryOperationalRead(ctx, func() error {
-		page = AlertPage{Items: []AlertCatalogItem{}, Groups: []AlertGroup{}}
-		return alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, read)
+		return page, err
 	})
-	if err != nil {
-		return AlertPage{}, err
-	}
-	return page, nil
 }
 
 type AlertProcessingRecord struct {
@@ -270,22 +262,18 @@ func alertProcessingRecord(row dbgen.AlmanacAlertCursor, now time.Time) AlertPro
 	return result
 }
 func ReadAlertProcessing(ctx context.Context, databaseURL string, input ReadAlertInput) (AlertProcessingRecord, error) {
-	var result AlertProcessingRecord
-	err := alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertProcessingRecord, error) {
+		var result AlertProcessingRecord
 		policy, err := readAlertPolicyRecord(ctx, q, input.ID)
 		if err != nil {
-			return err
+			return result, err
 		}
 		id, _ := canonicalUUID(policy.ID)
 		row, err := q.ReadAlertCursor(ctx, dbgen.ReadAlertCursorParams{PolicyID: id, Revision: policy.EvaluationRevision})
 		if err != nil {
-			return err
+			return result, err
 		}
 		result = alertProcessingRecord(row, normalizedAgentNow(input.Now))
-		return nil
+		return result, nil
 	})
-	if err != nil {
-		return AlertProcessingRecord{}, err
-	}
-	return result, nil
 }
