@@ -172,7 +172,7 @@ func ListAlerts(ctx context.Context, databaseURL string, input ListAlertsInput) 
 	if input.Cursor != "" && (!groupValid || cursor.Priority < 0 || cursor.Priority > 2 || input.Sort == "newest" && cursor.Priority != 0) {
 		return page, fmt.Errorf("storage: alert catalogue cursor values: %w", ErrAlertInvalid)
 	}
-	err = alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
+	read := func(q *dbgen.Queries, _ string) error {
 		readAsOf := normalizedAgentNow(input.Now)
 		if readAsOf.IsZero() {
 			return ErrAlertInvalid
@@ -230,6 +230,11 @@ func ListAlerts(ctx context.Context, databaseURL string, input ListAlertsInput) 
 			page.NextCursor, err = encodeAlertReadCursor(alertReadCursor{Version: 1, Kind: "alerts", Filter: identity, Group: last.GroupKey.String(), Priority: last.PriorityKey, Time: last.TimeKey, ID: last.ID.String()})
 		}
 		return err
+	}
+	// A concurrent session touch can invalidate the repeatable-read snapshot.
+	err = retryOperationalRead(ctx, func() error {
+		page = AlertPage{Items: []AlertCatalogItem{}, Groups: []AlertGroup{}}
+		return alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, read)
 	})
 	if err != nil {
 		return AlertPage{}, err
