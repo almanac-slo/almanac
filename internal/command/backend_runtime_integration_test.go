@@ -966,7 +966,7 @@ func TestIntegrationExecutableWeakAndUnsafeCredentialsFailClosed(t *testing.T) {
 			if response.StatusCode != http.StatusServiceUnavailable || len(response.Header.Values("Set-Cookie")) != 0 || len(response.Header.Get("X-Request-ID")) != 32 {
 				t.Fatal("invalid initial credentials did not fail authentication safely")
 			}
-			state, err := storage.ReadInitialOwnerState(t.Context(), databaseURL)
+			state, err := storage.ReadInitialOwnerState(t.Context(), databaseURL, nil)
 			if err != nil || state.Provisioned {
 				t.Fatal("invalid credentials partially provisioned the initial owner")
 			}
@@ -1010,7 +1010,7 @@ func TestIntegrationExecutableWeakAndUnsafeCredentialsFailClosed(t *testing.T) {
 		_ = corrected.Process.Kill()
 		t.Fatal("corrected initial credentials did not provision successfully on restart")
 	}
-	state, err := storage.ReadInitialOwnerState(t.Context(), databaseURL)
+	state, err := storage.ReadInitialOwnerState(t.Context(), databaseURL, nil)
 	if err != nil || !state.Provisioned {
 		t.Fatal("corrected restart did not provision the initial owner")
 	}

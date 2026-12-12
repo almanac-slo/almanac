@@ -20,7 +20,7 @@ func TestIntegrationAgentRuntimeExplanationReflectsAssignment(t *testing.T) {
 	credential, created := createOwnershipAgent(t, f, "runtime-assignment")
 	clock := func() time.Time { return f.base.Add(5 * time.Second) }
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: []byte(`[{"provider":"prometheus","configuration_formats":["prometheus-http-v1"],"operations":["collect","connection_test","query_preview"]}]`)}
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, credential.ID, credential.Verifier, ownershipVerifier(ownershipBytes(32, 79)), hello, clock); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, credential.ID, credential.Verifier, ownershipVerifier(ownershipBytes(32, 79)), hello, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	input := AgentReadInput{SessionVerifier: f.verifier, AgentID: created.Agent.ID, Now: clock}
@@ -50,7 +50,7 @@ func TestIntegrationAgentOwnershipAndEmptyExecutionGrantCommitTogether(t *testin
 	now := f.base.Add(4 * time.Second)
 	clock := func() time.Time { return now }
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "1.0.0", Capabilities: []byte(`[]`)}
-	first, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), hello, clock)
+	first, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), hello, clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestIntegrationAgentOwnershipAndEmptyExecutionGrantCommitTogether(t *testin
 		t.Fatalf("initial execution state = %+v", first)
 	}
 	if err := RecordAgentConfigurationFailed(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), first.Generation, 1, "unsafe_detail", clock); !errors.Is(err, ErrAgentOwnershipInput) {
+		ownershipVerifier(proof), first.Generation, 1, "unsafe_detail", clock, nil); !errors.Is(err, ErrAgentOwnershipInput) {
 		t.Fatalf("unsafe configuration failure code error = %v", err)
 	}
 	var snapshot agentprotocol.ConfigurationSnapshot
@@ -78,11 +78,11 @@ func TestIntegrationAgentOwnershipAndEmptyExecutionGrantCommitTogether(t *testin
 		t.Fatalf("durable owner/grant/config counts = %d/%d/%d", ownerCount, grantCount, configCount)
 	}
 	if err := RecordAgentConfigurationFailed(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), first.Generation+1, 1, "apply_failed", clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(proof), first.Generation+1, 1, "apply_failed", clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("stale-generation configuration failure error = %v", err)
 	}
 	if err := RecordAgentConfigurationFailed(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), first.Generation, 1, "apply_failed", clock); err != nil {
+		ownershipVerifier(proof), first.Generation, 1, "apply_failed", clock, nil); err != nil {
 		t.Fatalf("record valid configuration failure: %v", err)
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -96,14 +96,14 @@ func TestIntegrationAgentOwnershipAndEmptyExecutionGrantCommitTogether(t *testin
 	if !failureCode.Valid || failureCode.String != "apply_failed" || !failureRevision.Valid || failureRevision.Int64 != 1 || failureHealth != "degraded" || failureProgress != "blocked" {
 		t.Fatalf("configuration failure status = %s/%d/%s/%s", failureCode.String, failureRevision.Int64, failureHealth, failureProgress)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation+1, 1, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation+1, 1, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("stale-generation applied configuration error = %v", err)
 	}
 	nonce := ownershipNonce(72)
 	now = now.Add(10 * time.Second)
 	heartbeat := &AgentRuntimeHeartbeat{ReceivedAt: now, LeaseID: first.LeaseID, AppliedConfigurationRevision: 0,
 		SchedulerHealth: "starting", CollectionProgress: "not_started"}
-	renewed, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 0, nonce, heartbeat, clock)
+	renewed, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 0, nonce, heartbeat, clock, nil)
 	if err != nil || renewed.RenewalSequence != 1 || renewed.LeaseID == first.LeaseID || renewed.ConfigurationRevision != first.ConfigurationRevision {
 		t.Fatalf("renewed execution state = %+v, %v", renewed, err)
 	}
@@ -124,7 +124,7 @@ func TestIntegrationAgentOwnershipAndEmptyExecutionGrantCommitTogether(t *testin
 	if !failureCode.Valid || failureCode.String != "apply_failed" || !failureRevision.Valid || failureRevision.Int64 != 1 {
 		t.Fatalf("unapplied heartbeat cleared failure state %+v/%+v", failureCode, failureRevision)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, clock); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, clock, nil); err != nil {
 		t.Fatalf("record matching applied configuration: %v", err)
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -136,7 +136,7 @@ func TestIntegrationAgentOwnershipAndEmptyExecutionGrantCommitTogether(t *testin
 		t.Fatalf("successful application retained failure state %q/%d", failureCode.String, failureRevision.Int64)
 	}
 	now = renewed.IssuedAt.Add(time.Minute)
-	replay, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 0, nonce, heartbeat, clock)
+	replay, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 0, nonce, heartbeat, clock, nil)
 	if err != nil || replay.RenewalSequence != renewed.RenewalSequence || replay.LeaseID != renewed.LeaseID || !replay.IssuedAt.Equal(renewed.IssuedAt) || !replay.ExpiresAt.Equal(renewed.ExpiresAt) {
 		t.Fatalf("renewal replay = %+v, %v", replay, err)
 	}
@@ -155,17 +155,17 @@ FROM public.almanac_agent_execution_grants WHERE agent_id=$1`, created.Agent.ID,
 	}
 
 	tooEarly := &AgentRuntimeHeartbeat{ReceivedAt: renewed.IssuedAt.Add(10*time.Second - time.Microsecond), LeaseID: renewed.LeaseID, AppliedConfigurationRevision: 1, SchedulerHealth: "ready", CollectionProgress: "idle"}
-	if _, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, ownershipNonce(73), tooEarly, func() time.Time { return tooEarly.ReceivedAt }); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if _, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, ownershipNonce(73), tooEarly, func() time.Time { return tooEarly.ReceivedAt }, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("renewal before ten-second boundary error = %v", err)
 	}
 	next := &AgentRuntimeHeartbeat{ReceivedAt: renewed.IssuedAt.Add(10 * time.Second), LeaseID: renewed.LeaseID, AppliedConfigurationRevision: 1, SchedulerHealth: "ready", CollectionProgress: "idle"}
 	now = next.ReceivedAt
-	renewedAgain, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, ownershipNonce(73), next, clock)
+	renewedAgain, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, ownershipNonce(73), next, clock, nil)
 	if err != nil || renewedAgain.RenewalSequence != 2 || renewedAgain.LeaseID == renewed.LeaseID {
 		t.Fatalf("renewal at ten-second boundary = %+v, %v", renewedAgain, err)
 	}
 	if _, err := ResumeAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), first.Generation, hello, clock); err != nil {
+		ownershipVerifier(proof), first.Generation, hello, clock, nil); err != nil {
 		t.Fatalf("resume same generation after heartbeat: %v", err)
 	}
 	var status struct {
@@ -189,7 +189,7 @@ FROM public.almanac_agent_execution_grants WHERE agent_id=$1`, created.Agent.ID,
 	if !status.Heartbeat.Equal(next.ReceivedAt) || status.Applied != 1 || status.Health != "ready" || status.Progress != "idle" || grantCount != 3 || currentLeaseID != renewedAgain.LeaseID {
 		t.Fatalf("persisted applied/heartbeat status=%+v retained grants=%d current-lease-match=%t", status, grantCount, currentLeaseID == renewedAgain.LeaseID)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation+1, 1, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation+1, 1, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("stale-generation status write error = %v", err)
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -197,10 +197,10 @@ FROM public.almanac_agent_execution_grants WHERE agent_id=$1`, created.Agent.ID,
 		t.Fatal("revoke runtime test credential failed")
 	}
 	closeIntegrationConn(conn)
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, clock); !errors.Is(err, ErrInvalidAgentCredential) {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 1, clock, nil); !errors.Is(err, ErrInvalidAgentCredential) {
 		t.Fatalf("revoked-credential status write error = %v", err)
 	}
-	if _, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 2, ownershipNonce(74), next, clock); !errors.Is(err, ErrInvalidAgentCredential) {
+	if _, err := RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), first.Generation, 2, ownershipNonce(74), next, clock, nil); !errors.Is(err, ErrInvalidAgentCredential) {
 		t.Fatalf("revoked-credential heartbeat error = %v", err)
 	}
 }
@@ -218,7 +218,7 @@ func TestIntegrationAgentRuntimeGrantFailureRollsBackOwnership(t *testing.T) {
 	}
 	closeIntegrationConn(conn)
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "1.0.0", Capabilities: []byte(`[]`)}
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 81)), hello, func() time.Time { return f.base.Add(4 * time.Second) }); err == nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 81)), hello, func() time.Time { return f.base.Add(4 * time.Second) }, nil); err == nil {
 		t.Fatal("ownership acquisition with forced grant failure unexpectedly succeeded")
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -241,7 +241,7 @@ func TestIntegrationStaleHeartbeatDoesNotRegressAppliedRevision(t *testing.T) {
 	f := newAgentFixture(t)
 	issued, created := createOwnershipAgent(t, f, "stale-heartbeat")
 	now := f.base.Add(5 * time.Second)
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 54)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV2, SoftwareVersion: "test", Capabilities: []byte(`[]`)}, func() time.Time { return now }); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 54)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV2, SoftwareVersion: "test", Capabilities: []byte(`[]`)}, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	conn := integrationConnect(t, f.databaseURL)

@@ -36,11 +36,11 @@ func TestIntegrationSLIIngestionAttemptsReplayAndCanonicalConflict(t *testing.T)
 	}
 	resume := ownershipVerifier(ownershipBytes(32, 63))
 	grant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume,
-		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, clock)
+		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 1, clock); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 1, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	keyID := "c79c723a-81a2-4e0f-ae09-f2a071b2ef45"
@@ -91,7 +91,7 @@ func TestIntegrationSLIIngestionAttemptsReplayAndCanonicalConflict(t *testing.T)
 	}
 	renewedResult := make(chan error, 1)
 	go func() {
-		_, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 0, ownershipNonce(91), func() time.Time { return now.Add(10 * time.Second) })
+		_, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 0, ownershipNonce(91), func() time.Time { return now.Add(10 * time.Second) }, nil)
 		renewedResult <- err
 	}()
 	waitForAgentQueryWait(t, observer, "%FROM public.almanac_agents%")
@@ -106,16 +106,16 @@ func TestIntegrationSLIIngestionAttemptsReplayAndCanonicalConflict(t *testing.T)
 		t.Fatalf("concurrent agent renewal: %v", err)
 	}
 	record := result.record
-	page, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "", "", clock)
+	page, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "", "", clock, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != record.ID || page.Items[0].LatestObservation != nil || page.Items[0].ListProjection == nil ||
 		page.Items[0].ListProjection.DatasourceDisplayName == nil || *page.Items[0].ListProjection.DatasourceDisplayName != source.Settings.DisplayName || len(page.Items[0].ListProjection.RecentMeasurements) != 0 || len(page.Items[0].ListProjection.LinkedSLOs) != 0 {
 		t.Fatalf("new SLI list = %+v, %v", page, err)
 	}
-	filtered, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "REQUESTS", source.ID, clock)
+	filtered, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "REQUESTS", source.ID, clock, nil)
 	if err != nil || len(filtered.Items) != 1 || filtered.Items[0].ID != record.ID {
 		t.Fatalf("case-insensitive pre-pagination SLI filters = %+v, %v", filtered, err)
 	}
-	noMatch, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "missing", source.ID, clock)
+	noMatch, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "missing", source.ID, clock, nil)
 	if err != nil || len(noMatch.Items) != 0 || noMatch.NextCursor != "" {
 		t.Fatalf("nonmatching SLI filter = %+v, %v", noMatch, err)
 	}
@@ -153,17 +153,17 @@ func TestIntegrationSLIIngestionAttemptsReplayAndCanonicalConflict(t *testing.T)
 	beforeBound := item
 	beforeBound.IntervalStart = record.EffectiveFrom.Add(-15 * time.Second)
 	beforeBound.IntervalEnd = record.EffectiveFrom
-	if result, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, beforeBound, clock); err != nil || result.Status != "rejected" {
+	if result, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, beforeBound, clock, nil); err != nil || result.Status != "rejected" {
 		t.Fatalf("interval before initial validity: %+v, %v", result, err)
 	}
 	wrongSLI := item
 	wrongSLI.SLIID = uuid.NewString()
-	if _, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, wrongSLI, clock); !errors.Is(err, ErrObservationDenied) {
+	if _, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, wrongSLI, clock, nil); !errors.Is(err, ErrObservationDenied) {
 		t.Fatalf("wrong SLI authorization: %v", err)
 	}
 	fenced := item
 	fenced.SessionGeneration = "2"
-	if _, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, fenced, clock); !errors.Is(err, ErrObservationDenied) {
+	if _, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, fenced, clock, nil); !errors.Is(err, ErrObservationDenied) {
 		t.Fatalf("fenced generation authorization: %v", err)
 	}
 	// Missing canonical storage must roll back source marking and its receipt too.
@@ -173,7 +173,7 @@ func TestIntegrationSLIIngestionAttemptsReplayAndCanonicalConflict(t *testing.T)
 	}
 	missingPartition := item
 	missingPartition.Outcome = sli.ExecutionOutcome{State: sli.OutcomeObserved, GoodCount: "99", TotalCount: "100"}
-	if _, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, missingPartition, clock); err == nil {
+	if _, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, missingPartition, clock, nil); err == nil {
 		t.Fatal("missing partition accepted")
 	}
 	var committed int
@@ -192,7 +192,7 @@ func TestIntegrationSLIIngestionAttemptsReplayAndCanonicalConflict(t *testing.T)
 	}
 	ingest := func(value sli.ObservationItem) SliIngestResult {
 		t.Helper()
-		result, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, value, clock)
+		result, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, value, clock, nil)
 		if err != nil {
 			t.Fatalf("ingestion failed: %v", err)
 		}
@@ -276,7 +276,7 @@ USING(sli_id,measurement_revision) WHERE s.sli_id=$1 AND s.measurement_revision=
 	if _, err := execObservationFixture(t, conn, record.ID, `UPDATE public.almanac_sli_observations SET good_count=0,total_count=0,ingestion_generation=0 WHERE sli_id=$1 AND measurement_revision=1 AND interval_start=$2`, record.ID, item.IntervalStart); err != nil {
 		t.Fatal("seed database-backed SLI zero-traffic projection failed")
 	}
-	zeroPage, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "", "", clock)
+	zeroPage, err := ListSlis(t.Context(), f.databaseURL, proof, 50, "", "", "", clock, nil)
 	if err != nil || len(zeroPage.Items) != 1 || zeroPage.Items[0].ListProjection == nil {
 		t.Fatalf("database-backed zero-traffic list projection = %+v, %v", zeroPage, err)
 	}
@@ -623,7 +623,7 @@ FROM public.almanac_sli_execution_attempts WHERE sli_id=$1 LIMIT 1`, record.ID, 
 		for _, value := range []sli.ObservationItem{left, right} {
 			go func() {
 				<-start
-				got, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, value, clock)
+				got, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, value, clock, nil)
 				results <- deliveryResult{got, err}
 			}()
 		}
@@ -671,11 +671,11 @@ FROM public.almanac_sli_execution_attempts WHERE sli_id=$1 LIMIT 1`, record.ID, 
 	otherCredential, otherAgent := createOwnershipAgent(t, f, "other-sli-agent")
 	otherResume := ownershipVerifier(ownershipBytes(32, 64))
 	otherGrant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, otherResume,
-		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, func() time.Time { return f.base.Add(4 * time.Second) })
+		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, func() time.Time { return f.base.Add(4 * time.Second) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, otherResume, otherGrant.Generation, 1, func() time.Time { return f.base.Add(4 * time.Second) }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, otherResume, otherGrant.Generation, 1, func() time.Time { return f.base.Add(4 * time.Second) }, nil); err != nil {
 		t.Fatal(err)
 	}
 	otherSource, err := CreateDatasource(t.Context(), f.databaseURL, secrets, CreateDatasourceInput{Proof: proof,
@@ -700,7 +700,7 @@ FROM public.almanac_sli_execution_attempts WHERE sli_id=$1 LIMIT 1`, record.ID, 
 	otherItem := sli.ObservationItem{DeliveryID: accepted.DeliveryID, ExecutionID: uuid.NewString(), CreatedAt: now, LeaseID: otherGrant.LeaseID,
 		ConfigurationRevision: "1", SessionGeneration: "1", SLIID: otherSLI.ID, MeasurementRevision: "1", IntervalStart: otherSLI.EffectiveFrom,
 		IntervalEnd: otherSLI.EffectiveFrom.Add(15 * time.Second), Outcome: sli.ExecutionOutcome{State: sli.OutcomeObserved, GoodCount: "2", TotalCount: "2"}}
-	otherResult, err := IngestAgentObservation(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, otherItem, clock)
+	otherResult, err := IngestAgentObservation(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, otherItem, clock, nil)
 	if err != nil || otherResult.Status != "accepted" {
 		t.Fatalf("second producer same delivery ID: %+v, %v", otherResult, err)
 	}
@@ -854,14 +854,14 @@ OR (e.payload_digest IS NOT NULL AND (e.payload_digest IS DISTINCT FROM r.payloa
 		t.Fatalf("created validity/activation = %+v", delayed)
 	}
 	now = delayed.CreatedAt.Add(3 * time.Minute)
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, delayed.ConfigurationRevision, clock); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, delayed.ConfigurationRevision, clock, nil); err != nil {
 		t.Fatalf("delayed acknowledgement: %v", err)
 	}
 	delayedAfter, err := GetSli(t.Context(), f.databaseURL, proof, delayed.ID, clock)
 	if err != nil || !delayedAfter.EffectiveFrom.Equal(expectedStart) || delayedAfter.ActivatedAt == nil || !delayedAfter.ActivatedAt.Equal(now) {
 		t.Fatalf("delayed activation shifted validity: %+v, %v", delayedAfter, err)
 	}
-	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 1, ownershipNonce(92), clock)
+	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 1, ownershipNonce(92), clock, nil)
 	if err != nil {
 		t.Fatalf("renewal after persisted observations: %v", err)
 	}
@@ -931,7 +931,7 @@ OR (e.payload_digest IS NOT NULL AND (e.payload_digest IS DISTINCT FROM r.payloa
 		t.Fatal(err)
 	}
 	expiredClock := func() time.Time { return item.CreatedAt.Add(8 * 24 * time.Hour) }
-	expired, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, item, expiredClock)
+	expired, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, item, expiredClock, nil)
 	if err != nil || expired.Status != "rejected" || expired.ErrorCode != "replay_expired" {
 		t.Fatalf("expired delivery: %+v, %v", expired, err)
 	}
@@ -945,7 +945,7 @@ OR (e.payload_digest IS NOT NULL AND (e.payload_digest IS DISTINCT FROM r.payloa
 	}
 	replayResult := make(chan error, 1)
 	go func() {
-		_, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, item, clock)
+		_, err := IngestAgentObservation(t.Context(), f.databaseURL, issued.ID, issued.Verifier, item, clock, nil)
 		replayResult <- err
 	}()
 	waitForAgentQueryWait(t, observer, "%FROM public.almanac_agents%")

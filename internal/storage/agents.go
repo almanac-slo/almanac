@@ -120,7 +120,7 @@ func CreateAgent(ctx context.Context, databaseURL string, input CreateAgentInput
 		return AgentCreation{}, operationError(ctx, "storage: agent registration transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return AgentCreation{}, operationError(ctx, "storage: agent registration setup failed", err)
 	}
 	queries := dbgen.New(tx)

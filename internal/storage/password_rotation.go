@@ -51,7 +51,7 @@ func RotateLocalPassword(ctx context.Context, databaseURL string, input RotatePa
 		return SessionAccess{}, operationError(ctx, "storage: password rotation transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return SessionAccess{}, operationError(ctx, "storage: password rotation setup failed", err)
 	}
 	queries = dbgen.New(tx)

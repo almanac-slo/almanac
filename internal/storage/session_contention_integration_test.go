@@ -118,7 +118,7 @@ WHERE datname=current_database() AND wait_event_type='Lock'
 				t.Fatal(err)
 			}
 			defer rollbackTransaction(probe)
-			if err := setTransactionBounds(ctx, probe); err != nil {
+			if _, err := probe.Exec(ctx, sessionBounds); err != nil {
 				t.Fatal(err)
 			}
 			if queryName == "LockSessionUser" {

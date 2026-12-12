@@ -1143,7 +1143,7 @@ func TestIntegrationAgentDeleteBlocksDependenciesAndReplaysAfterArchival(t *test
 	if _, err := DeleteAgent(t.Context(), f.databaseURL, input); !errors.Is(err, ErrAgentInUse) {
 		t.Fatalf("assigned delete: %v", err)
 	}
-	if _, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, created.Credential.ID, [32]byte{91}, clock); err != nil {
+	if _, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, created.Credential.ID, [32]byte{91}, clock, nil); err != nil {
 		t.Fatalf("blocked deletion revoked credential: %v", err)
 	}
 	unchanged, err := GetAgent(t.Context(), f.databaseURL, AgentReadInput{SessionVerifier: f.verifier, AgentID: created.Agent.ID, Now: clock})
@@ -1168,7 +1168,7 @@ func TestIntegrationAgentDeleteBlocksDependenciesAndReplaysAfterArchival(t *test
 	if err != nil || !deleted.Changed || deleted.Agent.Enabled || deleted.RevokedCredentialCount != 1 {
 		t.Fatalf("delete: %+v %v", deleted, err)
 	}
-	if _, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, created.Credential.ID, [32]byte{91}, clock); !errors.Is(err, ErrInvalidAgentCredential) {
+	if _, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, created.Credential.ID, [32]byte{91}, clock, nil); !errors.Is(err, ErrInvalidAgentCredential) {
 		t.Fatalf("archived credential: %v", err)
 	}
 	replay, err := DeleteAgent(t.Context(), f.databaseURL, input)
@@ -1201,7 +1201,7 @@ func TestIntegrationAgentDeleteSerializesWithDatasourceAssignment(t *testing.T) 
 		t.Fatal(err)
 	}
 	clock := func() time.Time { return f.base.Add(5 * time.Second) }
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 87)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, clock); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 87)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	deleteInput := DisableAgentInput{Proof: f.input("unused", "unused").Proof, AgentID: created.Agent.ID, ExpectedVersion: 1, IdempotencyKey: "concurrent-delete", RequestID: "concurrent-delete", Now: clock}

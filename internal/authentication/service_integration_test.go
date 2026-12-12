@@ -236,7 +236,7 @@ func TestIntegrationBootstrapRejectsMissingUnsafeWeakAndCommonCredentials(t *tes
 			}
 		})
 	}
-	state, err := storage.ReadInitialOwnerState(t.Context(), service.databaseURL)
+	state, err := storage.ReadInitialOwnerState(t.Context(), service.databaseURL, nil)
 	if err != nil || state.Provisioned {
 		t.Fatalf("state after invalid bootstrap = %+v, %v", state, err)
 	}

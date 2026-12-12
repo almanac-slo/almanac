@@ -35,7 +35,7 @@ func TestIntegrationAgentAccessAuthenticatesIssuedTokenAndEnforcesCredentialStat
 		if err != nil {
 			return AgentAccessPrincipal{}, ErrInvalidAgentCredential
 		}
-		return AuthenticateAgentCredential(t.Context(), f.databaseURL, id, verifier, clock)
+		return AuthenticateAgentCredential(t.Context(), f.databaseURL, id, verifier, clock, nil)
 	}
 	principal, err := authenticate(issued.Token)
 	if err != nil || principal.AgentID != created.Agent.ID || principal.CredentialID != issued.ID || !principal.ExpiresAt.Equal(created.Credential.ExpiresAt) {
@@ -121,7 +121,7 @@ func TestIntegrationAgentAccessRetirementAndRevocation(t *testing.T) {
 		if err != nil {
 			return AgentAccessPrincipal{}, ErrInvalidAgentCredential
 		}
-		return AuthenticateAgentCredential(t.Context(), f.databaseURL, id, verifier, func() time.Time { return now })
+		return AuthenticateAgentCredential(t.Context(), f.databaseURL, id, verifier, func() time.Time { return now }, nil)
 	}
 	oldPrincipal, err := authenticate(issued.Token, rotateAt.Add(time.Second))
 	if err != nil || oldPrincipal.AgentID != created.Agent.ID || !oldPrincipal.ExpiresAt.Equal(rotateAt.Add(overlap)) {
@@ -158,7 +158,7 @@ func TestIntegrationAgentAccessRejectsCredentialWithReplacedEpoch(t *testing.T) 
 		t.Fatal("could not persist test credential")
 	}
 	clock := func() time.Time { return f.base.Add(4 * time.Second) }
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, clock); err != nil || got.CredentialID != issued.ID {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, clock, nil); err != nil || got.CredentialID != issued.ID {
 		t.Fatalf("valid pre-restore credential principal=%+v err=%v", got, err)
 	}
 	conn := integrationConnect(t, f.databaseURL)
@@ -166,7 +166,7 @@ func TestIntegrationAgentAccessRejectsCredentialWithReplacedEpoch(t *testing.T) 
 		t.Fatal("could not replace installation epoch")
 	}
 	closeIntegrationConn(conn)
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, clock); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, clock, nil); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
 		t.Fatal("credential from prior installation epoch remained valid")
 	}
 }
@@ -193,7 +193,7 @@ func TestIntegrationAgentAccessRejectsDisabledAgentWithUnrevokedCredential(t *te
 		t.Fatal("test credential was revoked while disabling agent")
 	}
 	closeIntegrationConn(conn)
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, func() time.Time { return f.base.Add(4 * time.Second) }); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, func() time.Time { return f.base.Add(4 * time.Second) }, nil); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
 		t.Fatal("disabled agent with an otherwise valid credential authenticated")
 	}
 }
@@ -217,7 +217,7 @@ func TestIntegrationAgentAccessRejectsIncompleteOnboardingAndZeroClock(t *testin
 	}
 	closeIntegrationConn(conn)
 	validClock := func() time.Time { return f.base.Add(4 * time.Second) }
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, validClock); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, validClock, nil); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
 		t.Fatal("credential authenticated before onboarding completed")
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -225,7 +225,7 @@ func TestIntegrationAgentAccessRejectsIncompleteOnboardingAndZeroClock(t *testin
 		t.Fatal("could not restore onboarding completion")
 	}
 	closeIntegrationConn(conn)
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, func() time.Time { return time.Time{} }); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, issued.ID, issued.Verifier, func() time.Time { return time.Time{} }, nil); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
 		t.Fatal("zero clock authenticated a credential")
 	}
 }
@@ -259,10 +259,10 @@ func TestIntegrationAgentAccessHonorsExplicitZeroRotationOverlap(t *testing.T) {
 		t.Fatal("could not rotate with explicit zero overlap")
 	}
 	clock := func() time.Time { return rotateAt }
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, oldToken.ID, oldToken.Verifier, clock); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, oldToken.ID, oldToken.Verifier, clock, nil); !errors.Is(err, ErrInvalidAgentCredential) || got != (AgentAccessPrincipal{}) {
 		t.Fatal("old credential remained valid with explicit zero overlap")
 	}
-	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, newToken.ID, newToken.Verifier, clock); err != nil || got.CredentialID != newToken.ID {
+	if got, err := AuthenticateAgentCredential(t.Context(), f.databaseURL, newToken.ID, newToken.Verifier, clock, nil); err != nil || got.CredentialID != newToken.ID {
 		t.Fatalf("replacement credential principal=%+v err=%v", got, err)
 	}
 }
@@ -319,7 +319,7 @@ func TestIntegrationAgentAccessSamplesClockAfterInstallationLockWait(t *testing.
 	go func() {
 		defer func() { workersDone <- struct{}{} }()
 		close(started)
-		principal, err := AuthenticateAgentCredential(ctx, f.databaseURL, issued.ID, issued.Verifier, clock)
+		principal, err := AuthenticateAgentCredential(ctx, f.databaseURL, issued.ID, issued.Verifier, clock, nil)
 		resultCh <- resultAgentAccess{principal: principal, err: err}
 	}()
 	<-started
@@ -396,7 +396,7 @@ func TestIntegrationAgentAccessSerializesBehindCredentialRevocation(t *testing.T
 	workerCount++
 	go func() {
 		defer func() { workersDone <- struct{}{} }()
-		principal, err := AuthenticateAgentCredential(ctx, f.databaseURL, issued.ID, issued.Verifier, func() time.Time { return f.base.Add(4 * time.Second) })
+		principal, err := AuthenticateAgentCredential(ctx, f.databaseURL, issued.ID, issued.Verifier, func() time.Time { return f.base.Add(4 * time.Second) }, nil)
 		accessDone <- resultAgentAccess{principal: principal, err: err}
 	}()
 	if err := waitForAgentAccessLockWait(ctx, t, f, "SELECT id, enabled FROM public.almanac_agents"); err != nil {

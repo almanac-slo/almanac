@@ -90,7 +90,7 @@ func New(ctx context.Context, databaseURL string, now func() time.Time) (*Servic
 func (s *Service) EnsureInitialOwner(ctx context.Context, login, passwordFile, requestID string) (storage.InitialOwnerResult, error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	state, err := storage.ReadInitialOwnerState(ctx, s.databaseURL)
+	state, err := storage.ReadInitialOwnerState(ctx, s.databaseURL, nil)
 	if err != nil {
 		return storage.InitialOwnerResult{}, err
 	}

@@ -391,7 +391,7 @@ func (s *Server) readiness(w http.ResponseWriter, r *http.Request) {
 	if s.storageRuntime != nil {
 		owner, err = s.storageRuntime.ReadInitialOwnerState(ctx)
 	} else {
-		owner, err = storage.ReadInitialOwnerState(ctx, s.databaseURL)
+		owner, err = storage.ReadInitialOwnerState(ctx, s.databaseURL, nil)
 	}
 	if err != nil || !owner.Provisioned {
 		writeHealth(w, http.StatusServiceUnavailable)

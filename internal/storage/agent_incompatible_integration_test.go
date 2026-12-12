@@ -19,7 +19,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	now := f.base.Add(4 * time.Second)
 	clock := func() time.Time { return now }
 	revision, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), 0, clock)
+		ownershipVerifier(proof), 0, clock, nil)
 	if err != nil || revision != 1 {
 		t.Fatalf("record initial incompatible attempt revision=%d err=%v", revision, err)
 	}
@@ -58,7 +58,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	hello := &AgentRuntimeHello{Protocol: "almanac.agent.v1", SoftwareVersion: "1.0.0", Capabilities: []byte(`[]`)}
 	now = now.Add(time.Second)
 	owner, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), hello, clock)
+		ownershipVerifier(proof), hello, clock, nil)
 	if err != nil || owner.Generation != 1 {
 		t.Fatalf("compatible ownership acquisition = %+v, %v", owner, err)
 	}
@@ -67,7 +67,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 		t.Fatalf("compatible hello did not clear incompatible state: %+v", connected.Runtime)
 	}
 	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), owner.Generation, 1, clock); err != nil {
+		ownershipVerifier(proof), owner.Generation, 1, clock, nil); err != nil {
 		t.Fatalf("record applied config for runtime preservation fixture: %v", err)
 	}
 	now = now.Add(10 * time.Second)
@@ -78,7 +78,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 		LastAttemptAt: &lastAttempt, LastSuccessfulQueryAt: &lastSuccess, NextExpectedExecutionAt: &nextExpected,
 	}
 	owner, err = RenewAgentOwnershipWithHeartbeat(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), owner.Generation, 0, ownershipNonce(83), heartbeat, clock)
+		ownershipVerifier(proof), owner.Generation, 0, ownershipNonce(83), heartbeat, clock, nil)
 	if err != nil || owner.RenewalSequence != 1 {
 		t.Fatalf("persist runtime timestamps: owner=%+v err=%v", owner, err)
 	}
@@ -89,7 +89,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	}
 
 	if _, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), 0, clock); err != nil {
+		ownershipVerifier(proof), 0, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	if tied := read(now); tied.Runtime == nil || tied.Runtime.Reachability != "connected" {
@@ -100,7 +100,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	// replay; it represents the same owner, not a copied-token takeover.
 	now = now.Add(time.Second)
 	if _, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), 0, clock); err != nil {
+		ownershipVerifier(proof), 0, clock, nil); err != nil {
 		t.Fatalf("same-proof initial-generation retry: %v", err)
 	}
 	sameProofIncompatible := read(now)
@@ -109,7 +109,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	}
 	now = now.Add(time.Second)
 	resumedInitial, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), hello, clock)
+		ownershipVerifier(proof), hello, clock, nil)
 	if err != nil || resumedInitial.Generation != owner.Generation || resumedInitial.LeaseID != owner.LeaseID {
 		t.Fatalf("same-proof lost-welcome resume changed ownership: %+v err=%v", resumedInitial, err)
 	}
@@ -121,7 +121,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	wrongProof := ownershipVerifier(ownershipBytes(32, 82))
 	now = now.Add(time.Second)
 	if _, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		wrongProof, 0, clock); !errors.Is(err, ErrAgentOwnershipConflict) {
+		wrongProof, 0, clock, nil); !errors.Is(err, ErrAgentOwnershipConflict) {
 		t.Fatalf("copied-token incompatible attempt error=%v, want active-owner conflict", err)
 	}
 	stillConnected := read(now)
@@ -142,7 +142,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 
 	now = now.Add(time.Second)
 	revision, err = RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), owner.Generation, clock)
+		ownershipVerifier(proof), owner.Generation, clock, nil)
 	if err != nil || revision != 1 {
 		t.Fatalf("record same-owner incompatible attempt revision=%d err=%v", revision, err)
 	}
@@ -155,7 +155,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 
 	now = now.Add(time.Second)
 	if _, err := ResumeAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), owner.Generation, hello, clock); err != nil {
+		ownershipVerifier(proof), owner.Generation, hello, clock, nil); err != nil {
 		t.Fatalf("compatible same-owner resume: %v", err)
 	}
 	resumed := read(now)
@@ -164,7 +164,7 @@ func TestIntegrationIncompatibleAttemptIsVisibleWithoutOwnershipAndFenced(t *tes
 	}
 	now = now.Add(time.Second)
 	if _, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(proof), owner.Generation+1, clock); !errors.Is(err, ErrAgentOwnershipConflict) {
+		ownershipVerifier(proof), owner.Generation+1, clock, nil); !errors.Is(err, ErrAgentOwnershipConflict) {
 		t.Fatalf("wrong positive generation incompatible attempt error=%v", err)
 	}
 	stillConnected = read(now)
@@ -191,7 +191,7 @@ func TestIntegrationIncompatibleAttemptRejectsExpiredCredentialsAndOwner(t *test
 		}
 		at := created.Credential.ExpiresAt.Add(time.Second)
 		_, err = RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(ownershipBytes(32, 91)), 0, func() time.Time { return at })
+			ownershipVerifier(ownershipBytes(32, 91)), 0, func() time.Time { return at }, nil)
 		assertIncompatibleAttemptDenied(t, f.databaseURL, created.Agent.ID, err, ErrInvalidAgentCredential, 0, 0, 0, 0)
 	})
 
@@ -209,7 +209,7 @@ func TestIntegrationIncompatibleAttemptRejectsExpiredCredentialsAndOwner(t *test
 		}
 		at = at.Add(time.Second)
 		_, err := RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(ownershipBytes(32, 92)), 0, func() time.Time { return at })
+			ownershipVerifier(ownershipBytes(32, 92)), 0, func() time.Time { return at }, nil)
 		assertIncompatibleAttemptDenied(t, f.databaseURL, created.Agent.ID, err, ErrInvalidAgentCredential, 0, 0, 0, 0)
 	})
 
@@ -218,13 +218,13 @@ func TestIntegrationIncompatibleAttemptRejectsExpiredCredentialsAndOwner(t *test
 		issued, created := createOwnershipAgent(t, f, "incompatible-expired-owner")
 		proof := ownershipBytes(32, 93)
 		owner, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(proof), func() time.Time { return f.base.Add(4 * time.Second) })
+			ownershipVerifier(proof), func() time.Time { return f.base.Add(4 * time.Second) }, nil)
 		if err != nil {
 			t.Fatal("acquire owner for expiry fixture failed")
 		}
 		at := owner.ExpiresAt.Add(time.Second)
 		_, err = RecordAgentIncompatibleAttempt(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(proof), owner.Generation, func() time.Time { return at })
+			ownershipVerifier(proof), owner.Generation, func() time.Time { return at }, nil)
 		assertIncompatibleAttemptDenied(t, f.databaseURL, created.Agent.ID, err, ErrAgentOwnershipDenied, 1, 1, 1, 0)
 	})
 }

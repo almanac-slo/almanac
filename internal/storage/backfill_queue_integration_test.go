@@ -406,7 +406,7 @@ JOIN almanac_sli_measurements m ON m.agent_id=c.agent_id WHERE m.sli_id=$1`, s.s
 	copy(proof.Verifier[:], credentialVerifier)
 	proof.ResumeVerifier = ownershipVerifier(ownershipBytes(32, 82))
 	s.now = s.at.Add(time.Second)
-	owner, err := AcquireAgentOwnership(ctx, s.f.databaseURL, proof.CredentialID, proof.Verifier, proof.ResumeVerifier, s.clock)
+	owner, err := AcquireAgentOwnership(ctx, s.f.databaseURL, proof.CredentialID, proof.Verifier, proof.ResumeVerifier, s.clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ JOIN almanac_sli_measurements m ON m.agent_id=c.agent_id WHERE m.sli_id=$1`, s.s
 	}
 	copy(proof.Verifier[:], credentialVerifier)
 	proof.ResumeVerifier = ownershipVerifier(ownershipBytes(32, 82))
-	owner, err := AcquireAgentOwnership(ctx, s.f.databaseURL, proof.CredentialID, proof.Verifier, proof.ResumeVerifier, s.clock)
+	owner, err := AcquireAgentOwnership(ctx, s.f.databaseURL, proof.CredentialID, proof.Verifier, proof.ResumeVerifier, s.clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

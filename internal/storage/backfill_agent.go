@@ -19,8 +19,8 @@ type BackfillAgentProof struct {
 	Generation     int64
 }
 
-func ClaimBackfill(ctx context.Context, databaseURL string, proof BackfillAgentProof, clock func() time.Time, runtimes ...*Runtime) (sli.BackfillClaim, error) {
-	state, now, _, err := beginBackfillAgent(ctx, databaseURL, proof, clock, runtimes...)
+func ClaimBackfill(ctx context.Context, databaseURL string, proof BackfillAgentProof, clock func() time.Time, runtime *Runtime) (sli.BackfillClaim, error) {
+	state, now, _, err := beginBackfillAgent(ctx, databaseURL, proof, clock, runtime)
 	if err != nil {
 		return sli.BackfillClaim{}, err
 	}
@@ -88,11 +88,11 @@ SELECT job_id,sli_id,measurement_revision,agent_id,source_version,cadence_second
 	return claim, nil
 }
 
-func SubmitBackfill(ctx context.Context, databaseURL string, proof BackfillAgentProof, clock func() time.Time, result sli.BackfillChunkResult, runtimes ...*Runtime) error {
+func SubmitBackfill(ctx context.Context, databaseURL string, proof BackfillAgentProof, clock func() time.Time, result sli.BackfillChunkResult, runtime *Runtime) error {
 	if err := validateBackfillResult(result); err != nil {
 		return err
 	}
-	state, now, revision, err := beginBackfillAgent(ctx, databaseURL, proof, clock, runtimes...)
+	state, now, revision, err := beginBackfillAgent(ctx, databaseURL, proof, clock, runtime)
 	if err != nil {
 		return err
 	}
@@ -121,12 +121,12 @@ func SubmitBackfill(ctx context.Context, databaseURL string, proof BackfillAgent
 	return nil
 }
 
-func beginBackfillAgent(ctx context.Context, databaseURL string, proof BackfillAgentProof, clock func() time.Time, runtimes ...*Runtime) (*agentOwnershipTransaction, time.Time, int64, error) {
+func beginBackfillAgent(ctx context.Context, databaseURL string, proof BackfillAgentProof, clock func() time.Time, runtime *Runtime) (*agentOwnershipTransaction, time.Time, int64, error) {
 	credentialID, valid := canonicalUUID(proof.CredentialID)
 	if !valid || proof.Generation <= 0 || clock == nil {
 		return nil, time.Time{}, 0, ErrInvalidAgentCredential
 	}
-	state, err := beginAgentOwnershipTraffic(ctx, databaseURL, credentialID, proof.Verifier, HistoricalTraffic, runtimes...)
+	state, err := beginAgentOwnershipTraffic(ctx, databaseURL, credentialID, proof.Verifier, HistoricalTraffic, runtime)
 	if err != nil {
 		return nil, time.Time{}, 0, err
 	}

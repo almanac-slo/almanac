@@ -14,7 +14,7 @@ Governing contracts include [storage](../specs/0007-storage-and-retention.md),
 [ownership](../specs/0009-agent-protocol-and-ownership.md) and
 [derived data](../specs/0019-backend-performance-and-derived-data.md).
 
-## Remaining boundaries under [ADR-0055](../adr/0055-storage-and-application-boundaries.md)
+## Application boundaries under [ADR-0055](../adr/0055-storage-and-application-boundaries.md)
 
 3. Isolate operational projections. Check persisted fields, nullability and JSON keys against HTTP.
 4. Separate historical admission, sweep planning and retry policy. Preserve receipts and active leases.

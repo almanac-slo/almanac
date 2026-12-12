@@ -261,7 +261,7 @@ func reconcileDatasourceReassignment(ctx context.Context, conn *readConnection, 
 		return nil, err
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return nil, err
 	}
 	q := dbgen.New(tx)

@@ -23,10 +23,10 @@ func TestIntegrationDatasourceProviderAdmissionAndImmutability(t *testing.T) {
 	newCaps, _ := json.Marshal(datasource.Capabilities())
 	resumeOld := ownershipVerifier(ownershipBytes(32, 63))
 	resumeNew := ownershipVerifier(ownershipBytes(32, 64))
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, oldCredential.ID, oldCredential.Verifier, resumeOld, &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-old", Capabilities: oldCaps}, func() time.Time { return now }); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, oldCredential.ID, oldCredential.Verifier, resumeOld, &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-old", Capabilities: oldCaps}, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier, resumeNew, &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-new", Capabilities: newCaps}, func() time.Time { return now }); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier, resumeNew, &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-new", Capabilities: newCaps}, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	proof := DatasourceProof{SessionVerifier: f.verifier}
