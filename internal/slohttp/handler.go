@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,10 +14,10 @@ import (
 
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
 )
 
@@ -122,7 +120,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 405, "method_not_allowed", reqID)
 			return
 		}
-		if len(query) != 0 || hasBody(r) || hasConditional(r) {
+		if len(query) != 0 || httpwire.HasBody(r) || hasConditional(r) {
 			problem(w, 400, "invalid_request", reqID)
 			return
 		}
@@ -131,7 +129,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			storageError(w, err, reqID, parts[1])
 			return
 		}
-		write(w, 200, value)
+		httpwire.WriteJSON(w, 200, value)
 		return
 	}
 	if len(parts) == 3 && isSlo && parts[2] == "preparation" {
@@ -140,7 +138,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 405, "method_not_allowed", reqID)
 			return
 		}
-		if len(query) != 0 || hasBody(r) || hasConditional(r) {
+		if len(query) != 0 || httpwire.HasBody(r) || hasConditional(r) {
 			problem(w, 400, "invalid_request", reqID)
 			return
 		}
@@ -149,7 +147,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			storageError(w, err, reqID)
 			return
 		}
-		write(w, 200, value)
+		httpwire.WriteJSON(w, 200, value)
 		return
 	}
 	if len(parts) == 3 && isSlo && parts[2] == "operational" {
@@ -162,7 +160,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 405, "method_not_allowed", reqID)
 			return
 		}
-		if hasBody(r) || hasConditional(r) {
+		if httpwire.HasBody(r) || hasConditional(r) {
 			problem(w, 400, "invalid_request", reqID)
 			return
 		}
@@ -189,7 +187,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			storageError(w, err, reqID)
 			return
 		}
-		write(w, 200, page)
+		httpwire.WriteJSON(w, 200, page)
 		return
 	}
 	if len(parts) == 5 && isSlo && parts[2] == "preparation" && parts[4] == "retry" {
@@ -198,7 +196,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 405, "method_not_allowed", reqID)
 			return
 		}
-		if len(query) != 0 || hasBody(r) || hasConditional(r) {
+		if len(query) != 0 || httpwire.HasBody(r) || hasConditional(r) {
 			problem(w, 400, "invalid_request", reqID)
 			return
 		}
@@ -225,7 +223,7 @@ func (h *Handler) operationalOverview(w http.ResponseWriter, r *http.Request, re
 		problem(w, 405, "method_not_allowed", requestID)
 		return
 	}
-	if hasBody(r) || hasConditional(r) {
+	if httpwire.HasBody(r) || hasConditional(r) {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -270,7 +268,7 @@ func (h *Handler) operationalOverview(w http.ResponseWriter, r *http.Request, re
 		storageError(w, err, requestID)
 		return
 	}
-	write(w, 200, result)
+	httpwire.WriteJSON(w, 200, result)
 }
 
 func (h *Handler) operationalDetail(w http.ResponseWriter, r *http.Request, requestID string, proof storage.DatasourceProof, id string, q url.Values) {
@@ -279,7 +277,7 @@ func (h *Handler) operationalDetail(w http.ResponseWriter, r *http.Request, requ
 		problem(w, 405, "method_not_allowed", requestID)
 		return
 	}
-	if hasBody(r) || hasConditional(r) {
+	if httpwire.HasBody(r) || hasConditional(r) {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -334,7 +332,7 @@ func (h *Handler) operationalDetail(w http.ResponseWriter, r *http.Request, requ
 		storageError(w, err, requestID, id)
 		return
 	}
-	write(w, 200, result)
+	httpwire.WriteJSON(w, 200, result)
 }
 
 func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID string, proof storage.DatasourceProof, q url.Values, isSlo bool) {
@@ -344,7 +342,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 			h.listCatalogServices(w, r, requestID, proof, q)
 			return
 		}
-		if hasBody(r) || hasConditional(r) {
+		if httpwire.HasBody(r) || hasConditional(r) {
 			problem(w, 400, "invalid_request", requestID)
 			return
 		}
@@ -363,16 +361,16 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 			for _, item := range page.Slos {
 				items = append(items, api.Slo(projection.FromObjective(item)))
 			}
-			write(w, 200, api.SloPage{Items: items, NextCursor: page.NextCursor})
+			httpwire.WriteJSON(w, 200, api.SloPage{Items: items, NextCursor: page.NextCursor})
 		} else {
 			items := make([]api.Service, 0, len(page.Services))
 			for _, item := range page.Services {
 				items = append(items, serviceDTO(item))
 			}
-			write(w, 200, api.ServicePage{Items: items, NextCursor: page.NextCursor})
+			httpwire.WriteJSON(w, 200, api.ServicePage{Items: items, NextCursor: page.NextCursor})
 		}
 	case http.MethodPost:
-		if len(q) != 0 || len(r.Header.Values("If-Match")) != 0 || len(r.Header.Values("If-None-Match")) != 0 || !printableHeader(r.Header, "Idempotency-Key") {
+		if len(q) != 0 || len(r.Header.Values("If-Match")) != 0 || len(r.Header.Values("If-None-Match")) != 0 || !httpwire.HasIdempotencyKey(r.Header) {
 			problem(w, 400, "invalid_request", requestID)
 			return
 		}
@@ -415,12 +413,12 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		}
 		if isSlo {
 			w.Header().Set("Location", "/api/v1/slos/"+objective.ID)
-			w.Header().Set("ETag", etag("slo", objective.ID, objective.Version))
-			write(w, 201, projection.FromObjective(objective))
+			w.Header().Set("ETag", httpwire.ETag("slo", objective.ID, objective.Version))
+			httpwire.WriteJSON(w, 201, projection.FromObjective(objective))
 		} else {
 			w.Header().Set("Location", "/api/v1/services/"+service.ID)
-			w.Header().Set("ETag", etag("service", service.ID, service.Version))
-			write(w, 201, serviceDTO(service))
+			w.Header().Set("ETag", httpwire.ETag("service", service.ID, service.Version))
+			httpwire.WriteJSON(w, 201, serviceDTO(service))
 		}
 	default:
 		w.Header().Set("Allow", "GET, POST")
@@ -442,13 +440,13 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 	var err error
 	switch r.Method {
 	case http.MethodGet:
-		if hasBody(r) || hasConditional(r) {
+		if httpwire.HasBody(r) || hasConditional(r) {
 			problem(w, 400, "invalid_request", requestID)
 			return
 		}
 		service, objective, err = storage.ReadObjective(r.Context(), h.databaseURL, proof, id, h.now, isSlo)
 	case http.MethodPatch:
-		version, valid := parseETag(r.Header.Values("If-Match"), kind, id)
+		version, valid := httpwire.ParseETag(r.Header.Values("If-Match"), kind, id)
 		if !valid || len(r.Header.Values("If-None-Match")) != 0 || len(r.Header.Values("Idempotency-Key")) != 0 {
 			problem(w, 400, "invalid_request", requestID)
 			return
@@ -479,8 +477,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 			problem(w, 405, "method_not_allowed", requestID)
 			return
 		}
-		version, valid := parseETag(r.Header.Values("If-Match"), kind, id)
-		if !valid || hasBody(r) || len(r.Header.Values("If-None-Match")) != 0 || len(r.Header.Values("Idempotency-Key")) != 0 {
+		version, valid := httpwire.ParseETag(r.Header.Values("If-Match"), kind, id)
+		if !valid || httpwire.HasBody(r) || len(r.Header.Values("If-None-Match")) != 0 || len(r.Header.Values("Idempotency-Key")) != 0 {
 			problem(w, 400, "invalid_request", requestID)
 			return
 		}
@@ -504,11 +502,11 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 		return
 	}
 	if isSlo {
-		w.Header().Set("ETag", etag(kind, id, objective.Version))
-		write(w, 200, projection.FromObjective(objective))
+		w.Header().Set("ETag", httpwire.ETag(kind, id, objective.Version))
+		httpwire.WriteJSON(w, 200, projection.FromObjective(objective))
 	} else {
-		w.Header().Set("ETag", etag(kind, id, service.Version))
-		write(w, 200, serviceDTO(service))
+		w.Header().Set("ETag", httpwire.ETag(kind, id, service.Version))
+		httpwire.WriteJSON(w, 200, serviceDTO(service))
 	}
 }
 
@@ -518,7 +516,7 @@ func (h *Handler) evaluate(w http.ResponseWriter, r *http.Request, requestID str
 		problem(w, 405, "method_not_allowed", requestID)
 		return
 	}
-	if hasBody(r) || hasConditional(r) {
+	if httpwire.HasBody(r) || hasConditional(r) {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -556,7 +554,7 @@ func (h *Handler) evaluate(w http.ResponseWriter, r *http.Request, requestID str
 		storageError(w, err, requestID)
 		return
 	}
-	write(w, 200, result)
+	httpwire.WriteJSON(w, 200, result)
 }
 
 func pageQuery(q url.Values, isSlo bool) (int, string, string, bool) {
@@ -586,65 +584,8 @@ func pageQuery(q url.Values, isSlo bool) (int, string, string, bool) {
 	}
 	return limit, cursor, filter, true
 }
-func hasBody(r *http.Request) bool { return r.ContentLength > 0 || len(r.TransferEncoding) > 0 }
 func hasConditional(r *http.Request) bool {
 	return len(r.Header.Values("If-Match")) > 0 || len(r.Header.Values("If-None-Match")) > 0 || len(r.Header.Values("Idempotency-Key")) > 0
-}
-func printableHeader(h http.Header, key string) bool {
-	v := h.Values(key)
-	if len(v) != 1 || len(v[0]) < 1 || len(v[0]) > 128 {
-		return false
-	}
-	for _, c := range v[0] {
-		if c < 33 || c > 126 {
-			return false
-		}
-	}
-	return true
-}
-func etag(kind, id string, version int64) string {
-	return `"` + kind + ":" + id + ":" + strconv.FormatInt(version, 10) + `"`
-}
-func parseETag(values []string, kind, id string) (int64, bool) {
-	if len(values) != 1 {
-		return 0, false
-	}
-	prefix := `"` + kind + ":" + id + ":"
-	if !strings.HasPrefix(values[0], prefix) || !strings.HasSuffix(values[0], `"`) {
-		return 0, false
-	}
-	raw := strings.TrimSuffix(strings.TrimPrefix(values[0], prefix), `"`)
-	version, err := strconv.ParseInt(raw, 10, 64)
-	return version, err == nil && version > 0 && strconv.FormatInt(version, 10) == raw
-}
-func readBody(w http.ResponseWriter, r *http.Request) ([]byte, int) {
-	values := r.Header.Values("Content-Type")
-	if len(values) != 1 || len(r.Header.Values("Content-Encoding")) != 0 {
-		return nil, 415
-	}
-	media, params, err := mime.ParseMediaType(values[0])
-	if err != nil || media != "application/json" || !(len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8")) {
-		return nil, 415
-	}
-	controller := http.NewResponseController(w)
-	if err = controller.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		return nil, 503
-	}
-	defer controller.SetReadDeadline(time.Time{})
-	body, err := io.ReadAll(io.LimitReader(r.Body, (64<<10)+1))
-	if err != nil {
-		return nil, 400
-	}
-	if len(body) > 64<<10 {
-		return nil, 413
-	}
-	return body, 0
-}
-func write(w http.ResponseWriter, status int, value any) {
-	defer telemetry.ResponseEncoding(w)()
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.MarshalWrite(w, value)
 }
 func problem(w http.ResponseWriter, status int, code, requestID string) {
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -673,7 +614,7 @@ func storageError(w http.ResponseWriter, err error, id string, objectiveIDs ...s
 		for _, id := range refs.Services {
 			services = append(services, uuid.MustParse(id))
 		}
-		write(w, http.StatusConflict, api.Problem{Code: "service_in_use", Message: "Move or remove the referencing SLOs and service dependencies before deleting this service.", RequestId: id, BlockingSloIds: &slos, BlockingServiceIds: &services})
+		httpwire.WriteJSON(w, http.StatusConflict, api.Problem{Code: "service_in_use", Message: "Move or remove the referencing SLOs and service dependencies before deleting this service.", RequestId: id, BlockingSloIds: &slos, BlockingServiceIds: &services})
 		return
 	}
 	if errors.Is(err, storage.ErrDerivedPending) || errors.Is(err, storage.ErrDerivedFailed) {
@@ -742,4 +683,12 @@ func problemMessage(w http.ResponseWriter, status int, code, message, requestID 
 		Field   string `json:"field"`
 		Message string `json:"message"`
 	}{}})
+}
+
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, int) {
+	body, status := httpwire.ReadJSON(w, r, 64<<10)
+	if status == http.StatusRequestTimeout {
+		status = http.StatusBadRequest
+	}
+	return body, status
 }

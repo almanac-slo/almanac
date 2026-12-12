@@ -12,6 +12,7 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authentication"
 	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/storage"
 )
@@ -148,11 +149,11 @@ func TestObjectiveRoutesRequireSessionAndCSRF(t *testing.T) {
 func TestResourceETagAndCursorValidation(t *testing.T) {
 	id := "b13e0739-3c86-4a7f-b7e5-c15e9626e71c"
 	for _, value := range []string{`W/"slo:` + id + `:1"`, `"slo:` + id + `:01"`, `*`, `"service:` + id + `:1"`} {
-		if _, ok := parseETag([]string{value}, "slo", id); ok {
+		if _, ok := httpwire.ParseETag([]string{value}, "slo", id); ok {
 			t.Fatalf("accepted invalid ETag %q", value)
 		}
 	}
-	if v, ok := parseETag([]string{etag("slo", id, 2)}, "slo", id); !ok || v != 2 {
+	if v, ok := httpwire.ParseETag([]string{httpwire.ETag("slo", id, 2)}, "slo", id); !ok || v != 2 {
 		t.Fatalf("valid ETag: %d %v", v, ok)
 	}
 	if _, _, _, ok := pageQuery(url.Values{"limit": {"201"}}, true); ok {

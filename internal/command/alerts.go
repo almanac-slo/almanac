@@ -196,7 +196,7 @@ func alertsCommand(parent context.Context, kind string, args []string, stdout, s
 		return writeAlertFailure(stdout, stderr, operation, jsonOut, datasourceSetupFailure(err))
 	}
 	defer session.Close()
-	ops, editor, identity, err := session.DatasourceContext(ctx)
+	ops, editor, identity, err := session.ManagementContext(ctx)
 	if session.Session() != record.Session {
 		record.Session = session.Session()
 		if saveErr := locked.Save(record); saveErr != nil {

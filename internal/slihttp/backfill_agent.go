@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage"
@@ -39,7 +40,7 @@ func (h *Handler) backfillAgent(w http.ResponseWriter, r *http.Request, requestI
 	}
 	proof := storage.BackfillAgentProof{CredentialID: credential, Verifier: verifier, ResumeVerifier: sha256.Sum256(secret), Generation: generation}
 	if claim {
-		if hasBody(r) {
+		if httpwire.HasBody(r) {
 			h.writeProblem(w, http.StatusBadRequest, "invalid_request", requestID)
 			return
 		}
@@ -49,12 +50,12 @@ func (h *Handler) backfillAgent(w http.ResponseWriter, r *http.Request, requestI
 		} else if result.ID == "" {
 			w.WriteHeader(http.StatusNoContent)
 		} else {
-			h.writeJSON(w, http.StatusOK, result)
+			httpwire.WriteJSON(w, http.StatusOK, result)
 		}
 		return
 	}
 
-	body, status := readBody(w, r, 128<<10)
+	body, status := httpwire.ReadJSON(w, r, 128<<10)
 	if status != 0 {
 		h.bodyError(w, status, requestID)
 		return

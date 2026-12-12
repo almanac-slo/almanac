@@ -7,12 +7,13 @@ import (
 	"strconv"
 
 	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/google/uuid"
 )
 
 func (h *Handler) listCatalogServices(w http.ResponseWriter, r *http.Request, requestID string, proof storage.DatasourceProof, query url.Values) {
-	if hasBody(r) || hasConditional(r) {
+	if httpwire.HasBody(r) || hasConditional(r) {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -56,7 +57,7 @@ func (h *Handler) listCatalogServices(w http.ResponseWriter, r *http.Request, re
 	for _, service := range page.Services {
 		items = append(items, serviceDTO(service))
 	}
-	write(w, 200, api.ServicePage{Items: items, NextCursor: page.NextCursor, Total: new(page.Total), AllCount: new(page.All), WithSlosCount: new(page.WithSlos), Owners: &page.Owners})
+	httpwire.WriteJSON(w, 200, api.ServicePage{Items: items, NextCursor: page.NextCursor, Total: new(page.Total), AllCount: new(page.All), WithSlosCount: new(page.WithSlos), Owners: &page.Owners})
 }
 func servicePatch(request api.ServiceMetadataWrite) storage.ServicePatch {
 	patch := storage.ServicePatch{Name: request.Name, DisplayName: request.DisplayName, Description: request.Description, Owner: request.Owner, Contact: request.Contact, Labels: request.Labels, Annotations: request.Annotations}

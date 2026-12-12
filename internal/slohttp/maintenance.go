@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/google/uuid"
 )
@@ -67,7 +68,7 @@ func (h *Handler) maintenance(w http.ResponseWriter, r *http.Request, requestID 
 		problem(w, 405, "method_not_allowed", requestID)
 		return
 	}
-	if len(query) != 0 || !printableHeader(r.Header, "Idempotency-Key") || len(r.Header.Values("If-None-Match")) != 0 {
+	if len(query) != 0 || !httpwire.HasIdempotencyKey(r.Header) || len(r.Header.Values("If-None-Match")) != 0 {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -79,7 +80,7 @@ func (h *Handler) maintenance(w http.ResponseWriter, r *http.Request, requestID 
 		}
 	} else {
 		var valid bool
-		revision, valid = parseETag(r.Header.Values("If-Match"), "maintenance", id)
+		revision, valid = httpwire.ParseETag(r.Header.Values("If-Match"), "maintenance", id)
 		if !valid {
 			problem(w, 400, "invalid_request", requestID)
 			return
@@ -164,7 +165,7 @@ func (h *Handler) maintenance(w http.ResponseWriter, r *http.Request, requestID 
 }
 
 func (h *Handler) readMaintenance(w http.ResponseWriter, r *http.Request, requestID string, proof storage.DatasourceProof, id string, query url.Values, scoped bool) {
-	if hasBody(r) || hasConditional(r) {
+	if httpwire.HasBody(r) || hasConditional(r) {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -201,7 +202,7 @@ func (h *Handler) sloMaintenance(w http.ResponseWriter, r *http.Request, request
 		problem(w, 405, "method_not_allowed", requestID)
 		return
 	}
-	if hasBody(r) || hasConditional(r) || len(query["start"]) != 1 || len(query["end"]) != 1 {
+	if httpwire.HasBody(r) || hasConditional(r) || len(query["start"]) != 1 || len(query["end"]) != 1 {
 		problem(w, 400, "invalid_request", requestID)
 		return
 	}
@@ -260,11 +261,11 @@ func maintenanceDTO(record storage.MaintenanceRecord) api.MaintenanceWindow {
 }
 
 func writeMaintenance(w http.ResponseWriter, status int, record storage.MaintenanceRecord, scoped bool) {
-	w.Header().Set("ETag", etag("maintenance", record.ID, record.Revision))
+	w.Header().Set("ETag", httpwire.ETag("maintenance", record.ID, record.Revision))
 	if scoped {
-		write(w, status, scopedMaintenanceDTO(record))
+		httpwire.WriteJSON(w, status, scopedMaintenanceDTO(record))
 	} else {
-		write(w, status, maintenanceDTO(record))
+		httpwire.WriteJSON(w, status, maintenanceDTO(record))
 	}
 }
 
@@ -285,7 +286,7 @@ func writeMaintenancePage(w http.ResponseWriter, page storage.MaintenancePage, e
 	if page.NextCursor != "" {
 		out.NextCursor = &page.NextCursor
 	}
-	write(w, 200, out)
+	httpwire.WriteJSON(w, 200, out)
 }
 
 func maintenanceWriteError(w http.ResponseWriter, err error, requestID string) {

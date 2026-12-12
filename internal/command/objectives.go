@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/cliprofile"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/secretfile"
 	"github.com/dsolsona/almanac/internal/setupclient"
 	"github.com/dsolsona/almanac/internal/sloclient"
@@ -225,7 +225,7 @@ func objectivesCommand(parent context.Context, kind string, args []string, stdou
 		return writeDatasourceFailure(stdout, stderr, operation, jsonOut, datasourceSetupFailure(err))
 	}
 	defer session.Close()
-	ops, editor, identity, err := session.DatasourceContext(ctx)
+	ops, editor, identity, err := session.ManagementContext(ctx)
 	if session.Session() != record.Session {
 		record.Session = session.Session()
 		if saveErr := locked.Save(record); saveErr != nil {
@@ -415,15 +415,6 @@ func provisionalSuffix(provisional bool) string {
 	}
 	return ""
 }
-func validObjectiveETag(tag, kind, id string) bool {
-	prefix := `"` + kind + ":" + id + ":"
-	if !strings.HasPrefix(tag, prefix) || !strings.HasSuffix(tag, `"`) {
-		return false
-	}
-	version := strings.TrimSuffix(strings.TrimPrefix(tag, prefix), `"`)
-	v, err := strconv.ParseInt(version, 10, 64)
-	return validPositiveDecimal(version) && err == nil && v > 0
-}
 func validObjectiveInput(data []byte, kind, action string) bool {
 	var fields map[string]jsontext.Value
 	if json.Unmarshal(data, &fields) != nil {
@@ -458,4 +449,8 @@ func validObjectiveInput(data []byte, kind, action string) bool {
 		return exactFields(fields, "name", "display_name", "service_id", "sli_id", "target", "rolling_window_seconds", "evaluation_valid_from")
 	}
 	return exactFields(fields, "name", "display_name", "service_id", "sli_id", "target", "rolling_window_seconds")
+}
+func validObjectiveETag(tag, kind, id string) bool {
+	_, ok := httpwire.Version(tag, kind, id)
+	return ok
 }

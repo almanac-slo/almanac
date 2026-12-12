@@ -117,7 +117,7 @@ func maintenanceCommand(parent context.Context, args []string, stdout, stderr io
 		return fail(maintenanceSetupFailure(err))
 	}
 	defer session.Close()
-	ops, editor, identity, err := session.DatasourceContext(ctx)
+	ops, editor, identity, err := session.ManagementContext(ctx)
 	if session.Session() != record.Session {
 		record.Session = session.Session()
 		if err := locked.Save(record); err != nil {

@@ -12,13 +12,14 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authentication"
 	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/storage"
 )
 
 func TestDatasourceETagRequiresOneCanonicalStrongVersion(t *testing.T) {
 	const id = "123e4567-e89b-42d3-a456-426614174000"
-	valid := datasourceETag(id, 12)
+	valid := httpwire.ETag("datasource", id, 12)
 	if !singleETag([]string{valid}, id) {
 		t.Fatalf("singleETag(%q) = false, want true", valid)
 	}
@@ -133,12 +134,12 @@ func TestMutationHeadersRejectDuplicateIdempotencyKey(t *testing.T) {
 	request := &http.Request{Header: make(http.Header)}
 	request.Header.Add("Idempotency-Key", "first")
 	request.Header.Add("Idempotency-Key", "second")
-	if singlePrintableHeader(request.Header, "Idempotency-Key", 1, 128) {
+	if httpwire.HasIdempotencyKey(request.Header) {
 		t.Fatal("duplicate Idempotency-Key accepted")
 	}
 	request.Header = make(http.Header)
 	request.Header.Set("Idempotency-Key", "safe-123")
-	if !singlePrintableHeader(request.Header, "Idempotency-Key", 1, 128) {
+	if !httpwire.HasIdempotencyKey(request.Header) {
 		t.Fatal("valid Idempotency-Key rejected")
 	}
 }

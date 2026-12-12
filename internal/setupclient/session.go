@@ -70,6 +70,9 @@ type DatasourceOperations interface {
 	PostDatasourceQueryPreview(context.Context, api.DatasourceId, api.PostDatasourceQueryPreviewJSONRequestBody, ...api.RequestEditorFn) (*http.Response, error)
 	GetDiagnostic(context.Context, api.DatasourceId, ...api.RequestEditorFn) (*http.Response, error)
 	PostDiagnosticCancel(context.Context, api.DatasourceId, api.PostDiagnosticCancelJSONRequestBody, ...api.RequestEditorFn) (*http.Response, error)
+}
+
+type SLIOperations interface {
 	ListSlis(context.Context, *api.ListSlisParams, ...api.RequestEditorFn) (*http.Response, error)
 	CreateSli(context.Context, *api.CreateSliParams, api.CreateSliJSONRequestBody, ...api.RequestEditorFn) (*http.Response, error)
 	GetSli(context.Context, api.SliId, ...api.RequestEditorFn) (*http.Response, error)
@@ -93,9 +96,14 @@ func (s *SessionClient) AgentContext(ctx context.Context) (AgentOperations, api.
 	return s.client.api, s.client.headers(auth.CsrfToken), nil
 }
 
-// DatasourceContext rechecks the session on every command before exposing the
+type ManagementOperations interface {
+	DatasourceOperations
+	SLIOperations
+}
+
+// ManagementContext rechecks the session on every command before exposing the
 // bounded generated API surface. Server authorization remains authoritative.
-func (s *SessionClient) DatasourceContext(ctx context.Context) (DatasourceOperations, api.RequestEditorFn, *api.SafeIdentity, error) {
+func (s *SessionClient) ManagementContext(ctx context.Context) (ManagementOperations, api.RequestEditorFn, *api.SafeIdentity, error) {
 	auth, err := s.context(ctx)
 	if err != nil {
 		return nil, nil, nil, err
