@@ -24,22 +24,23 @@ type AlertTransitionPage struct {
 }
 
 func ListAlertTransitions(ctx context.Context, databaseURL string, input ListAlertTransitionsInput) (AlertTransitionPage, error) {
-	page := AlertTransitionPage{Items: []AlertTransitionRecord{}}
+	empty := AlertTransitionPage{Items: []AlertTransitionRecord{}}
 	if input.Limit < 1 || input.Limit > 200 || !canonicalUUIDCheck(input.ID) {
-		return page, ErrAlertInvalid
+		return empty, ErrAlertInvalid
 	}
 	cursor, err := decodeAlertReadCursor(input.Cursor, "alert-transitions", input.ID)
 	if err != nil || cursor.Sequence < 0 {
-		return page, ErrAlertInvalid
+		return empty, ErrAlertInvalid
 	}
-	err = alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertTransitionPage, error) {
+		page := empty
 		if _, err := readAlertRecord(ctx, q, input.ID); err != nil {
-			return err
+			return page, err
 		}
 		id, _ := canonicalUUID(input.ID)
 		rows, err := q.ListAlertTransitionHistory(ctx, dbgen.ListAlertTransitionHistoryParams{OccurrenceID: id, Sequence: cursor.Sequence, Limit: int32(input.Limit + 1)})
 		if err != nil {
-			return err
+			return page, err
 		}
 		for _, row := range rows[:min(len(rows), input.Limit)] {
 			record := AlertTransitionRecord{ID: row.ID.String(), From: row.FromState.String, To: row.ToState, Cause: row.Cause, Reason: row.Reason, RequestID: row.RequestID, Sequence: row.Sequence, EffectiveAt: row.EffectiveAt.Time.UTC(), DetectedAt: row.DetectedAt.Time.UTC()}
@@ -55,12 +56,8 @@ func ListAlertTransitions(ctx context.Context, databaseURL string, input ListAle
 			last := rows[input.Limit-1]
 			page.NextCursor, err = encodeAlertReadCursor(alertReadCursor{Version: 1, Kind: "alert-transitions", Filter: input.ID, ID: last.ID.String(), Sequence: last.Sequence})
 		}
-		return err
+		return page, err
 	})
-	if err != nil {
-		return AlertTransitionPage{}, err
-	}
-	return page, nil
 }
 
 type ListAlertRangesInput struct {
@@ -81,33 +78,34 @@ type AlertRangePage struct {
 }
 
 func ListAlertHistoryRanges(ctx context.Context, databaseURL string, input ListAlertRangesInput) (AlertRangePage, error) {
-	page := AlertRangePage{Items: []AlertRangeRecord{}}
+	empty := AlertRangePage{Items: []AlertRangeRecord{}}
 	if input.Limit < 1 || input.Limit > 200 || input.Revision < 1 || !canonicalUUIDCheck(input.ID) {
-		return page, ErrAlertInvalid
+		return empty, ErrAlertInvalid
 	}
 	identity := input.ID + ":" + strconv.FormatInt(input.Revision, 10)
 	cursor, err := decodeAlertReadCursor(input.Cursor, "alert-ranges", identity)
 	if err != nil {
-		return page, err
+		return empty, err
 	}
-	err = alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertRangePage, error) {
+		page := empty
 		id, _ := canonicalUUID(input.ID)
 		exists, err := q.AlertPolicyRevisionExists(ctx, dbgen.AlertPolicyRevisionExistsParams{PolicyID: id, Revision: input.Revision})
 		if err != nil {
-			return err
+			return page, err
 		}
 		if !exists {
-			return ErrAlertNotFound
+			return page, ErrAlertNotFound
 		}
 		rows, err := q.ListAlertRangeHistory(ctx, dbgen.ListAlertRangeHistoryParams{PolicyID: id, Revision: input.Revision, HasCursor: input.Cursor != "", AfterStart: timestamp(time.UnixMicro(cursor.Time)), AfterID: uuidOrZero(cursor.ID), PageLimit: int32(input.Limit + 1)})
 		if err != nil {
-			return err
+			return page, err
 		}
 		for _, row := range rows[:min(len(rows), input.Limit)] {
 			record := AlertRangeRecord{ID: row.ID.String(), Kind: row.Kind, Reason: row.Reason, RequestID: row.RequestID, Start: row.StartsAt.Time.UTC(), End: row.EndsAt.Time.UTC(), RecordedAt: row.RecordedAt.Time.UTC(), CadenceSeconds: row.CadenceSeconds}
 			record.Summary, err = decodeAlertCompactionSummary(row)
 			if err != nil {
-				return err
+				return page, err
 			}
 			if row.ActorID.Valid {
 				record.ActorID = row.ActorID.String()
@@ -121,10 +119,6 @@ func ListAlertHistoryRanges(ctx context.Context, databaseURL string, input ListA
 			last := rows[input.Limit-1]
 			page.NextCursor, err = encodeAlertReadCursor(alertReadCursor{Version: 1, Kind: "alert-ranges", Filter: identity, ID: last.ID.String(), Time: last.StartsAt.Time.UnixMicro()})
 		}
-		return err
+		return page, err
 	})
-	if err != nil {
-		return AlertRangePage{}, err
-	}
-	return page, nil
 }

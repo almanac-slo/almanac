@@ -58,35 +58,35 @@ type AlertSeriesRecord struct {
 const alertSeriesSourceLimit = 1441
 
 func ReadAlertSeries(ctx context.Context, databaseURL string, input ReadAlertSeriesInput) (AlertSeriesRecord, error) {
-	var result AlertSeriesRecord
 	if input.Limit < 2 || input.Limit > 120 || input.ConditionID == "" || !canonicalUUIDCheck(input.ID) {
-		return result, ErrAlertInvalid
+		return AlertSeriesRecord{}, ErrAlertInvalid
 	}
-	err := alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertSeriesRecord, error) {
+		var result AlertSeriesRecord
 		id, _ := canonicalUUID(input.ID)
 		occurrence, err := q.ReadAlertOccurrence(ctx, id)
 		if err != nil {
-			return err
+			return result, err
 		}
 		revision, err := q.ReadAlertSeriesRevision(ctx, dbgen.ReadAlertSeriesRevisionParams{PolicyID: occurrence.PolicyID, Revision: occurrence.Revision})
 		if err != nil {
-			return err
+			return result, err
 		}
 		latest, err := q.ReadAlertEvaluation(ctx, occurrence.LatestEvaluationID)
 		if err != nil {
-			return err
+			return result, err
 		}
 		saved, err := decodeAlertSeriesEvidence(latest, revision)
 		if err != nil {
-			return err
+			return result, err
 		}
 		var conditions []alert.Condition
 		if err := unmarshalAlertData(revision.Conditions, &conditions); err != nil {
-			return err
+			return result, err
 		}
 		index := slices.IndexFunc(conditions, func(c alert.Condition) bool { return c.ID == input.ConditionID })
 		if index < 0 {
-			return ErrAlertInvalid
+			return result, ErrAlertInvalid
 		}
 		result = AlertSeriesRecord{PolicyID: revision.PolicyID.String(), Revision: revision.Revision, Objective: saved.Input.Objective, Condition: conditions[index], Start: input.Start.UTC(), End: input.End.UTC(), Points: []AlertSeriesPoint{}, Gaps: []AlertSeriesGap{}}
 		if result.End.IsZero() {
@@ -96,7 +96,7 @@ func ReadAlertSeries(ctx context.Context, databaseURL string, input ReadAlertSer
 			result.Start = result.End.Add(-2 * time.Hour)
 		}
 		if result.Start.After(result.End) || result.End.Sub(result.Start) > 24*time.Hour || result.Start.Year() < 1 || result.End.Year() > 9999 {
-			return ErrAlertInvalid
+			return result, ErrAlertInvalid
 		}
 		// PostgreSQL stores microseconds. Round the lower bound inward (up),
 		// and the upper bound inward (down), so sub-microsecond requests cannot
@@ -108,18 +108,18 @@ func ReadAlertSeries(ctx context.Context, databaseURL string, input ReadAlertSer
 		queryEnd := result.End.Truncate(time.Microsecond)
 		rows, err := q.ListAlertSeriesEvaluations(ctx, dbgen.ListAlertSeriesEvaluationsParams{PolicyID: occurrence.PolicyID, Revision: occurrence.Revision, EffectiveCutoff: timestamp(queryStart), EffectiveCutoff_2: timestamp(queryEnd), Limit: alertSeriesSourceLimit + 1})
 		if err != nil {
-			return err
+			return result, err
 		}
 		if len(rows) > alertSeriesSourceLimit {
-			return ErrOperationalResource
+			return result, ErrOperationalResource
 		}
 		for _, row := range rows {
 			evidence, err := decodeAlertSeriesEvidence(row, revision)
 			if err != nil {
-				return err
+				return result, err
 			}
 			if evidence.Input.Objective.Target != result.Objective.Target || evidence.Input.Objective.Cadence != result.Objective.Cadence {
-				return ErrAlertInvalid
+				return result, ErrAlertInvalid
 			}
 			condition := evidence.Evaluation.Conditions[index]
 			result.Points = append(result.Points, AlertSeriesPoint{EvaluationID: row.ID.String(), Snapshot: evidence.Evaluation.Snapshot, ScheduledAt: row.ScheduledAt.Time.UTC(), CommittedAt: row.CommittedAt.Time.UTC(), Condition: condition})
@@ -148,10 +148,10 @@ func ReadAlertSeries(ctx context.Context, databaseURL string, input ReadAlertSer
 		for _, interval := range bounds {
 			rangeRows, err := q.ListAlertSeriesRanges(ctx, dbgen.ListAlertSeriesRangesParams{PolicyID: occurrence.PolicyID, Revision: occurrence.Revision, StartAt: timestamp(interval[0]), EndAt: timestamp(interval[1]), RowLimit: alertSeriesSourceLimit + 1})
 			if err != nil {
-				return err
+				return result, err
 			}
 			if len(rangeRows) > alertSeriesSourceLimit {
-				return ErrOperationalResource
+				return result, ErrOperationalResource
 			}
 			for _, row := range rangeRows {
 				if !seenRanges[row.ID.String()] {
@@ -160,24 +160,20 @@ func ReadAlertSeries(ctx context.Context, databaseURL string, input ReadAlertSer
 				}
 			}
 			if len(ranges) > alertSeriesSourceLimit {
-				return ErrOperationalResource
+				return result, ErrOperationalResource
 			}
 		}
 		slices.SortFunc(ranges, func(a, b dbgen.AlmanacAlertRange) int { return a.StartsAt.Time.Compare(b.StartsAt.Time) })
 		cursor, err := q.ReadAlertCursor(ctx, dbgen.ReadAlertCursorParams{PolicyID: occurrence.PolicyID, Revision: occurrence.Revision})
 		if err != nil {
-			return err
+			return result, err
 		}
 		if err := addAlertSeriesGaps(&result, ranges, cursor); err != nil {
-			return err
+			return result, err
 		}
 		result.Points, result.Sampling, err = sampleAlertSeries(result.Points, result.Objective.Target, result.Start, result.End, input.Limit)
-		return err
+		return result, err
 	})
-	if err != nil {
-		return AlertSeriesRecord{}, err
-	}
-	return result, nil
 }
 
 // Decode without recalculating a past outcome. Verify its immutable input digest,

@@ -71,78 +71,54 @@ func readAlertRecord(ctx context.Context, q *dbgen.Queries, id string) (AlertRec
 	return AlertRecord{Occurrence: *stored.Occurrence, Version: stored.Version, Sequence: stored.Sequence, OriginalPolicy: original}, nil
 }
 
-func alertReadTransaction(ctx context.Context, databaseURL string, runtime *Runtime, proof DatasourceProof, clock func() time.Time, read func(*dbgen.Queries, string) error) error {
+func readAlertSnapshot[T any](ctx context.Context, databaseURL string, runtime *Runtime, proof DatasourceProof, clock func() time.Time, read func(*dbgen.Queries, string) (T, error)) (T, error) {
 	if clock == nil || proof.SessionVerifier == ([32]byte{}) {
-		return ErrAlertInvalid
+		var zero T
+		return zero, ErrAlertInvalid
 	}
-	authTx, err := beginPooledSessionTx(ctx, databaseURL, runtime, proof.SessionVerifier, clock, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
-	if err != nil {
-		return err
+	result, err := readSessionSnapshot(ctx, databaseURL, runtime, proof, clock, read)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result, ErrAlertNotFound
 	}
-	defer authTx.close()
-	if err := read(authTx.q, authTx.user.ID.String()); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrAlertNotFound
-		}
-		return err
-	}
-	return authTx.commit(ctx)
+	return result, err
 }
 
 func ReadAlertPolicy(ctx context.Context, databaseURL string, input ReadAlertInput) (AlertPolicyRecord, error) {
-	var result AlertPolicyRecord
-	err := alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
-		var err error
-		result, err = readAlertPolicyRecord(ctx, q, input.ID)
-		return err
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertPolicyRecord, error) {
+		return readAlertPolicyRecord(ctx, q, input.ID)
 	})
-	if err != nil {
-		return AlertPolicyRecord{}, err
-	}
-	return result, nil
 }
 
 func ReadAlert(ctx context.Context, databaseURL string, input ReadAlertInput) (AlertRecord, error) {
-	var result AlertRecord
-	err := alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) error {
-		var err error
-		result, err = readAlertRecord(ctx, q, input.ID)
-		return err
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, _ string) (AlertRecord, error) {
+		return readAlertRecord(ctx, q, input.ID)
 	})
-	if err != nil {
-		return AlertRecord{}, err
-	}
-	return result, nil
 }
 
 func ReadAlertCommand(ctx context.Context, databaseURL string, input ReadAlertCommandInput) (AlertCommandLookup, error) {
-	var result AlertCommandLookup
 	if !validAlertOperation(input.Operation) || !validPrintableASCII(input.IdempotencyKey, 1, 128) {
-		return result, ErrAlertInvalid
+		return AlertCommandLookup{}, ErrAlertInvalid
 	}
-	err := alertReadTransaction(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, actor string) error {
+	return readAlertSnapshot(ctx, databaseURL, input.Runtime, input.Proof, input.Now, func(q *dbgen.Queries, actor string) (AlertCommandLookup, error) {
+		var result AlertCommandLookup
 		actorID, _ := canonicalUUID(actor)
 		row, err := q.LookupAlertCommand(ctx, dbgen.LookupAlertCommandParams{ActorID: actorID, Operation: input.Operation, IdempotencyKey: input.IdempotencyKey})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+			return result, nil
 		}
 		if err != nil {
-			return err
+			return result, err
 		}
 		result.Found = true
 		if !normalizedAgentNow(input.Now).Before(row.ExpiresAt.Time) {
 			result.Expired = true
-			return nil
+			return result, nil
 		}
 		var saved AlertCommandResult
 		if err := unmarshalAlertData(row.Result, &saved); err != nil || saved.FormatVersion != 1 || saved.Operation != input.Operation || saved.RequestID == "" {
-			return ErrAlertInvalid
+			return result, ErrAlertInvalid
 		}
 		result.Result = &saved
-		return nil
+		return result, nil
 	})
-	if err != nil {
-		return AlertCommandLookup{}, err
-	}
-	return result, nil
 }

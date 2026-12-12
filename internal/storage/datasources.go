@@ -324,34 +324,12 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	return record, nil
 }
 
-// A session touch can invalidate the snapshot. Retry the whole authorized read.
-func readDatasourceSnapshot[T any](ctx context.Context, databaseURL string, proof DatasourceProof, now func() time.Time, read func(*dbgen.Queries) (T, error)) (T, error) {
-	var result T
-	err := retryOperationalRead(ctx, func() error {
-		tx, err := beginSessionTxWithOptions(ctx, databaseURL, proof.SessionVerifier, now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
-		if err != nil {
-			return err
-		}
-		defer tx.close()
-		result, err = read(tx.q)
-		if err != nil {
-			return err
-		}
-		return tx.commit(ctx)
-	})
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return result, nil
-}
-
 func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof DatasourceProof, includeUsage bool, now func() time.Time) (DatasourceRecord, error) {
 	id, valid := canonicalUUID(datasourceID)
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourceRecord{}, ErrInvalidAgentInput
 	}
-	return readDatasourceSnapshot(ctx, databaseURL, proof, now, func(q *dbgen.Queries) (DatasourceRecord, error) {
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(q *dbgen.Queries, _ string) (DatasourceRecord, error) {
 		row, err := q.GetDatasource(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return DatasourceRecord{}, ErrDatasourceNotFound
@@ -403,7 +381,7 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 	if err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	return readDatasourceSnapshot(ctx, databaseURL, proof, now, func(q *dbgen.Queries) (DatasourcePage, error) {
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(q *dbgen.Queries, _ string) (DatasourcePage, error) {
 		rows, err := q.ListDatasources(ctx, dbgen.ListDatasourcesParams{AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
 		if err != nil {
 			return DatasourcePage{}, operationError(ctx, "storage: datasource list failed", err)
