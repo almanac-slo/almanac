@@ -278,23 +278,47 @@ func TestIntegrationAlertCatalogPolicyListConcurrentSessionTouch(t *testing.T) {
 	f := newAlertTestFixture(t)
 	id := f.policy(t, "Concurrent policy read")
 	input := ListAlertPoliciesInput{Runtime: f.runtime, Proof: alertManagementCommand(f, "policy-list").Proof, Now: f.clock, Limit: 2}
+	page, err := readDuringSessionTouch(t, f, input.Proof, func() (AlertPolicyPage, error) {
+		return ListAlertPolicies(t.Context(), f.f.databaseURL, input)
+	})
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Policy.ID != id {
+		t.Fatalf("policy catalogue after a concurrent session touch: %+v, %v", page, err)
+	}
+}
+
+func TestIntegrationAlertCatalogListConcurrentSessionTouch(t *testing.T) {
+	t.Parallel()
+	f := newAlertTestFixture(t)
+	input := alertCatalogInput(f)
+	input.Filter.Scope = "all"
+	input.Filter.SLOID = f.sloID
+	page, err := readDuringSessionTouch(t, f, input.Proof, func() (AlertPage, error) {
+		return ListAlerts(t.Context(), f.f.databaseURL, input)
+	})
+	if err != nil || page.Total != 0 || page.Items == nil || page.Groups == nil {
+		t.Fatalf("alert catalogue after a concurrent session touch: %+v, %v", page, err)
+	}
+}
+
+func readDuringSessionTouch[T any](t *testing.T, f alertTestFixture, proof DatasourceProof, read func() (T, error)) (T, error) {
+	t.Helper()
 	touch, err := f.conn.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rollbackTransaction(touch)
-	if _, err := touch.Exec(t.Context(), `UPDATE public.almanac_sessions SET last_seen_at=last_seen_at + interval '1 second' WHERE verifier=$1`, input.Proof.SessionVerifier[:]); err != nil {
+	if _, err := touch.Exec(t.Context(), `UPDATE public.almanac_sessions SET last_seen_at=last_seen_at + interval '1 second' WHERE verifier=$1`, proof.SessionVerifier[:]); err != nil {
 		t.Fatal(err)
 	}
 	observer := integrationConnect(t, f.f.databaseURL)
 	defer closeIntegrationConn(observer)
 	type outcome struct {
-		page AlertPolicyPage
+		page T
 		err  error
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		page, err := ListAlertPolicies(t.Context(), f.f.databaseURL, input)
+		page, err := read()
 		done <- outcome{page: page, err: err}
 	}()
 	// Commit only once the reader's repeatable-read snapshot predates the touch.
@@ -303,9 +327,7 @@ func TestIntegrationAlertCatalogPolicyListConcurrentSessionTouch(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-done
-	if got.err != nil || got.page.Total != 1 || len(got.page.Items) != 1 || got.page.Items[0].Policy.ID != id {
-		t.Fatalf("policy catalogue after a concurrent session touch: %+v, %v", got.page, got.err)
-	}
+	return got.page, got.err
 }
 
 func TestIntegrationAlertCatalogReadAuthority(t *testing.T) {
