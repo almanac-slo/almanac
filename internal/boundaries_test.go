@@ -13,7 +13,7 @@ import (
 func TestPackageBoundaries(t *testing.T) {
 	for _, pkg := range []string{
 		"storage", "projection", "processing", "alert", "sli", "slo", "backfill", "maintenance",
-		"agentprotocol", "httpwire", "agentcmd", "agentws", "datasourceclient", "setupclient",
+		"agentprotocol", "httpwire", "agentcmd", "agentws", "datasourceclient", "agentclient", "setupclient",
 	} {
 		files, err := filepath.Glob(filepath.Join(pkg, "*.go"))
 		if err != nil || len(files) == 0 {
@@ -62,7 +62,7 @@ func forbiddenImport(pkg, dep string) bool {
 		return top != "telemetry"
 	case "setupclient":
 		return top == "datasourceclient"
-	case "agentcmd", "agentws", "datasourceclient":
+	case "agentcmd", "agentws", "datasourceclient", "agentclient":
 		return false
 	default:
 		return top == "api" || top == "httpwire" || strings.HasSuffix(top, "http")
