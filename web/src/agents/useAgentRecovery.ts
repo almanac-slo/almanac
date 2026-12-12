@@ -3,7 +3,7 @@ import type { AuthContext } from '../auth/client.ts';
 
 export type AgentSafeDraft = { name: string; displayName: string; lifetime: string; nameEdited?: boolean };
 export type AgentRecoveryCause = 'connection' | 'service' | 'timeout' | 'response';
-export type AgentCreateIntent = { key: string; name: string; displayName: string; lifetimeSeconds?: number; userID: string; outcome: 'unknown' | 'rejected' | 'conflict'; retryRejected?: 'session' | 'permission' | 'other'; recoveryCause?: AgentRecoveryCause; requestID?: string };
+export type AgentCreateIntent = { key: string; name: string; displayName: string; lifetimeSeconds?: number; retryAfterDeadline?: number; userID: string; outcome: 'unknown' | 'rejected' | 'conflict'; retryRejected?: 'session' | 'permission' | 'other'; recoveryCause?: AgentRecoveryCause; requestID?: string };
 export type AgentLifecycleIntent = { kind: 'rotate' | 'revoke' | 'disable' | 'delete'; key: string; userID: string; agentID: string; credentialID?: string; etag: string; lifetimeSeconds?: number; overlapSeconds?: number; retryAfterDeadline?: number; outcome: 'unknown' | 'rejected' | 'conflict'; retryRejected?: 'session' | 'permission' | 'other' | 'conflict' };
 export type SessionRecheck = { confirmed: true; context: AuthContext } | { confirmed: false };
 const emptyAgentDraft: AgentSafeDraft = { name: '', displayName: '', lifetime: '' };

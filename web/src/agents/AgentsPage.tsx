@@ -92,12 +92,13 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
   const [revokeRequest, setRevokeRequest] = useState<{ credentialID: string; sequence: number } | null>(null);
   const revokeSequence = useRef(0);
   const consumeRevokeRequest = useCallback((sequence: number) => { setRevokeRequest((current) => current?.sequence === sequence ? null : current); }, []);
-  const [throttleUntil, setThrottleUntil] = useState(0); const [now, setNow] = useState(Date.now());
-  const [conflicted, setConflicted] = useState(false);
+  // Abandoning a request clears its key but does not end the server's wait.
+  const [throttleUntil, setThrottleUntil] = useState(intent?.retryAfterDeadline ?? 0);
+  const [now, setNow] = useState(Date.now);
+  const conflicted = intent?.outcome === 'conflict';
   const [registrationNotice, setRegistrationNotice] = useState('');
   const [nameError, setNameError] = useState('');
   const [proofRejected, setProofRejected] = useState<'session' | 'unavailable' | false>(false);
-  const [rateLimited, setRateLimited] = useState(false);
   const [abandonPrompt, setAbandonPrompt] = useState(false);
   const createLock = useRef(false); const readController = useRef<AbortController | null>(null);
   const registrationStatusRef = useRef<HTMLParagraphElement | null>(null);
@@ -202,7 +203,7 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
     setRegisterOpen(false);
     if (intent) setAbandonPrompt(true);
   }
-  function abandonIntent() { actionGeneration.current++; onIntentChange(null); setAbandonPrompt(false); resetSafeDraft(); setConflicted(false); setProofRejected(false); setRateLimited(false); }
+  function abandonIntent() { actionGeneration.current++; onIntentChange(null); setAbandonPrompt(false); resetSafeDraft(); setProofRejected(false); }
   async function checkAuthorityAgain() {
     const generation = actionGeneration.current;
     const result = await recheckSession();
@@ -216,8 +217,8 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
     setProofRejected('session'); setError('The registration request was rejected. Your administrator session is confirmed now; refresh agent records and retry deliberately with the same request key if needed.');
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (createLock.current || submitBusy || lifecycleBusy || lifecycleIntent || suspended || !isAdmin || proofRejected === 'unavailable' || Date.now() < throttleUntil) return;
-    setError(''); setRegistrationNotice(''); setProofRejected(false); setRateLimited(false);
+    event.preventDefault(); if (createLock.current || submitBusy || lifecycleBusy || lifecycleIntent || suspended || !isAdmin || conflicted || proofRejected === 'unavailable' || Date.now() < throttleUntil) return;
+    setError(''); setRegistrationNotice(''); setProofRejected(false);
     let operation = intent;
     if (operation && operation.userID !== currentUser) { onIntentChange(null); operation = null; }
     const earlierOutcomeUnknown = operation?.outcome === 'unknown';
@@ -235,7 +236,7 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
       operation = { key: crypto.randomUUID(), name: draft.name, displayName: draft.displayName, ...(lifetime === undefined ? {} : { lifetimeSeconds: lifetime }), userID: currentUser, outcome: 'unknown' };
     }
     const input = { name: operation.name, display_name: operation.displayName, ...(operation.lifetimeSeconds === undefined ? {} : { lifetime_seconds: operation.lifetimeSeconds }) };
-    operation = { ...operation, outcome: 'unknown', retryRejected: undefined, recoveryCause: undefined, requestID: undefined };
+    operation = { ...operation, outcome: 'unknown', retryAfterDeadline: undefined, retryRejected: undefined, recoveryCause: undefined, requestID: undefined };
     onIntentChange(operation);
     createLock.current = true; setSubmitBusy(true);
     const generation = ++actionGeneration.current;
@@ -260,9 +261,13 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
         if (!mounted.current || generation !== actionGeneration.current || !currentAuthority.current.administrator || currentAuthority.current.userID !== operation.userID) return;
         setProofRejected(refreshed.confirmed ? 'session' : 'unavailable'); setError(refreshed.confirmed ? 'The request was rejected because its session protection was stale. Check the session, then deliberately retry with the same request.' : 'The request was rejected, but your session could not be confirmed. Check the session before retrying.');
       } else if (caught instanceof AgentFailure && caught.kind === 'rejected' && caught.code === 'rate_limited' && caught.retryAfterSeconds) {
-        onIntentChange({ ...operation, outcome: earlierOutcomeUnknown ? 'unknown' : 'rejected' }); setThrottleUntil(Date.now() + caught.retryAfterSeconds * 1000); setRateLimited(true); setError('Registration is temporarily limited.');
+        const retryAfterDeadline = Date.now() + caught.retryAfterSeconds * 1000;
+        onIntentChange({ ...operation, outcome: earlierOutcomeUnknown ? 'unknown' : 'rejected', retryAfterDeadline });
+        setThrottleUntil(retryAfterDeadline);
+        setNow(Date.now());
+        setError('Registration is temporarily limited.');
       } else if (caught instanceof AgentFailure && caught.kind === 'rejected' && caught.code === 'conflict') {
-        if (earlierOutcomeUnknown) { onIntentChange({ ...operation, outcome: 'unknown' }); setConflicted(true); setError('This request conflicts with an earlier registration. Reconcile the agent and credential history before starting another request.'); }
+        if (earlierOutcomeUnknown) { onIntentChange({ ...operation, outcome: 'conflict' }); setError('This request conflicts with an earlier registration. Reconcile the agent and credential history before starting another request.'); }
         else { onIntentChange(null); setNameError('An agent with this identifier already exists. Choose a different name.'); setRegisterOpen(true); document.getElementById('agent-name')?.focus(); }
       }
       else if (caught instanceof AgentFailure && caught.kind === 'rejected' && caught.code === 'invalid_agent_input') {
@@ -297,7 +302,7 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
     });
   }
 
-  const registrationState = intent ? registrationFeedback(intent, conflicted, proofRejected, rateLimited) : null;
+  const registrationState = intent ? registrationFeedback(intent, proofRejected) : null;
   const announceUnconfirmed = intent?.outcome === 'unknown' && !submitBusy;
   useEffect(() => {
     if (announceUnconfirmed && !loading) registrationStatusRef.current?.focus();
@@ -386,10 +391,10 @@ export function AgentsPage({ context, recheckSession, suspended, draft, onDraftC
     {!locationState.agent && titleActions(<Button ref={registerTrigger} onClick={openRegister} disabled={suspended || lifecycleBusy || Boolean(lifecycleIntent)}>Register agent</Button>)}
         {error && !registerOpen && <div ref={errorRef} className="agents-error" role="alert" tabIndex={-1}>{error}{locationState.agent && !agent && <> <Button variant="outline" onClick={() => setQuery({ agent: '', credentials_cursor: '' })}>Back to agents</Button></>}</div>}
     {registrationNotice && <div className="agents-notice" role="status">{registrationNotice}</div>}
-    {intent && registrationState && <Panel heading={registrationState.heading} className="agents-unknown"><p>{registrationState.message}</p>{intent.requestID && <p>Request ID: <code>{intent.requestID}</code></p>}{proofRejected === 'unavailable' && <Button variant="outline" onClick={() => void checkAuthorityAgain()}>Check session</Button>}{!(conflicted || intent.outcome === 'conflict') && proofRejected !== 'unavailable' && <Button variant="outline" disabled={Date.now() < throttleUntil} onClick={() => setRegisterOpen(true)}>Retry registration</Button>}<Button variant="ghost" onClick={() => setAbandonPrompt(true)}>Abandon request</Button></Panel>}
+    {intent && registrationState && <Panel heading={registrationState.heading} className="agents-unknown"><p>{registrationState.message}</p>{intent.requestID && <p>Request ID: <code>{intent.requestID}</code></p>}{proofRejected === 'unavailable' && <Button variant="outline" onClick={() => void checkAuthorityAgain()}>Check session</Button>}{!conflicted && proofRejected !== 'unavailable' && <Button variant="outline" disabled={Date.now() < throttleUntil} onClick={() => setRegisterOpen(true)}>Retry registration</Button>}<Button variant="ghost" onClick={() => setAbandonPrompt(true)}>Abandon request</Button></Panel>}
     {announceUnconfirmed && locationState.agent && <p ref={registrationStatusRef} className="agents-error" role="status" aria-live="polite" tabIndex={-1}>Registration is not confirmed. The agent records currently shown may not include this request.</p>}
     {lifecycleIntent && (lifecycleIntent.userID !== currentUser || lifecycleIntent.agentID !== locationState.agent) && <Panel heading="Credential command needs attention" className="agents-unknown"><p>A {lifecycleIntent.kind} command for agent {lifecycleIntent.agentID} must be reconciled before another credential command can start. Its original command key and resource version are retained.</p><div className="agents-actions"><Button variant="outline" disabled={suspended || submitBusy || lifecycleBusy} onClick={() => setQuery({ agent: lifecycleIntent.agentID, agents_cursor: '', credentials_cursor: '' })}>Return to affected agent</Button><Button variant="ghost" disabled={submitBusy || lifecycleBusy} onClick={() => onLifecycleIntentChange(null)}>Abandon command</Button></div></Panel>}
-    {rateLimited && now < throttleUntil && <p role="status">Try registration again in {Math.ceil((throttleUntil - now) / 1000)} seconds.</p>}
+    {now < throttleUntil && <p role="status">Try registration again in {Math.ceil((throttleUntil - now) / 1000)} seconds.</p>}
     {loading && <span className="sr-only" role="status">Refreshing agent records</span>}
     {!locationState.agent && <>
       {announceUnconfirmed && <p ref={registrationStatusRef} className="agents-error" role="status" aria-live="polite" tabIndex={-1}>Registration is not confirmed. The agent records currently shown may not include this request.</p>}
