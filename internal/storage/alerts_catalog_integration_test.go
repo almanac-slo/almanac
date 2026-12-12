@@ -302,12 +302,17 @@ func TestIntegrationAlertCatalogListConcurrentSessionTouch(t *testing.T) {
 
 func readDuringSessionTouch[T any](t *testing.T, f *selfHealFixture, proof DatasourceProof, read func() (T, error)) (T, error) {
 	t.Helper()
+	return readDuringSessionChange(t, f, proof, false, read)
+}
+
+func readDuringSessionChange[T any](t *testing.T, f *selfHealFixture, proof DatasourceProof, restrict bool, read func() (T, error)) (T, error) {
+	t.Helper()
 	touch, err := f.conn.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rollbackTransaction(touch)
-	if _, err := touch.Exec(t.Context(), `UPDATE public.almanac_sessions SET last_seen_at=last_seen_at + interval '1 second' WHERE verifier=$1`, proof.SessionVerifier[:]); err != nil {
+	if _, err := touch.Exec(t.Context(), `UPDATE public.almanac_sessions SET last_seen_at=last_seen_at + interval '1 second', restricted=restricted OR $2 WHERE verifier=$1`, proof.SessionVerifier[:], restrict); err != nil {
 		t.Fatal(err)
 	}
 	observer := integrationConnect(t, f.f.databaseURL)
@@ -349,10 +354,10 @@ func TestIntegrationAlertCatalogReadAuthority(t *testing.T) {
 	if err != nil || saved.Total != 1 || len(saved.Items) != 1 {
 		t.Fatalf("viewer cannot read policy catalogue: %+v %v", saved, err)
 	}
-	if _, err := f.conn.Exec(t.Context(), `UPDATE almanac_sessions SET restricted=true WHERE verifier=$1`, input.Proof.SessionVerifier[:]); err != nil {
-		t.Fatal(err)
-	}
-	page, err = ListAlerts(t.Context(), f.f.databaseURL, input)
+	// The retry must reacquire authority after losing its initial snapshot.
+	page, err = readDuringSessionChange(t, f.selfHealFixture, input.Proof, true, func() (AlertPage, error) {
+		return ListAlerts(t.Context(), f.f.databaseURL, input)
+	})
 	if !errors.Is(err, ErrAgentForbidden) || len(page.Items) != 0 || page.Total != 0 {
 		t.Fatalf("restricted session received occurrence catalogue: %+v %v", page, err)
 	}

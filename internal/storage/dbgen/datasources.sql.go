@@ -330,6 +330,71 @@ func (q *Queries) InsertDatasourceReceipt(ctx context.Context, arg InsertDatasou
 	return err
 }
 
+const listAgentConfigurationDatasources = `-- name: ListAgentConfigurationDatasources :many
+SELECT d.id, d.name, d.display_name, d.version, d.provider, d.configuration_format, d.endpoint, d.tls, d.authentication_mode, d.authentication_username, d.password_envelope, d.password_revision, d.token_envelope, d.token_revision, d.polling_interval_seconds, d.settling_delay_seconds, d.agent_id, d.created_at, d.updated_at, d.assignment_configuration_revision, d.historical_configuration_version, d.historical_retention_days, COALESCE(r.source_config_version, d.version)::bigint AS config_version
+FROM public.almanac_datasources d
+LEFT JOIN public.almanac_datasource_reassignments r
+  ON r.datasource_id = d.id AND r.source_agent_id = d.agent_id
+WHERE d.agent_id = $1 AND r.uses_v2_removal IS NOT TRUE
+ORDER BY d.created_at, d.id
+LIMIT $2
+`
+
+type ListAgentConfigurationDatasourcesParams struct {
+	AgentID  pgtype.UUID `json:"agent_id"`
+	RowLimit int32       `json:"row_limit"`
+}
+
+type ListAgentConfigurationDatasourcesRow struct {
+	AlmanacDatasource AlmanacDatasource `json:"almanac_datasource"`
+	ConfigVersion     int64             `json:"config_version"`
+}
+
+// Exclude legacy removals before applying the configuration lookahead.
+func (q *Queries) ListAgentConfigurationDatasources(ctx context.Context, arg ListAgentConfigurationDatasourcesParams) ([]ListAgentConfigurationDatasourcesRow, error) {
+	rows, err := q.db.Query(ctx, listAgentConfigurationDatasources, arg.AgentID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAgentConfigurationDatasourcesRow{}
+	for rows.Next() {
+		var i ListAgentConfigurationDatasourcesRow
+		if err := rows.Scan(
+			&i.AlmanacDatasource.ID,
+			&i.AlmanacDatasource.Name,
+			&i.AlmanacDatasource.DisplayName,
+			&i.AlmanacDatasource.Version,
+			&i.AlmanacDatasource.Provider,
+			&i.AlmanacDatasource.ConfigurationFormat,
+			&i.AlmanacDatasource.Endpoint,
+			&i.AlmanacDatasource.Tls,
+			&i.AlmanacDatasource.AuthenticationMode,
+			&i.AlmanacDatasource.AuthenticationUsername,
+			&i.AlmanacDatasource.PasswordEnvelope,
+			&i.AlmanacDatasource.PasswordRevision,
+			&i.AlmanacDatasource.TokenEnvelope,
+			&i.AlmanacDatasource.TokenRevision,
+			&i.AlmanacDatasource.PollingIntervalSeconds,
+			&i.AlmanacDatasource.SettlingDelaySeconds,
+			&i.AlmanacDatasource.AgentID,
+			&i.AlmanacDatasource.CreatedAt,
+			&i.AlmanacDatasource.UpdatedAt,
+			&i.AlmanacDatasource.AssignmentConfigurationRevision,
+			&i.AlmanacDatasource.HistoricalConfigurationVersion,
+			&i.AlmanacDatasource.HistoricalRetentionDays,
+			&i.ConfigVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDatasourceUsage = `-- name: ListDatasourceUsage :many
 WITH ranked AS (
     SELECT m.datasource_id, s.name,
@@ -371,26 +436,19 @@ func (q *Queries) ListDatasourceUsage(ctx context.Context, datasourceIds []pgtyp
 
 const listDatasources = `-- name: ListDatasources :many
 SELECT id, name, display_name, version, provider, configuration_format, endpoint, tls, authentication_mode, authentication_username, password_envelope, password_revision, token_envelope, token_revision, polling_interval_seconds, settling_delay_seconds, agent_id, created_at, updated_at, assignment_configuration_revision, historical_configuration_version, historical_retention_days FROM public.almanac_datasources
-WHERE ($1::uuid IS NULL OR agent_id = $1)
-  AND (created_at, id) > ($2::timestamptz, $3::uuid)
+WHERE (created_at, id) > ($1::timestamptz, $2::uuid)
 ORDER BY created_at, id
-LIMIT $4
+LIMIT $3
 `
 
 type ListDatasourcesParams struct {
-	AgentID        pgtype.UUID        `json:"agent_id"`
 	AfterCreatedAt pgtype.Timestamptz `json:"after_created_at"`
 	AfterID        pgtype.UUID        `json:"after_id"`
 	RowLimit       int32              `json:"row_limit"`
 }
 
 func (q *Queries) ListDatasources(ctx context.Context, arg ListDatasourcesParams) ([]AlmanacDatasource, error) {
-	rows, err := q.db.Query(ctx, listDatasources,
-		arg.AgentID,
-		arg.AfterCreatedAt,
-		arg.AfterID,
-		arg.RowLimit,
-	)
+	rows, err := q.db.Query(ctx, listDatasources, arg.AfterCreatedAt, arg.AfterID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
