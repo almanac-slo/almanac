@@ -201,7 +201,7 @@ func readBackfillReceipt(ctx context.Context, tx pgx.Tx, sliID, userID pgtype.UU
 	var earlierFrom, earlierUntil pgtype.Timestamptz
 	err := tx.QueryRow(ctx, `
 SELECT j.id,j.requested_start,j.requested_end,j.retry_exhausted,j.earlier_history_from,j.previous_valid_from,COALESCE(j.earlier_history_context,''),
-       (SELECT count(*) FROM public.almanac_backfill_chunks c WHERE c.job_id=j.id)
+       j.admitted_chunks
 FROM public.almanac_backfill_jobs j
 WHERE j.sli_id=$1 AND j.requested_by=$2 AND j.request_key=$3`, sliID, userID, input.RequestKey).
 		Scan(&admission.ID, &admission.Start, &admission.End, &retried, &earlierFrom, &earlierUntil, &admission.EarlierHistoryContext, &admission.ChunkCount)
@@ -285,6 +285,11 @@ WHERE m.sli_id=$2 AND m.revision=$3`,
 		return BackfillAdmission{}, operationError(ctx, "storage: plan historical chunks", err)
 	}
 	admission.ChunkCount = int(tag.RowsAffected())
+	if actor != nil {
+		if _, err := tx.Exec(ctx, `UPDATE public.almanac_backfill_jobs SET admitted_chunks=$2 WHERE id=$1`, admission.ID, admission.ChunkCount); err != nil {
+			return BackfillAdmission{}, operationError(ctx, "storage: record admission count", err)
+		}
+	}
 	return admission, nil
 }
 

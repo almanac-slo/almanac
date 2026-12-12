@@ -221,6 +221,13 @@ CREATE CONSTRAINT TRIGGER almanac_slo_grid_changed
 			// The following rewinds remove these constraints. Validation
 			// changed their status but left their definitions intact.
 			continue
+		case 83:
+			statement = `DROP TRIGGER almanac_check_projection ON public.almanac_slo_current_projections;
+DROP FUNCTION public.almanac_check_projection();
+ALTER TABLE public.almanac_slo_current_projections DROP COLUMN performance_complete;
+ALTER TABLE public.almanac_slo_current_projections ADD COLUMN performance_complete boolean NOT NULL
+    GENERATED ALWAYS AS (public.almanac_projection_performance_complete(payload)) STORED;
+ALTER TABLE public.almanac_backfill_jobs DROP COLUMN admitted_chunks;`
 		case 82:
 			statement = serviceMaintenanceFixtureFunctions(t, "0080_backfill_queue.sql", "almanac_claim_backfill_chunk") + `
 DROP TABLE public.almanac_backfill_source_cooldowns;

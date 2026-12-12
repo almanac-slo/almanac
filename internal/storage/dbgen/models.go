@@ -267,21 +267,31 @@ type AlmanacBackfillChunk struct {
 }
 
 type AlmanacBackfillJob struct {
-	ID             pgtype.UUID        `json:"id"`
-	SliID          pgtype.UUID        `json:"sli_id"`
-	RequestedStart pgtype.Timestamptz `json:"requested_start"`
-	RequestedEnd   pgtype.Timestamptz `json:"requested_end"`
-	RequestKey     string             `json:"request_key"`
-	RetryExhausted bool               `json:"retry_exhausted"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	CancelledAt    pgtype.Timestamptz `json:"cancelled_at"`
+	ID                    pgtype.UUID        `json:"id"`
+	SliID                 pgtype.UUID        `json:"sli_id"`
+	RequestedStart        pgtype.Timestamptz `json:"requested_start"`
+	RequestedEnd          pgtype.Timestamptz `json:"requested_end"`
+	RequestKey            string             `json:"request_key"`
+	RetryExhausted        bool               `json:"retry_exhausted"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	CancelledAt           pgtype.Timestamptz `json:"cancelled_at"`
+	EarlierHistoryFrom    pgtype.Timestamptz `json:"earlier_history_from"`
+	PreviousValidFrom     pgtype.Timestamptz `json:"previous_valid_from"`
+	EarlierHistoryContext pgtype.Text        `json:"earlier_history_context"`
+	AdmittedChunks        pgtype.Int4        `json:"admitted_chunks"`
 }
 
 type AlmanacBackfillScanCursor struct {
 	Sweep        string             `json:"sweep"`
 	SliID        pgtype.UUID        `json:"sli_id"`
 	NextInterval pgtype.Timestamptz `json:"next_interval"`
+}
+
+type AlmanacBackfillSourceCooldown struct {
+	DatasourceID  pgtype.UUID        `json:"datasource_id"`
+	SourceVersion int64              `json:"source_version"`
+	RetryAt       pgtype.Timestamptz `json:"retry_at"`
 }
 
 type AlmanacDatasource struct {
@@ -727,6 +737,7 @@ type AlmanacSliMeasurement struct {
 	ActivatedAt              pgtype.Timestamptz `json:"activated_at"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	LastAttemptedIntervalEnd pgtype.Timestamptz `json:"last_attempted_interval_end"`
+	InitialLiveFrom          pgtype.Timestamptz `json:"initial_live_from"`
 }
 
 type AlmanacSliObservation struct {

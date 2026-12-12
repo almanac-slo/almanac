@@ -81,7 +81,7 @@ CROSS JOIN LATERAL (VALUES
 	('eligible',r.spans-q.automatic-q.manual-q.exhausted)
 ) AS classified(state,spans)
 CROSS JOIN LATERAL unnest(classified.spans) AS gap
-ORDER BY lower(gap) DESC`, id, revision, start, end, cadenceSeconds, recoveryStart, retryExhausted)
+ORDER BY (state='eligible') DESC, lower(gap) DESC`, id, revision, start, end, cadenceSeconds, recoveryStart, retryExhausted)
 	if err != nil {
 		return BackfillPlan{}, nil, err
 	}

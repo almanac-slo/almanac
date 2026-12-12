@@ -130,7 +130,7 @@ func populateAgentRuntimeStatus(ctx context.Context, queries *dbgen.Queries, rec
 			if runtimeRow.LastHeartbeatAt.Valid {
 				activityAt = runtimeRow.LastHeartbeatAt.Time
 			}
-			if !incompatibleAt.Time.Before(activityAt) {
+			if incompatibleAt.Time.After(activityAt) {
 				record.Runtime.Reachability = "incompatible"
 			}
 		}

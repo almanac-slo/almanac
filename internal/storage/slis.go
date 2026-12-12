@@ -766,7 +766,7 @@ func sliAgentReachability(enabled bool, lastHeartbeatAt, runtimeUpdatedAt, incom
 	if activityAt == nil {
 		activityAt = nullableTimestamp(runtimeUpdatedAt)
 	}
-	if incompatibleAt.Valid && (activityAt == nil || !incompatibleAt.Time.Before(*activityAt)) {
+	if incompatibleAt.Valid && (activityAt == nil || incompatibleAt.Time.After(*activityAt)) {
 		return "incompatible"
 	}
 	if activityAt == nil {

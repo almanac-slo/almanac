@@ -28,7 +28,7 @@ WITH cursor AS (
 ), prior AS (
     SELECT p.payload FROM public.almanac_slo_current_projections p
     JOIN public.almanac_slo_derived_generations g ON g.id=p.generation_id
-    WHERE p.slo_id=$2 AND g.definition_revision=$3
+    WHERE p.performance_complete AND p.slo_id=$2 AND g.definition_revision=$3
       AND g.measurement_revision=$4 AND g.calculation_version=$5
       AND g.exclusion_revision=$6::bigint
 )
