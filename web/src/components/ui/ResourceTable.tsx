@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState, type MouseEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject} from 'react';
 import {Button} from './Button.tsx';
 import {FilterSelect} from './ListComposition.tsx';
 import './resource-table.css';
@@ -14,10 +14,12 @@ function accessDenied(failure: unknown) {
 
 // Fetch complete cursor pages only when sorting is requested. Never present a
 // partially collected result as globally sorted, or replay a cyclic cursor.
-export function useResourceTable<T extends {id: string}>({items, loadPage, pageSize, enabled = true, scope = ''}: {
+export function useResourceTable<T extends {id: string}>({items, loadPage, pageSize, enabled = true, scope = '', savedSort}: {
   items: T[]; loadPage: (cursor: string, signal: AbortSignal) => Promise<Page<T>>; pageSize: number; enabled?: boolean; scope?: string;
+  savedSort?: RefObject<{field: string; descending: boolean}>;
 }) {
-  const [sort, setSort] = useState({field: '', descending: false});
+  const [sort, setSort] = useState(() => savedSort?.current ?? {field: '', descending: false});
+  useEffect(() => { if (savedSort) savedSort.current = sort; }, [sort, savedSort]);
   const [completed, setCompleted] = useState<{scope: string; items: T[]} | null>(null);
   const snapshot = completed?.scope === scope ? completed.items : null;
   const [rejectedSource, setRejectedSource] = useState<{items: T[]; scope: string} | null>(null);
