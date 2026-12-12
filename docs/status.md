@@ -1,9 +1,16 @@
-Storage reliability, 2026-12-12. [Plan 0048](plans/0048-storage.md)
-and [ADR-0054](adr/0054-storage-responsibilities.md) cover the active stack.
-[PR #163](https://github.com/dsolsona/almanac/pull/163) corrects projection
-integrity, backfill receipts and visibility, and agent status. The dependent
-refactor separates calculation policy, transaction cleanup and scheduling.
-Focused PostgreSQL and cancellation checks passed. Broad verification is in CI.
+Storage reliability, 2026-12-12. [Plan 0048](plans/0048-storage.md) is in review
+under [ADR-0054](adr/0054-storage-responsibilities.md) and
+[ADR-0055](adr/0055-storage-and-application-boundaries.md).
+[PR #163](https://github.com/dsolsona/almanac/pull/163) covers integrity,
+replay and visibility. [PR #164](https://github.com/dsolsona/almanac/pull/164)
+separates scheduling, transaction cleanup and calculation policy.
+[PR #165](https://github.com/dsolsona/almanac/pull/165) isolates projections.
+[PR #166](https://github.com/dsolsona/almanac/pull/166) extracts recovery,
+alert processing, maintenance and derived scheduling. The final change
+standardizes runtime arguments and checks package imports. Focused tests
+verified the JSON contract, PostgreSQL recovery, publication fences,
+window calculations and pool selection. Ownership setup fell from three
+round trips to one for explicit pools. Broad verification remains in CI.
 
 Earlier SLI history, 2026-11-22. [F4-T66](tasks/F4-T66.md) is in review.
 Editors can authorize earlier collection under an active original Prometheus

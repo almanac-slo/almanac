@@ -32,10 +32,10 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 	now := f.base.Add(4 * time.Second)
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}
 	resumeVerifier := ownershipVerifier(ownershipBytes(32, 63))
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }, nil); err != nil {
 		t.Fatalf("record initial empty datasource configuration application: %v", err)
 	}
 	agentPage, err := ListAgents(t.Context(), f.databaseURL, ListAgentsInput{SessionVerifier: f.verifier, Limit: 50, Now: func() time.Time { return now }})
@@ -84,11 +84,11 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 		t.Fatalf("configuration-pending diagnostic unexpectedly created a receipt: %v", err)
 	}
 	now = now.Add(9 * time.Second)
-	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 0, ownershipNonce(64), func() time.Time { return now })
+	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 0, ownershipNonce(64), func() time.Time { return now }, nil)
 	if err != nil || renewed.ConfigurationRevision != createdSource.ConfigurationRevision {
 		t.Fatalf("configuration-bound heartbeat grant = %+v, %v", renewed, err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, renewed.ConfigurationRevision, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, renewed.ConfigurationRevision, func() time.Time { return now }, nil); err != nil {
 		t.Fatalf("record datasource configuration application: %v", err)
 	}
 	capability, err = GetDatasourceAgentCapability(t.Context(), f.databaseURL, proof, created.Agent.ID, func() time.Time { return now })
@@ -164,7 +164,7 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 		t.Fatalf("diagnostic cancellation = %+v, %v", canceledDiagnostic, err)
 	}
 	late := agentprotocol.DiagnosticResult{DiagnosticID: diagnostic.ID, State: "succeeded", ResultClass: "empty", Series: []agentprotocol.DiagnosticSeries{}}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, late, now.Add(time.Second)); !errors.Is(err, ErrDiagnosticConflict) {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, late, now.Add(time.Second), nil); !errors.Is(err, ErrDiagnosticConflict) {
 		t.Fatalf("late result for canceled diagnostic error = %v", err)
 	}
 	status, err := GetDatasourceDiagnostic(t.Context(), f.databaseURL, proof, diagnostic.ID, func() time.Time { return now.Add(time.Second) })
@@ -251,11 +251,11 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 	}
 	setIntegrationUserRole(t, f, "editor")
 	now = renewed.IssuedAt.Add(agentMinimumRenewalInterval)
-	renewed, err = RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, ownershipNonce(65), func() time.Time { return now })
+	renewed, err = RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, ownershipNonce(65), func() time.Time { return now }, nil)
 	if err != nil || renewed.ConfigurationRevision != updated.ConfigurationRevision {
 		t.Fatalf("updated datasource heartbeat grant = %+v, %v", renewed, err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, renewed.ConfigurationRevision, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, renewed.ConfigurationRevision, func() time.Time { return now }, nil); err != nil {
 		t.Fatalf("record updated datasource configuration application: %v", err)
 	}
 	preview, previewRequest, err := BeginDatasourceDiagnostic(t.Context(), f.databaseURL, BeginDiagnosticInput{
@@ -273,21 +273,21 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 	if err != nil || len(encodedPreview) <= agentprotocol.MaxInlineDiagnosticResultBytes || len(encodedPreview) > agentprotocol.MaxHTTPSDiagnosticResultBytes {
 		t.Fatalf("large diagnostic transfer payload size = %d, err=%v", len(encodedPreview), err)
 	}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 2, previewResult, now); !errors.Is(err, ErrDiagnosticConflict) {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 2, previewResult, now, nil); !errors.Is(err, ErrDiagnosticConflict) {
 		t.Fatalf("stale generation diagnostic result error = %v", err)
 	}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, 1, previewResult, now); !errors.Is(err, ErrDiagnosticNotFound) {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, otherCredential.ID, otherCredential.Verifier, 1, previewResult, now, nil); !errors.Is(err, ErrDiagnosticNotFound) {
 		t.Fatalf("cross-agent diagnostic result error = %v", err)
 	}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, previewResult, now); err != nil {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, previewResult, now, nil); err != nil {
 		t.Fatalf("first diagnostic result = %v", err)
 	}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, previewResult, now.Add(time.Second)); err != nil {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, previewResult, now.Add(time.Second), nil); err != nil {
 		t.Fatalf("exact diagnostic result replay = %v", err)
 	}
 	changedResult := previewResult
 	changedResult.Series = []agentprotocol.DiagnosticSeries{{Labels: map[string]string{"service": "api"}, Time: "1793102400.000", Value: "2"}}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, changedResult, now.Add(2*time.Second)); !errors.Is(err, ErrDiagnosticConflict) {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, changedResult, now.Add(2*time.Second), nil); !errors.Is(err, ErrDiagnosticConflict) {
 		t.Fatalf("changed terminal result replay error = %v", err)
 	}
 	completed, err := GetDatasourceDiagnostic(t.Context(), f.databaseURL, proof, preview.ID, func() time.Time { return now.Add(2 * time.Second) })
@@ -310,7 +310,7 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 	}
 	closeIntegrationConn(conn)
 	deadlineResult := agentprotocol.DiagnosticResult{DiagnosticID: deadlineDiagnostic.ID, State: "succeeded", ResultClass: "empty", Series: []agentprotocol.DiagnosticSeries{}}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, deadlineResult, now.Add(4*time.Second)); !errors.Is(err, ErrDiagnosticConflict) {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, deadlineResult, now.Add(4*time.Second), nil); !errors.Is(err, ErrDiagnosticConflict) {
 		t.Fatalf("late diagnostic result error = %v", err)
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -337,7 +337,7 @@ func TestIntegrationDatasourceCRUDSecretRotationAndConfigurationRevision(t *test
 	if err != nil || revoked.Credential == nil || revoked.Credential.RevokedAt == nil {
 		t.Fatalf("revoke result-transfer credential: %+v %v", revoked, err)
 	}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, previewResult, now.Add(6*time.Second)); !errors.Is(err, ErrInvalidAgentCredential) {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, previewResult, now.Add(6*time.Second), nil); !errors.Is(err, ErrInvalidAgentCredential) {
 		t.Fatalf("result retry using revoked credential = %v", err)
 	}
 }
@@ -464,11 +464,11 @@ func TestIntegrationDatasourceConfigurationSnapshotIsCoherentDuringEdit(t *testi
 	now := f.base.Add(4 * time.Second)
 	resumeVerifier := ownershipVerifier(ownershipBytes(32, 87))
 	grant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier,
-		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, func() time.Time { return now })
+		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, func() time.Time { return now }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	settings := datasource.Settings{Name: "coherent-source", DisplayName: "Coherent source", Provider: datasource.PrometheusProvider,
@@ -484,12 +484,12 @@ func TestIntegrationDatasourceConfigurationSnapshotIsCoherentDuringEdit(t *testi
 	}
 	renewedAt := grant.AcquiredAt.Add(agentMinimumRenewalInterval)
 	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 0,
-		ownershipNonce(88), func() time.Time { return renewedAt })
+		ownershipNonce(88), func() time.Time { return renewedAt }, nil)
 	if err != nil || renewed.ConfigurationRevision != source.ConfigurationRevision {
 		t.Fatalf("renew datasource configuration grant = %+v, %v", renewed, err)
 	}
 	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1,
-		renewed.ConfigurationRevision, func() time.Time { return renewedAt }); err != nil {
+		renewed.ConfigurationRevision, func() time.Time { return renewedAt }, nil); err != nil {
 		t.Fatal(err)
 	}
 	runAt := renewedAt.Add(time.Second)
@@ -564,7 +564,7 @@ func verifyDiagnosticCancellationCompletionRace(t *testing.T, f agentFixture, cr
 	go func() {
 		<-start
 		result := agentprotocol.DiagnosticResult{DiagnosticID: diagnosticID, State: "succeeded", ResultClass: "empty", Series: []agentprotocol.DiagnosticSeries{}}
-		completed <- completion{err: CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, credentialID, credentialVerifier, 1, result, now)}
+		completed <- completion{err: CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, credentialID, credentialVerifier, 1, result, now, nil)}
 	}()
 	go func() {
 		<-start
@@ -635,7 +635,7 @@ func verifyDiagnosticTimeoutCompletionRace(t *testing.T, f agentFixture, credent
 	go func() {
 		<-start
 		result := agentprotocol.DiagnosticResult{DiagnosticID: diagnosticID, State: "succeeded", ResultClass: "empty", Series: []agentprotocol.DiagnosticSeries{}}
-		completed <- completion{err: CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, credentialID, credentialVerifier, 1, result, deadline.Add(-time.Microsecond))}
+		completed <- completion{err: CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, credentialID, credentialVerifier, 1, result, deadline.Add(-time.Microsecond), nil)}
 	}()
 	go func() {
 		<-start
@@ -785,7 +785,7 @@ func TestIntegrationDatasourceAssignmentCountLimitRollsBackOverLimitWrite(t *tes
 	}
 	now := f.base.Add(4 * time.Second)
 	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 91)),
-		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, func() time.Time { return now }); err != nil {
+		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	conn := integrationConnect(t, f.databaseURL)
@@ -865,7 +865,7 @@ func TestIntegrationDatasourceSecretConfigurationByteLimitRollsBackOverLimitWrit
 	}
 	now := f.base.Add(4 * time.Second)
 	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(ownershipBytes(32, 93)),
-		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, func() time.Time { return now }); err != nil {
+		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	keysetID := "e79c723a-81a2-4e0f-ae09-f2a071b2ef45"
@@ -1031,10 +1031,10 @@ func TestIntegrationDatasourceDiagnosticCapacitySerializesAcrossActors(t *testin
 	now := f.base.Add(4 * time.Second)
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}
 	resumeVerifier := ownershipVerifier(ownershipBytes(32, 76))
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	secondVerifier := insertDiagnosticActor(t, f, "diagnostic-capacity-second")
@@ -1159,10 +1159,10 @@ func TestIntegrationDatasourceDiagnosticRetentionUsesReceiptExpiry(t *testing.T)
 	now := f.base.Add(4 * time.Second)
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}
 	resumeVerifier := ownershipVerifier(ownershipBytes(32, 77))
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	settings := datasource.Settings{
@@ -1202,10 +1202,10 @@ func TestIntegrationDatasourceDiagnosticRetentionUsesReceiptExpiry(t *testing.T)
 
 	result := agentprotocol.DiagnosticResult{DiagnosticID: diagnosticID, State: "succeeded", ResultClass: "empty", Series: []agentprotocol.DiagnosticSeries{}}
 	completedAt := now.Add(time.Second)
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, result, completedAt); err != nil {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, result, completedAt, nil); err != nil {
 		t.Fatalf("complete diagnostic and prune expired receipts: %v", err)
 	}
-	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, result, completedAt.Add(time.Second)); err != nil {
+	if err := CompleteDatasourceDiagnostic(t.Context(), f.databaseURL, issued.ID, issued.Verifier, 1, result, completedAt.Add(time.Second), nil); err != nil {
 		t.Fatalf("exact terminal replay after pruning: %v", err)
 	}
 	proof := DatasourceProof{SessionVerifier: f.verifier}
@@ -1242,11 +1242,11 @@ func TestIntegrationConcurrentSavedPreviewDoesNotUpgradeInstallationLock(t *test
 	now := f.base.Add(4 * time.Second)
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test-agent", Capabilities: capabilities}
 	resumeVerifier := ownershipVerifier(ownershipBytes(32, 78))
-	grant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now })
+	grant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, hello, func() time.Time { return now }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 1, func() time.Time { return now }, nil); err != nil {
 		t.Fatal(err)
 	}
 	settings := datasource.Settings{
@@ -1263,11 +1263,11 @@ func TestIntegrationConcurrentSavedPreviewDoesNotUpgradeInstallationLock(t *test
 		t.Fatalf("create uncredentialed saved datasource: %v", err)
 	}
 	renewedAt := grant.AcquiredAt.Add(agentMinimumRenewalInterval)
-	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 0, ownershipNonce(78), func() time.Time { return renewedAt })
+	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, 0, ownershipNonce(78), func() time.Time { return renewedAt }, nil)
 	if err != nil || renewed.ConfigurationRevision != source.ConfigurationRevision {
 		t.Fatalf("renew datasource configuration grant = %+v, %v", renewed, err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, renewed.ConfigurationRevision, func() time.Time { return renewedAt }); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resumeVerifier, 1, renewed.ConfigurationRevision, func() time.Time { return renewedAt }, nil); err != nil {
 		t.Fatal(err)
 	}
 	now = renewedAt.Add(time.Second)

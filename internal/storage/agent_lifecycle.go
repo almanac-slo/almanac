@@ -156,7 +156,7 @@ func runAgentLifecycle(ctx context.Context, databaseURL string, proof AgentAdmin
 		return AgentLifecycleResult{}, operationError(ctx, "storage: agent lifecycle transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return AgentLifecycleResult{}, operationError(ctx, "storage: agent lifecycle setup failed", err)
 	}
 	queries := dbgen.New(tx)

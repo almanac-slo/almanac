@@ -104,16 +104,6 @@ func acquireReadConnection(ctx context.Context, databaseURL string, runtime *Run
 	return acquireConnection(ctx, databaseURL, runtime, InteractiveTraffic)
 }
 
-func runtimeOption(values []*Runtime) (*Runtime, error) {
-	if len(values) > 1 {
-		return nil, errors.New("storage: invalid runtime options")
-	}
-	if len(values) == 1 {
-		return values[0], nil
-	}
-	return nil, nil
-}
-
 func acquireConnection(ctx context.Context, databaseURL string, runtime *Runtime, class TrafficClass) (*readConnection, error) {
 	if runtime == nil {
 		runtime = boundRuntime(ctx)

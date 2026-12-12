@@ -105,7 +105,7 @@ func IssueSession(ctx context.Context, databaseURL string, input IssueSessionInp
 		return SessionAccess{}, operationError(ctx, "storage: session issuance transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return SessionAccess{}, operationError(ctx, "storage: session issuance setup failed", err)
 	}
 	queries := dbgen.New(tx)
@@ -188,7 +188,7 @@ func inspectSession(ctx context.Context, databaseURL string, verifier [32]byte, 
 		return SessionAccess{}, operationError(ctx, "storage: session authentication transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return SessionAccess{}, operationError(ctx, "storage: session authentication setup failed", err)
 	}
 	queries = dbgen.New(tx)
@@ -274,7 +274,7 @@ func RevokeSession(ctx context.Context, databaseURL string, verifier [32]byte, n
 		return false, operationError(ctx, "storage: session revocation transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return false, operationError(ctx, "storage: session revocation setup failed", err)
 	}
 	queries = dbgen.New(tx)
@@ -357,9 +357,15 @@ func timestamp(value time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: value.UTC().Truncate(time.Microsecond), Valid: true}
 }
 
-func setTransactionBounds(ctx context.Context, tx pgx.Tx) error {
-	if boundRuntime(ctx) != nil {
-		_, err := tx.Exec(ctx, "SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='2s'; SET LOCAL jit=off")
+const (
+	sessionBounds   = "SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='2s'; SET LOCAL jit=off"
+	ownershipBounds = "SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='5s'; SET LOCAL jit=off"
+)
+
+// Use the connection actually acquired, including explicitly injected pools.
+func (c *readConnection) setTransactionBounds(ctx context.Context, tx pgx.Tx, pooledSQL string) error {
+	if c.release != nil {
+		_, err := tx.Exec(ctx, pooledSQL)
 		return err
 	}
 	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '5s'"); err != nil {

@@ -7,7 +7,7 @@ import (
 
 func TestReadInitialOwnerStateFailsClosedAndRedactsUnavailableDatabase(t *testing.T) {
 	databaseURL := "postgres://almanac:synthetic-db-secret@127.0.0.1:1/almanac?sslmode=disable"
-	state, err := ReadInitialOwnerState(t.Context(), databaseURL)
+	state, err := ReadInitialOwnerState(t.Context(), databaseURL, nil)
 	if err == nil || state != (InitialOwnerState{}) {
 		t.Fatalf("unavailable database read = %+v, %v; want zero state and error", state, err)
 	}

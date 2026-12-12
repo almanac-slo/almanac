@@ -450,13 +450,13 @@ func transitionOpenDiagnostic(ctx context.Context, tx pgx.Tx, record DiagnosticR
 	return readDiagnostic(ctx, tx, id)
 }
 
-func CompleteDatasourceDiagnostic(ctx context.Context, databaseURL, credentialID string, credentialVerifier [32]byte, generation int64, result agentprotocol.DiagnosticResult, now time.Time, runtimes ...*Runtime) error {
+func CompleteDatasourceDiagnostic(ctx context.Context, databaseURL, credentialID string, credentialVerifier [32]byte, generation int64, result agentprotocol.DiagnosticResult, now time.Time, runtime *Runtime) error {
 	id, validID := canonicalUUID(result.DiagnosticID)
 	credential, validCredential := canonicalUUID(credentialID)
 	if !validID || !validCredential || generation <= 0 || result.ValidateHTTPS() != nil || !validAgentClock(now) {
 		return ErrInvalidAgentInput
 	}
-	state, err := beginAgentOwnershipTransaction(ctx, databaseURL, credential, credentialVerifier, runtimes...)
+	state, err := beginAgentOwnershipTransaction(ctx, databaseURL, credential, credentialVerifier, runtime)
 	if err != nil {
 		return err
 	}
@@ -538,7 +538,7 @@ func updateDatasourceDiagnosticState(ctx context.Context, databaseURL, diagnosti
 		return operationError(ctx, "storage: diagnostic state transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return operationError(ctx, "storage: diagnostic state setup failed", err)
 	}
 	_, err = tx.Exec(ctx, `UPDATE public.almanac_diagnostics SET state=$4, error_code=NULLIF($5,''), message=NULLIF($6,''), updated_at=$7

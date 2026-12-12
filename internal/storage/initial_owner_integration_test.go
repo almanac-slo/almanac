@@ -23,7 +23,7 @@ func TestIntegrationInitialOwnerProvisionIsAtomicAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	state, err := ReadInitialOwnerState(t.Context(), databaseURL)
+	state, err := ReadInitialOwnerState(t.Context(), databaseURL, nil)
 	if err != nil || state.Provisioned {
 		t.Fatalf("initial state = %+v, %v; want unprovisioned", state, err)
 	}
@@ -275,7 +275,7 @@ func TestIntegrationInitialOwnerStorageConstraints(t *testing.T) {
 	if _, err := conn.Exec(t.Context(), "UPDATE public.almanac_installation SET bootstrap_admin_id = NULL, bootstrapped_at = NULL, onboarding_completed_at = now() WHERE singleton"); err == nil {
 		t.Fatal("database accepted onboarding completion without provisioning")
 	}
-	state, err := ReadInitialOwnerState(t.Context(), databaseURL)
+	state, err := ReadInitialOwnerState(t.Context(), databaseURL, nil)
 	if err != nil || !state.Provisioned || state.AdministratorID != provisioned.State.AdministratorID || state.OnboardingComplete {
 		t.Fatalf("constraint failures changed owner state: %+v, %v", state, err)
 	}
@@ -284,7 +284,7 @@ func TestIntegrationInitialOwnerStorageConstraints(t *testing.T) {
 func TestIntegrationInitialOwnerStateRequiresCurrentSchema(t *testing.T) {
 	t.Parallel()
 	databaseURL := integrationDatabase(t)
-	state, err := ReadInitialOwnerState(t.Context(), databaseURL)
+	state, err := ReadInitialOwnerState(t.Context(), databaseURL, nil)
 	if err == nil || state != (InitialOwnerState{}) || strings.Contains(err.Error(), databasePassword(databaseURL)) {
 		t.Fatalf("read on unupgraded database = %+v, %v; want redacted error", state, err)
 	}
@@ -295,7 +295,7 @@ func TestIntegrationInitialOwnerStateRequiresCurrentSchema(t *testing.T) {
 	if _, err := UpgradeWithMigrations(t.Context(), databaseURL, migrations[:1]); err != nil {
 		t.Fatal(err)
 	}
-	state, err = ReadInitialOwnerState(t.Context(), databaseURL)
+	state, err = ReadInitialOwnerState(t.Context(), databaseURL, nil)
 	if err == nil || state != (InitialOwnerState{}) || strings.Contains(err.Error(), databasePassword(databaseURL)) {
 		t.Fatalf("read on pending schema = %+v, %v; want redacted error", state, err)
 	}

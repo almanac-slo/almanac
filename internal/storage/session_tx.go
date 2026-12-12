@@ -47,11 +47,7 @@ func beginPooledSessionTx(ctx context.Context, databaseURL string, runtime *Runt
 		state.close()
 		return nil, err
 	}
-	boundsContext := ctx
-	if runtime != nil {
-		boundsContext = runtime.Bind(ctx)
-	}
-	if err := setTransactionBounds(boundsContext, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return fail(operationError(ctx, "storage: session transaction setup failed", err))
 	}
 	q := dbgen.New(tx)

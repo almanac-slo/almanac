@@ -23,29 +23,29 @@ func TestIntegrationFreshAgentReplacesUnexpiredOwner(t *testing.T) {
 	clock := func() time.Time { return now }
 	oldProof := ownershipVerifier(ownershipBytes(32, 81))
 	newProof := ownershipVerifier(ownershipBytes(32, 82))
-	old, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, clock)
+	old, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacement, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, newProof, clock)
+	replacement, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, newProof, clock, nil)
 	if err != nil || replacement.Generation != old.Generation+1 || !now.Before(old.ExpiresAt) {
 		t.Fatalf("fresh replacement = %+v, %v", replacement, err)
 	}
-	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("superseded proof replay = %v", err)
 	}
-	if _, err := ResumeAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, old.Generation, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if _, err := ResumeAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, old.Generation, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("superseded resume = %v", err)
 	}
-	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, old.Generation, 0, ownershipNonce(83), clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, old.Generation, 0, ownershipNonce(83), clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("superseded renewal = %v", err)
 	}
-	replay, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, newProof, clock)
+	replay, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, newProof, clock, nil)
 	if err != nil || replay.Generation != replacement.Generation || !replay.ExpiresAt.Equal(replacement.ExpiresAt) {
 		t.Fatalf("replacement welcome replay = %+v, %v", replay, err)
 	}
 	now = replacement.ExpiresAt
-	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, oldProof, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("superseded proof after expiry = %v", err)
 	}
 }
@@ -58,7 +58,7 @@ func TestIntegrationAgentOwnershipAcquireResumeRenewAndReplay(t *testing.T) {
 	now := f.base.Add(4 * time.Second)
 	clock := func() time.Time { return now }
 	acquire := func(proof []byte) (AgentOwnershipResult, error) {
-		return AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), clock)
+		return AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), clock, nil)
 	}
 	first, err := acquire(secret)
 	if err != nil || first.Generation != 1 || first.RenewalSequence != 0 || first.AgentID != created.Agent.ID {
@@ -66,11 +66,11 @@ func TestIntegrationAgentOwnershipAcquireResumeRenewAndReplay(t *testing.T) {
 	}
 	backwards := now.Add(-time.Second)
 	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), func() time.Time { return backwards }); !errors.Is(err, ErrAgentOwnershipInput) {
+		ownershipVerifier(secret), func() time.Time { return backwards }, nil); !errors.Is(err, ErrAgentOwnershipInput) {
 		t.Fatalf("backward acquisition replay clock error = %v", err)
 	}
 	if _, err := ResumeAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), first.Generation, func() time.Time { return backwards }); !errors.Is(err, ErrAgentOwnershipInput) {
+		ownershipVerifier(secret), first.Generation, func() time.Time { return backwards }, nil); !errors.Is(err, ErrAgentOwnershipInput) {
 		t.Fatalf("backward resume clock error = %v", err)
 	}
 	// Each operation opens a new connection. This proves the persisted state is the authority.
@@ -79,35 +79,35 @@ func TestIntegrationAgentOwnershipAcquireResumeRenewAndReplay(t *testing.T) {
 		t.Fatalf("lost response replay = %+v, %v", replayed, err)
 	}
 	resumed, err := ResumeAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), first.Generation, clock)
+		ownershipVerifier(secret), first.Generation, clock, nil)
 	if err != nil || resumed.Generation != first.Generation || !resumed.ExpiresAt.Equal(first.ExpiresAt) {
 		t.Fatalf("resume = %+v, %v", resumed, err)
 	}
 	if _, err := ResumeAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(ownershipBytes(32, 5)), first.Generation, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(ownershipBytes(32, 5)), first.Generation, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("wrong resume proof error = %v", err)
 	}
 	nonce := ownershipNonce(6)
 	now = now.Add(10 * time.Second)
 	renewed, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), first.Generation, 0, nonce, clock)
+		ownershipVerifier(secret), first.Generation, 0, nonce, clock, nil)
 	if err != nil || renewed.RenewalSequence != 1 || !bytes.Equal(renewed.Nonce, nonce[:]) {
 		t.Fatalf("renewal = %+v, %v", renewed, err)
 	}
 	// A same-sequence nonce replay returns the original authority bounds.
 	now = now.Add(time.Minute)
 	replay, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), first.Generation, 0, nonce, clock)
+		ownershipVerifier(secret), first.Generation, 0, nonce, clock, nil)
 	if err != nil || replay.RenewalSequence != renewed.RenewalSequence || !replay.ExpiresAt.Equal(renewed.ExpiresAt) || !replay.IssuedAt.Equal(renewed.IssuedAt) {
 		t.Fatalf("renewal replay = %+v, %v", replay, err)
 	}
 	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), first.Generation, 0, ownershipNonce(7), clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), first.Generation, 0, ownershipNonce(7), clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("stale renewal sequence error = %v", err)
 	}
 	backwards = renewed.IssuedAt.Add(-time.Second)
 	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), first.Generation, 1, ownershipNonce(8), func() time.Time { return backwards }); !errors.Is(err, ErrAgentOwnershipInput) {
+		ownershipVerifier(secret), first.Generation, 1, ownershipNonce(8), func() time.Time { return backwards }, nil); !errors.Is(err, ErrAgentOwnershipInput) {
 		t.Fatalf("backward renewal clock error = %v", err)
 	}
 	conn := integrationConnect(t, f.databaseURL)
@@ -128,7 +128,7 @@ func TestIntegrationAgentOwnershipExpiryRotationRevocationAndFencing(t *testing.
 	secret := ownershipBytes(32, 9)
 	now := f.base.Add(4 * time.Second)
 	clock := func() time.Time { return now }
-	first, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(secret), clock)
+	first, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(secret), clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,32 +145,32 @@ func TestIntegrationAgentOwnershipExpiryRotationRevocationAndFencing(t *testing.
 		t.Fatal(err)
 	}
 	resumed, err := ResumeAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(secret), first.Generation, clock)
+		ownershipVerifier(secret), first.Generation, clock, nil)
 	if err != nil || resumed.Generation != first.Generation {
 		t.Fatalf("rotated credential did not resume owner: %+v %v", resumed, err)
 	}
 	// Exact expiry denies renewal/resume and permits replacement by a fresh process.
 	now = first.ExpiresAt
 	if _, err := ResumeAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(secret), first.Generation, clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), first.Generation, clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("exact expiry resume error = %v", err)
 	}
 	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(secret), first.Generation, 0, ownershipNonce(12), clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), first.Generation, 0, ownershipNonce(12), clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("exact expiry renewal error = %v", err)
 	}
 	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(secret), clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("expired acquisition replay error = %v", err)
 	}
 	newSecret := ownershipBytes(32, 10)
 	second, err := AcquireAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(newSecret), clock)
+		ownershipVerifier(newSecret), clock, nil)
 	if err != nil || second.Generation != first.Generation+1 {
 		t.Fatalf("expiry replacement = %+v %v", second, err)
 	}
 	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(secret), first.Generation, 1, ownershipNonce(11), clock); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), first.Generation, 1, ownershipNonce(11), clock, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("fenced generation renewal error = %v", err)
 	}
 	var freshSession [32]byte
@@ -189,7 +189,7 @@ func TestIntegrationAgentOwnershipExpiryRotationRevocationAndFencing(t *testing.
 		t.Fatal(err)
 	}
 	if _, err := ResumeAgentOwnership(t.Context(), f.databaseURL, newCredential.ID, newCredential.Verifier,
-		ownershipVerifier(newSecret), second.Generation, func() time.Time { return now.Add(time.Second) }); !errors.Is(err, ErrInvalidAgentCredential) {
+		ownershipVerifier(newSecret), second.Generation, func() time.Time { return now.Add(time.Second) }, nil); !errors.Is(err, ErrInvalidAgentCredential) {
 		t.Fatalf("revoked credential resume error = %v", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestIntegrationAgentOwnershipConcurrentAcquisitionFencesEarlierGeneration(t
 		proof := ownershipBytes(32, byte(20+i))
 		workers.Go(func() {
 			<-start
-			result, err := AcquireAgentOwnership(ctx, f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), func() time.Time { return f.base.Add(4 * time.Second) })
+			result, err := AcquireAgentOwnership(ctx, f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(proof), func() time.Time { return f.base.Add(4 * time.Second) }, nil)
 			results <- outcome{result, proof, err}
 		})
 	}
@@ -229,7 +229,7 @@ func TestIntegrationAgentOwnershipConcurrentAcquisitionFencesEarlierGeneration(t
 	if len(generations) != 2 || generations[1] == nil || generations[2] == nil {
 		t.Fatalf("concurrent generations = %v", generations)
 	}
-	if _, err := AcquireAgentOwnership(ctx, f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(generations[1]), func() time.Time { return f.base.Add(4 * time.Second) }); !errors.Is(err, ErrAgentOwnershipDenied) {
+	if _, err := AcquireAgentOwnership(ctx, f.databaseURL, issued.ID, issued.Verifier, ownershipVerifier(generations[1]), func() time.Time { return f.base.Add(4 * time.Second) }, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("earlier proof replay = %v", err)
 	}
 	conn := integrationConnect(t, f.databaseURL)
@@ -248,7 +248,7 @@ func TestIntegrationAgentOwnershipNullableRenewalMetadataConstraint(t *testing.T
 	f := newAgentFixture(t)
 	issued, created := createOwnershipAgent(t, f, "ownership-constraint")
 	_, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(ownershipBytes(32, 30)), func() time.Time { return f.base.Add(4 * time.Second) })
+		ownershipVerifier(ownershipBytes(32, 30)), func() time.Time { return f.base.Add(4 * time.Second) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestIntegrationAgentOwnershipClampsToCredentialExpiryAndRetirement(t *testi
 			t.Fatal(err)
 		}
 		owner, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(ownershipBytes(32, 42)), func() time.Time { return f.base.Add(4 * time.Second) })
+			ownershipVerifier(ownershipBytes(32, 42)), func() time.Time { return f.base.Add(4 * time.Second) }, nil)
 		if err != nil || !owner.ExpiresAt.Equal(created.Credential.ExpiresAt) {
 			t.Fatalf("credential-expiry-clamped owner=%+v credential=%+v err=%v", owner, created.Credential, err)
 		}
@@ -301,7 +301,7 @@ func TestIntegrationAgentOwnershipClampsToCredentialExpiryAndRetirement(t *testi
 			t.Fatalf("credential rotation=%+v err=%v", rotated, err)
 		}
 		owner, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(ownershipBytes(32, 43)), func() time.Time { return now.Add(time.Second) })
+			ownershipVerifier(ownershipBytes(32, 43)), func() time.Time { return now.Add(time.Second) }, nil)
 		if err != nil || !owner.ExpiresAt.Equal(*rotated.PreviousCredential.RetireAt) {
 			t.Fatalf("retirement-clamped owner=%+v retirement=%v err=%v", owner, rotated.PreviousCredential.RetireAt, err)
 		}
@@ -315,7 +315,7 @@ func TestIntegrationAgentOwnershipRenewalCannotShortenExistingGrantAfterRotation
 	secret := ownershipBytes(32, 44)
 	now := f.base.Add(4 * time.Second)
 	owner, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), func() time.Time { return now })
+		ownershipVerifier(secret), func() time.Time { return now }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestIntegrationAgentOwnershipRenewalCannotShortenExistingGrantAfterRotation
 		t.Fatal(err)
 	}
 	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, replacement.ID, replacement.Verifier,
-		ownershipVerifier(secret), owner.Generation, 0, ownershipNonce(45), func() time.Time { return now.Add(2 * time.Second) }); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), owner.Generation, 0, ownershipNonce(45), func() time.Time { return now.Add(2 * time.Second) }, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("shortened-authority renewal error=%v", err)
 	}
 	conn := integrationConnect(t, f.databaseURL)
@@ -355,7 +355,7 @@ func TestIntegrationAgentOwnershipCounterExhaustionFailsClosed(t *testing.T) {
 	secret := ownershipBytes(32, 31)
 	now := f.base.Add(4 * time.Second)
 	owner, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), func() time.Time { return now })
+		ownershipVerifier(secret), func() time.Time { return now }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,11 +386,11 @@ VALUES($1,$2,$3,$4,'[]'::jsonb,$5,$6,$3,$7,$6::timestamptz+interval '7 days')`, 
 	}
 	closeIntegrationConn(conn)
 	if _, err := RenewAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(secret), maximum, maximum, [32]byte{33}, func() time.Time { return now.Add(time.Second) }); !errors.Is(err, ErrAgentOwnershipDenied) {
+		ownershipVerifier(secret), maximum, maximum, [32]byte{33}, func() time.Time { return now.Add(time.Second) }, nil); !errors.Is(err, ErrAgentOwnershipDenied) {
 		t.Fatalf("max renewal sequence error = %v", err)
 	}
 	if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-		ownershipVerifier(ownershipBytes(32, 34)), func() time.Time { return owner.ExpiresAt }); !errors.Is(err, ErrAgentOwnershipExhausted) {
+		ownershipVerifier(ownershipBytes(32, 34)), func() time.Time { return owner.ExpiresAt }, nil); !errors.Is(err, ErrAgentOwnershipExhausted) {
 		t.Fatalf("max ownership generation error = %v", err)
 	}
 	conn = integrationConnect(t, f.databaseURL)
@@ -427,7 +427,7 @@ func TestIntegrationAgentOwnershipRejectsDisabledAndStaleEpochCredentials(t *tes
 				}
 			}
 			if _, err := AcquireAgentOwnership(t.Context(), f.databaseURL, issued.ID, issued.Verifier,
-				ownershipVerifier(ownershipBytes(32, 40)), func() time.Time { return f.base.Add(5 * time.Second) }); !errors.Is(err, ErrInvalidAgentCredential) {
+				ownershipVerifier(ownershipBytes(32, 40)), func() time.Time { return f.base.Add(5 * time.Second) }, nil); !errors.Is(err, ErrInvalidAgentCredential) {
 				t.Fatalf("ownership acquisition with %s agent credential error = %v", scenario, err)
 			}
 			conn := integrationConnect(t, f.databaseURL)
@@ -491,7 +491,7 @@ func TestIntegrationAgentOwnershipOrdersBehindCredentialRevocation(t *testing.T)
 	go func() {
 		defer func() { workers <- struct{}{} }()
 		_, err := AcquireAgentOwnership(ctx, f.databaseURL, issued.ID, issued.Verifier,
-			ownershipVerifier(ownershipBytes(32, 41)), func() time.Time { return f.base.Add(5 * time.Second) })
+			ownershipVerifier(ownershipBytes(32, 41)), func() time.Time { return f.base.Add(5 * time.Second) }, nil)
 		acquired <- err
 	}()
 	if err := waitForAgentAccessLockWait(ctx, t, f, "SELECT id, enabled FROM public.almanac_agents"); err != nil {

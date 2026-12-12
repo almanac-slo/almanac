@@ -86,11 +86,11 @@ func TestIntegrationNewGenerationDoesNotInheritTransitionLease(t *testing.T) {
 	clock := func() time.Time { return now }
 	hello := &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV2, SoftwareVersion: "test", Capabilities: []byte(`[]`)}
 	oldProof := ownershipVerifier(ownershipBytes(32, 101))
-	old, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, credential.ID, credential.Verifier, oldProof, hello, clock)
+	old, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, credential.ID, credential.Verifier, oldProof, hello, clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationAppliedProtocol(t.Context(), f.databaseURL, credential.ID, credential.Verifier, oldProof, old.Generation, old.ConfigurationRevision, agentprotocol.ProtocolV2, clock); err != nil {
+	if err := RecordAgentConfigurationAppliedProtocol(t.Context(), f.databaseURL, credential.ID, credential.Verifier, oldProof, old.Generation, old.ConfigurationRevision, agentprotocol.ProtocolV2, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	conn := integrationConnect(t, f.databaseURL)
@@ -105,7 +105,7 @@ func TestIntegrationNewGenerationDoesNotInheritTransitionLease(t *testing.T) {
 	}
 	now = old.ExpiresAt.Add(time.Second)
 	newProof := ownershipVerifier(ownershipBytes(32, 102))
-	current, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, credential.ID, credential.Verifier, newProof, hello, clock)
+	current, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, credential.ID, credential.Verifier, newProof, hello, clock, nil)
 	if err != nil || current.Generation <= old.Generation || current.ConfigurationRevision != revision {
 		t.Fatalf("new generation grant=%+v desired=%d err=%v", current, revision, err)
 	}
@@ -137,10 +137,10 @@ func TestIntegrationLegacyReassignmentAdoptsImmediateTransfer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, ownershipVerifier(ownershipBytes(32, 62)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "legacy", Capabilities: capabilities}, func() time.Time { return base }); err != nil {
+			if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, ownershipVerifier(ownershipBytes(32, 62)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "legacy", Capabilities: capabilities}, func() time.Time { return base }, nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, ownershipVerifier(ownershipBytes(32, 62)), 1, 1, func() time.Time { return base }); err != nil {
+			if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, ownershipVerifier(ownershipBytes(32, 62)), 1, 1, func() time.Time { return base }, nil); err != nil {
 				t.Fatal(err)
 			}
 			conn := integrationConnect(t, f.databaseURL)
@@ -214,10 +214,10 @@ func TestIntegrationPendingTargetAndDeleteSerialize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, sourceCredential.ID, sourceCredential.Verifier, ownershipVerifier(ownershipBytes(32, 81)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, clock); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, sourceCredential.ID, sourceCredential.Verifier, ownershipVerifier(ownershipBytes(32, 81)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, clock, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, ownershipVerifier(ownershipBytes(32, 82)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, clock); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, ownershipVerifier(ownershipBytes(32, 82)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	proof := DatasourceProof{SessionVerifier: f.verifier}
@@ -250,15 +250,15 @@ func TestIntegrationOfflineV2WithUnappliedConfigurationTransfersImmediately(t *t
 	now := f.base.Add(5 * time.Second)
 	clock := func() time.Time { return now }
 	capabilities := []byte(`[{"provider":"prometheus","configuration_formats":["prometheus-http-v1"],"operations":["collect","connection_test","query_preview"]}]`)
-	sourceGrant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, sourceCredential.ID, sourceCredential.Verifier, ownershipVerifier(ownershipBytes(32, 86)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV2, SoftwareVersion: "test", Capabilities: capabilities}, clock)
+	sourceGrant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, sourceCredential.ID, sourceCredential.Verifier, ownershipVerifier(ownershipBytes(32, 86)), &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV2, SoftwareVersion: "test", Capabilities: capabilities}, clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetResume := ownershipVerifier(ownershipBytes(32, 87))
-	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, targetResume, &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: []byte(`[{"provider":"prometheus","configuration_formats":["prometheus-http-v1"],"operations":["collect"]}]`)}, clock); err != nil {
+	if _, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, targetResume, &AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: []byte(`[{"provider":"prometheus","configuration_formats":["prometheus-http-v1"],"operations":["collect"]}]`)}, clock, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, targetResume, 1, 1, clock); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, targetCredential.ID, targetCredential.Verifier, targetResume, 1, 1, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	proof := DatasourceProof{SessionVerifier: f.verifier}

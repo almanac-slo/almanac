@@ -33,14 +33,7 @@ type InitialOwnerResult struct {
 	Created bool
 }
 
-func ReadInitialOwnerState(ctx context.Context, databaseURL string, runtimes ...*Runtime) (InitialOwnerState, error) {
-	if len(runtimes) > 1 {
-		return InitialOwnerState{}, errors.New("storage: invalid runtime options")
-	}
-	var runtime *Runtime
-	if len(runtimes) == 1 {
-		runtime = runtimes[0]
-	}
+func ReadInitialOwnerState(ctx context.Context, databaseURL string, runtime *Runtime) (InitialOwnerState, error) {
 	conn, err := acquireReadConnection(ctx, databaseURL, runtime)
 	if err != nil {
 		return InitialOwnerState{}, err

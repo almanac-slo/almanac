@@ -65,7 +65,7 @@ func BeginLoginAttempt(ctx context.Context, databaseURL string, input BeginLogin
 		return LoginAdmission{}, operationError(ctx, "storage: login admission transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return LoginAdmission{}, operationError(ctx, "storage: login admission transaction setup failed", err)
 	}
 	if err := lockLoginKey(ctx, tx, loginAccountLockNamespace, keys.AccountKey); err != nil {
@@ -144,7 +144,7 @@ func FinishLoginAttempt(ctx context.Context, databaseURL, attemptID string, succ
 		return false, operationError(ctx, "storage: login completion transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return false, operationError(ctx, "storage: login completion transaction setup failed", err)
 	}
 	if err := lockLoginKey(ctx, tx, loginAccountLockNamespace, keys.AccountKey); err != nil {

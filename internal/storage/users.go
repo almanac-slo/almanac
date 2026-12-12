@@ -216,7 +216,7 @@ func ChangeUser(ctx context.Context, databaseURL string, in UserCommandInput) (U
 		return UserCommandResult{}, userOperationError(ctx, err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return UserCommandResult{}, userOperationError(ctx, err)
 	}
 	q := dbgen.New(tx)
@@ -536,7 +536,7 @@ func InspectUserChallenge(ctx context.Context, databaseURL, token string, clock 
 		return UserChallengeContext{}, userOperationError(ctx, err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return UserChallengeContext{}, userOperationError(ctx, err)
 	}
 	q := dbgen.New(tx)
@@ -587,7 +587,7 @@ func RedeemUserChallenge(ctx context.Context, databaseURL, token, passwordVerifi
 		return userOperationError(ctx, err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return userOperationError(ctx, err)
 	}
 	q := dbgen.New(tx)

@@ -18,14 +18,10 @@ type AgentAccessPrincipal struct {
 	ExpiresAt    time.Time
 }
 
-func AuthenticateAgentCredential(ctx context.Context, databaseURL, credentialID string, verifier [32]byte, clock func() time.Time, runtimes ...*Runtime) (AgentAccessPrincipal, error) {
+func AuthenticateAgentCredential(ctx context.Context, databaseURL, credentialID string, verifier [32]byte, clock func() time.Time, runtime *Runtime) (AgentAccessPrincipal, error) {
 	credentialUUID, ok := canonicalUUID(credentialID)
 	if !ok || clock == nil {
 		return AgentAccessPrincipal{}, ErrInvalidAgentCredential
-	}
-	runtime, err := runtimeOption(runtimes)
-	if err != nil {
-		return AgentAccessPrincipal{}, err
 	}
 	conn, err := acquireConnection(ctx, databaseURL, runtime, LiveTraffic)
 	if err != nil {
@@ -45,7 +41,7 @@ func AuthenticateAgentCredential(ctx context.Context, databaseURL, credentialID 
 		return AgentAccessPrincipal{}, operationError(ctx, "storage: agent credential transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return AgentAccessPrincipal{}, operationError(ctx, "storage: agent credential transaction setup failed", err)
 	}
 	lockedQueries := dbgen.New(tx)

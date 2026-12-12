@@ -82,7 +82,7 @@ func newAlertHTTPFixture(t *testing.T) alertHTTPFixture {
 		t.Fatal("derive fixture agent verifier")
 	}
 	hello := &storage.AgentRuntimeHello{Protocol: agentprotocol.ProtocolV2, SoftwareVersion: "integration-test", Capabilities: []byte(`[{"provider":"prometheus","configuration_formats":["prometheus-http-v1"],"operations":["collect","connection_test","query_preview"]}]`)}
-	if _, err := storage.AcquireAgentOwnershipWithHello(t.Context(), databaseURL, credentialID, credentialVerifier, sha256.Sum256([]byte("alert-http-fixture-resume")), hello, clock); err != nil {
+	if _, err := storage.AcquireAgentOwnershipWithHello(t.Context(), databaseURL, credentialID, credentialVerifier, sha256.Sum256([]byte("alert-http-fixture-resume")), hello, clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	settings := datasource.DefaultSettings("alert-http-source", "Alert HTTP source", "https://metrics.example.test", agent.Creation.Agent.ID)

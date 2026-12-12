@@ -114,7 +114,7 @@ func RotateAgentCredential(ctx context.Context, databaseURL string, input Rotate
 		return AgentRotationResult{}, operationError(ctx, "storage: agent rotation transaction failed", err)
 	}
 	defer rollbackTransaction(tx)
-	if err := setTransactionBounds(ctx, tx); err != nil {
+	if err := conn.setTransactionBounds(ctx, tx, sessionBounds); err != nil {
 		return AgentRotationResult{}, operationError(ctx, "storage: agent rotation setup failed", err)
 	}
 	q := dbgen.New(tx)

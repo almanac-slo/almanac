@@ -50,11 +50,11 @@ func newSelfHealFixtureCadence(t *testing.T, name string, withValues bool, caden
 	}
 	resume := ownershipVerifier(ownershipBytes(32, 81))
 	grant, err := AcquireAgentOwnershipWithHello(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume,
-		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, s.clock)
+		&AgentRuntimeHello{Protocol: agentprotocol.ProtocolV1, SoftwareVersion: "test", Capabilities: capabilities}, s.clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 1, s.clock); err != nil {
+	if err := RecordAgentConfigurationApplied(t.Context(), f.databaseURL, issued.ID, issued.Verifier, resume, grant.Generation, 1, s.clock, nil); err != nil {
 		t.Fatal(err)
 	}
 	settings := datasource.DefaultSettings(name+"-metrics", "Self-heal Metrics", "https://metrics.example.test", created.Agent.ID)
