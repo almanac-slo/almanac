@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -251,7 +251,7 @@ func buildExtremaHour(ctx context.Context, q *dbgen.Queries, row dbgen.GetSloRow
 		if err != nil {
 			return extremaLanes{}, err
 		}
-		return makeExtremaLanes([4][]api.SloOperationalSample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h}, start, end, base.Target, base.Cadence)
+		return makeExtremaLanes([4][]projection.Sample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h}, start, end, base.Target, base.Cadence)
 	}
 	durations := retainedRepairDurations(base.Duration, base.Cadence)
 	var inputs []slo.WindowInput
@@ -321,7 +321,7 @@ func buildExtremaDay(ctx context.Context, q *dbgen.Queries, work dbgen.ClaimSloE
 	for _, hour := range rows {
 		known[hour.RangeStart.Time.UTC()] = hour
 	}
-	var samples [4][]api.SloOperationalSample
+	var samples [4][]projection.Sample
 	var originals [4]map[time.Time]extremaMark
 	for index := range originals {
 		originals[index] = make(map[time.Time]extremaMark)
@@ -356,7 +356,7 @@ func buildExtremaDay(ctx context.Context, q *dbgen.Queries, work dbgen.ClaimSloE
 		if err != nil {
 			return err
 		}
-		for index, values := range [4][]api.SloOperationalSample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h} {
+		for index, values := range [4][]projection.Sample{tile.Budget, tile.Attainment, tile.Burn1h, tile.Burn6h} {
 			samples[index] = append(samples[index], values...)
 			if lane := lanes.list()[index]; lane != nil {
 				for _, mark := range lane.Marks {

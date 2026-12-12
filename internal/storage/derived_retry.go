@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 )
@@ -66,31 +66,31 @@ func RetrySloPreparation(ctx context.Context, databaseURL string, input RetrySlo
 	return authTx.commit(ctx)
 }
 
-func ReadSloPreparation(ctx context.Context, databaseURL string, input CurrentSloInput) (api.SloPreparationPage, error) {
+func ReadSloPreparation(ctx context.Context, databaseURL string, input CurrentSloInput) (projection.PreparationPage, error) {
 	id, valid := canonicalUUID(input.ID)
 	if !valid || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
-		return api.SloPreparationPage{}, ErrObjectiveInvalid
+		return projection.PreparationPage{}, ErrObjectiveInvalid
 	}
 	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
-		return api.SloPreparationPage{}, err
+		return projection.PreparationPage{}, err
 	}
 	defer authTx.close()
 	if _, err := authTx.q.GetSlo(ctx, id); errors.Is(err, pgx.ErrNoRows) {
-		return api.SloPreparationPage{}, ErrObjectiveNotFound
+		return projection.PreparationPage{}, ErrObjectiveNotFound
 	} else if err != nil {
-		return api.SloPreparationPage{}, err
+		return projection.PreparationPage{}, err
 	}
 	rows, err := authTx.q.ListSloPreparationJobs(ctx, dbgen.ListSloPreparationJobsParams{SloID: id, CalculationVersion: operationalCalculationVersion, Now: timestamp(normalizedAgentNow(input.Now))})
 	if err != nil {
-		return api.SloPreparationPage{}, err
+		return projection.PreparationPage{}, err
 	}
-	page := api.SloPreparationPage{Items: []api.SloPreparationJob{}, Truncated: len(rows) > 100}
+	page := projection.PreparationPage{Items: []projection.PreparationJob{}, Truncated: len(rows) > 100}
 	for _, row := range rows[:min(len(rows), 100)] {
-		page.Items = append(page.Items, api.SloPreparationJob{Id: row.ID.Bytes, Stage: api.SloPreparationJobStage(row.Stage), State: api.SloPreparationJobState(row.State), Attempts: int(row.Attempts), NextAttemptAt: row.NextAttemptAt.Time, ErrorCode: row.LastError})
+		page.Items = append(page.Items, projection.PreparationJob{Id: row.ID.Bytes, Stage: string(row.Stage), State: string(row.State), Attempts: int(row.Attempts), NextAttemptAt: row.NextAttemptAt.Time, ErrorCode: row.LastError})
 	}
 	if err := authTx.commit(ctx); err != nil {
-		return api.SloPreparationPage{}, err
+		return projection.PreparationPage{}, err
 	}
 	return page, nil
 }

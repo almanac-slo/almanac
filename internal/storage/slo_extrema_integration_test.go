@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
@@ -159,7 +159,7 @@ func TestIntegrationExtremaDailyCompositionMatchesFullCanonicalSweep(t *testing.
 				base.Observations = append(base.Observations, slo.Observation{Start: fact.IntervalStart.Time, End: fact.IntervalEnd.Time, Received: fact.RecordedAt.Time,
 					Outcome: fact.Outcome, Good: fact.Good, Total: fact.Total})
 			}
-			var full [4][]api.SloOperationalSample
+			var full [4][]projection.Sample
 			for index, duration := range [4]time.Duration{base.Duration, cadence, time.Hour, 6 * time.Hour} {
 				if duration%cadence != 0 {
 					continue
@@ -175,18 +175,18 @@ func TestIntegrationExtremaDailyCompositionMatchesFullCanonicalSweep(t *testing.
 					if err != nil {
 						t.Fatal(err)
 					}
-					sample := operationalSample(value, start, end, "1")
+					sample := projection.WindowSample(value, start, end, "1")
 					if index == 1 {
-						sample = operationalAttainmentSample(value, start, end, "1")
+						sample = projection.AttainmentSample(value, start, end, "1")
 					} else if index >= 2 {
-						burn := burnValue(value, int(duration/time.Second))
-						sample = retainedWindowSample(at, burn.Quality, burn.Performance, "1")
+						burn := projection.Burn(value, int(duration/time.Second))
+						sample = projection.RetainedSample(at, burn.Quality, burn.Performance, "1")
 						sample.BucketStart, sample.BucketEnd = start, end
 					}
 					full[index] = append(full[index], sample)
 				}
 			}
-			want, err := compactRetainedTile(retainedSloTile{Budget: full[0], Attainment: full[1], Burn1h: full[2], Burn6h: full[3]}, start, end, base.Target)
+			want, err := projection.CompactTile(projection.Tile{Budget: full[0], Attainment: full[1], Burn1h: full[2], Burn6h: full[3]}, start, end, base.Target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -276,7 +276,7 @@ FROM public.almanac_slo_extrema_cursor WHERE slo_id=$1`, id).Scan(&through, &hou
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := compactRetainedPoints(points, hour.RangeStart.Time, hour.RangeEnd.Time, row.Target, "1")
+		want, err := projection.CompactPoints(points, hour.RangeStart.Time, hour.RangeEnd.Time, row.Target, "1")
 		if err != nil {
 			t.Fatal(err)
 		}

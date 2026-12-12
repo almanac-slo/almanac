@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -31,7 +31,7 @@ func TestIntegrationOverviewInvalidDeadlinePreservesOtherRows(t *testing.T) {
 	verifier[0] = 98
 	input := OperationalOverviewInput{Runtime: s.runtime, Proof: DatasourceProof{SessionVerifier: verifier}, Query: "deadline-", Limit: 10, Now: s.clock}
 	before, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, input)
-	if err != nil || before.GroupCounts != (api.SloUrgencyCounts{Healthy: 2}) {
+	if err != nil || before.GroupCounts != (projection.UrgencyCounts{Healthy: 2}) {
 		t.Fatalf("initial healthy rows: counts=%+v err=%v", before.GroupCounts, err)
 	}
 	var original []byte
@@ -47,7 +47,7 @@ func TestIntegrationOverviewInvalidDeadlinePreservesOtherRows(t *testing.T) {
 				t.Fatal(err)
 			}
 			page, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, input)
-			if err != nil || len(page.Items) != 2 || page.GroupCounts != (api.SloUrgencyCounts{Healthy: 1, Watch: 1}) {
+			if err != nil || len(page.Items) != 2 || page.GroupCounts != (projection.UrgencyCounts{Healthy: 1, Watch: 1}) {
 				t.Fatalf("invalid deadline broke list or retained Healthy: counts=%+v err=%v", page.GroupCounts, err)
 			}
 			row, err := q.GetPublishedCurrentProjection(t.Context(), dbgen.GetPublishedCurrentProjectionParams{SloID: mustPGUUID(broken), CalculationVersion: operationalCalculationVersion, Now: timestamp(s.now)})

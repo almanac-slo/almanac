@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -93,7 +94,7 @@ func TestOperationalSamplesPreserveEvictionExtremaAndGapRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	evictionAt := start.Add(3 * cadence)
-	var eviction *api.SloOperationalSample
+	var eviction *projection.Sample
 	for index := range samples {
 		if samples[index].EvaluationAt.Equal(evictionAt) {
 			eviction = &samples[index]
@@ -113,7 +114,7 @@ func TestOperationalSamplesPreserveEvictionExtremaAndGapRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(gapSamples, func(sample api.SloOperationalSample) bool {
+	if !slices.ContainsFunc(gapSamples, func(sample projection.Sample) bool {
 		return sample.State == "partial" && sample.EvaluationAt.Equal(start.Add(2*cadence))
 	}) {
 		t.Fatalf("reduced points erased the interior gap: %+v", gapSamples)
@@ -135,7 +136,7 @@ func TestBudgetReductionRetainsExactRemainingFractionExtrema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byTime := make(map[time.Time]api.SloOperationalSample, len(samples))
+	byTime := make(map[time.Time]projection.Sample, len(samples))
 	for _, sample := range samples {
 		byTime[sample.EvaluationAt] = sample
 	}
@@ -151,15 +152,15 @@ func TestBudgetReductionRetainsExactRemainingFractionExtrema(t *testing.T) {
 
 func TestOperationalSamplesKeepEmptyAndObservedArithmeticConsistent(t *testing.T) {
 	at := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
-	knownEmpty := operationalSample(slo.WindowResult{End: at, State: "complete", Freshness: "unknown", KnownEmpty: 4, Expected: 4}, at, at, "1")
+	knownEmpty := projection.WindowSample(slo.WindowResult{End: at, State: "complete", Freshness: "unknown", KnownEmpty: 4, Expected: 4}, at, at, "1")
 	if knownEmpty.State != "known_empty" || knownEmpty.Good != nil || knownEmpty.Total != nil {
 		t.Fatalf("known-empty sample = %+v", knownEmpty)
 	}
-	zeroTraffic := operationalSample(slo.WindowResult{End: at, State: "zero_traffic", Freshness: "fresh", Observed: 2, Good: stringPointer("0.000000000000"), Total: stringPointer("0.000000000000")}, at, at, "1")
+	zeroTraffic := projection.WindowSample(slo.WindowResult{End: at, State: "zero_traffic", Freshness: "fresh", Observed: 2, Good: new("0.000000000000"), Total: new("0.000000000000")}, at, at, "1")
 	if zeroTraffic.State != "zero_traffic" || zeroTraffic.Good == nil || zeroTraffic.Total == nil || zeroTraffic.Attainment != nil {
 		t.Fatalf("0/0 sample = %+v", zeroTraffic)
 	}
-	partialExpired := operationalSample(slo.WindowResult{End: at, State: "expired_history", Freshness: "fresh", Observed: 1, Expired: 1, Good: stringPointer("99"), Total: stringPointer("100"), Provisional: true}, at, at, "1")
+	partialExpired := projection.WindowSample(slo.WindowResult{End: at, State: "expired_history", Freshness: "fresh", Observed: 1, Expired: 1, Good: new("99"), Total: new("100"), Provisional: true}, at, at, "1")
 	if partialExpired.State != "partial" || partialExpired.Good == nil || partialExpired.Total == nil {
 		t.Fatalf("expired arithmetic sample = %+v", partialExpired)
 	}
@@ -177,8 +178,8 @@ func TestDailyComplianceUsesRollingResultsAndRetainsUncertainDays(t *testing.T) 
 	base := slo.WindowInput{Now: dayEnd, ValidFrom: dayEnd.Add(-24 * time.Hour), SliValidFrom: dayEnd.Add(-24 * time.Hour), RetentionStart: dayEnd.Add(-400 * 24 * time.Hour),
 		Cadence: cadence, Target: "0.99", FreshnessGrace: 3 * time.Minute, Observations: facts}
 	series, summary, err := buildCanonicalDailyCompliance(context.Background(), base, dayEnd.Add(-24*time.Hour), dayEnd, dayEnd,
-		api.SloId{0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x41, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}, "1", "0.99", window, cadence)
-	if err != nil || len(series.Days) != 1 || series.Days[0].Status != api.SloDailyComplianceDayStatusMet || summary.MetDays != 1 || summary.EvaluableDays != 1 ||
+		uuid.UUID{0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x41, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}, "1", "0.99", window, cadence)
+	if err != nil || len(series.Days) != 1 || series.Days[0].Status != "met" || summary.MetDays != 1 || summary.EvaluableDays != 1 ||
 		series.Days[0].Performance.Attainment == nil || !operationalTestDecimalEquals(*series.Days[0].Performance.Attainment, "0.99") || !series.Days[0].RequestedAt.Equal(dayEnd) || !series.Days[0].EffectiveAt.Equal(dayEnd) {
 		t.Fatalf("exact-target rolling day = %+v summary=%+v err=%v", series, summary, err)
 	}
@@ -187,7 +188,7 @@ func TestDailyComplianceUsesRollingResultsAndRetainsUncertainDays(t *testing.T) 
 	base.Observations = facts
 	series, summary, err = buildCanonicalDailyCompliance(context.Background(), base, dayEnd.Add(-24*time.Hour), dayEnd, dayEnd,
 		series.Days[0].SloId, "1", "0.99", window, cadence)
-	if err != nil || len(series.Days) != 1 || series.Days[0].Status != api.SloDailyComplianceDayStatusMet || series.Days[0].Performance.Provisional || summary.MetDays != 1 || summary.EvaluableDays != 1 || series.Days[0].Quality.ZeroTrafficIntervals != 1 {
+	if err != nil || len(series.Days) != 1 || series.Days[0].Status != "met" || series.Days[0].Performance.Provisional || summary.MetDays != 1 || summary.EvaluableDays != 1 || series.Days[0].Quality.ZeroTrafficIntervals != 1 {
 		t.Fatalf("mixed quiet and positive rolling day = %+v summary=%+v err=%v", series, summary, err)
 	}
 
@@ -198,7 +199,7 @@ func TestDailyComplianceUsesRollingResultsAndRetainsUncertainDays(t *testing.T) 
 	base.Observations = facts
 	series, summary, err = buildCanonicalDailyCompliance(context.Background(), base, dayEnd.Add(-24*time.Hour), dayEnd, dayEnd,
 		series.Days[0].SloId, "1", "0.99", window, cadence)
-	if err != nil || len(series.Days) != 1 || series.Days[0].Status != api.SloDailyComplianceDayStatusViolated || summary.ViolatedDays != 1 || summary.EvaluableDays != 1 || series.Days[0].Quality.ZeroTrafficIntervals != 1 {
+	if err != nil || len(series.Days) != 1 || series.Days[0].Status != "violated" || summary.ViolatedDays != 1 || summary.EvaluableDays != 1 || series.Days[0].Quality.ZeroTrafficIntervals != 1 {
 		t.Fatalf("mixed quiet and violating rolling day = %+v summary=%+v err=%v", series, summary, err)
 	}
 
@@ -208,13 +209,13 @@ func TestDailyComplianceUsesRollingResultsAndRetainsUncertainDays(t *testing.T) 
 	base.Observations = facts
 	series, summary, err = buildCanonicalDailyCompliance(context.Background(), base, dayEnd.Add(-24*time.Hour), dayEnd, dayEnd,
 		series.Days[0].SloId, "1", "0.99", window, cadence)
-	if err != nil || len(series.Days) != 1 || series.Days[0].Status != api.SloDailyComplianceDayStatusUnknown || !series.Days[0].Performance.Provisional || summary.UnknownDays != 1 || summary.EvaluableDays != 0 || series.Days[0].Explanation != "zero_traffic" {
+	if err != nil || len(series.Days) != 1 || series.Days[0].Status != "unknown" || !series.Days[0].Performance.Provisional || summary.UnknownDays != 1 || summary.EvaluableDays != 0 || series.Days[0].Explanation != "zero_traffic" {
 		t.Fatalf("all-zero-traffic rolling day = %+v summary=%+v err=%v", series, summary, err)
 	}
-	if status, reason := dailyComplianceStatus(slo.WindowResult{RequestedStart: dayEnd.Add(-window), EligibleStart: dayEnd.Add(-30 * time.Minute), Expected: 30, Performance: "met"}, dayEnd, dayEnd.Add(-24*time.Hour), window, cadence); status != api.SloDailyComplianceDayStatusUnknown || reason != "shortened_window" {
+	if status, reason := dailyComplianceStatus(slo.WindowResult{RequestedStart: dayEnd.Add(-window), EligibleStart: dayEnd.Add(-30 * time.Minute), Expected: 30, Performance: "met"}, dayEnd, dayEnd.Add(-24*time.Hour), window, cadence); status != "unknown" || reason != "shortened_window" {
 		t.Fatalf("shortened rolling day = %s %s", status, reason)
 	}
-	if status, reason := dailyComplianceStatus(slo.WindowResult{Performance: "not_applicable"}, dayEnd, dayEnd, window, cadence); status != api.SloDailyComplianceDayStatusNotApplicable || reason != "before_evaluation_validity" {
+	if status, reason := dailyComplianceStatus(slo.WindowResult{Performance: "not_applicable"}, dayEnd, dayEnd, window, cadence); status != "not_applicable" || reason != "before_evaluation_validity" {
 		t.Fatalf("pre-validity day = %s %s", status, reason)
 	}
 }
@@ -237,7 +238,7 @@ func TestOperationalSamplesKeepMultipleShortGapTransitionsWithinOverviewBudget(t
 		t.Fatalf("two short gaps in one overview bucket: %v", err)
 	}
 	for _, want := range []time.Time{start.Add(102 * cadence), start.Add(103 * cadence), start.Add(105 * cadence), start.Add(106 * cadence)} {
-		if !slices.ContainsFunc(samples, func(sample api.SloOperationalSample) bool { return sample.EvaluationAt.Equal(want) }) {
+		if !slices.ContainsFunc(samples, func(sample projection.Sample) bool { return sample.EvaluationAt.Equal(want) }) {
 			t.Errorf("gap transition at %s was not retained; samples=%+v", want, samples)
 		}
 	}
@@ -273,10 +274,10 @@ func TestDailyComplianceFloorsNonDivisorCadenceAndExcludesUnfinishedToday(t *tes
 	base := slo.WindowInput{Now: now, ValidFrom: dayEnd.Add(-7 * 24 * time.Hour), SliValidFrom: dayEnd.Add(-7 * 24 * time.Hour),
 		RetentionStart: dayEnd.Add(-400 * 24 * time.Hour), Cadence: cadence, Target: "0.99", FreshnessGrace: time.Minute}
 	series, summary, err := buildCanonicalDailyCompliance(context.Background(), base, dayEnd.Add(-24*time.Hour), now, now,
-		api.SloId{0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x41, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}, "1", "0.99", window, cadence)
+		uuid.UUID{0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x41, 0x11, 0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}, "1", "0.99", window, cadence)
 	wantEffective := time.Date(2026, 10, 27, 23, 58, 0, 0, time.UTC)
 	if err != nil || len(series.Days) != 1 || !series.Days[0].DayEnd.Equal(dayEnd) || !series.Days[0].RequestedAt.Equal(dayEnd) ||
-		!series.Days[0].EffectiveAt.Equal(wantEffective) || series.Days[0].Status != api.SloDailyComplianceDayStatusUnknown ||
+		!series.Days[0].EffectiveAt.Equal(wantEffective) || series.Days[0].Status != "unknown" ||
 		summary.UnknownDays != 1 || summary.NotApplicableDays != 0 {
 		t.Fatalf("non-divisor cadence daily series = %+v summary=%+v err=%v", series, summary, err)
 	}
@@ -352,7 +353,7 @@ func TestShortenedAndPartialOneHourInputsQualifyUrgencyAndExhaustion(t *testing.
 	if err != nil || oneHour.State != "partial" || !oneHour.Provisional || oneHour.Missing != 1 {
 		t.Fatalf("independent 1 h window = %+v, %v", oneHour, err)
 	}
-	currentValue, burn := operationalValue(current), burnValue(oneHour, 3600)
+	currentValue, burn := projection.WindowValue(current), projection.Burn(oneHour, 3600)
 	urgency := slo.ClassifyOperational(slo.OperationalState{QualityState: current.State, Freshness: current.Freshness, PerformanceState: current.Performance,
 		RemainingFraction: current.RemainingFraction, RemainingFractionExact: current.ExactRemainingFraction, Burn1h: burn.Performance.Burn,
 		Burn1hExact: exactBurn(&oneHour), Burn1hAvailable: true, Burn1hQualityState: string(burn.Quality.State), Burn1hFreshness: string(burn.Quality.Freshness), Burn1hProvisional: burn.Performance.Provisional})
@@ -382,11 +383,11 @@ func TestShortenedAndPartialOneHourInputsQualifyUrgencyAndExhaustion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	shortBurn := burnValue(shortHour, 3600)
+	shortBurn := projection.Burn(shortHour, 3600)
 	if shortCurrent.ExactRemaining == nil || shortCurrent.Remaining == nil || !operationalTestDecimalEquals(*shortCurrent.Remaining, "90") || !shortHour.EligibleStart.After(shortHour.EffectiveStart) || !shortBurn.Performance.Provisional || shortBurn.Quality.Reason == nil {
 		t.Fatalf("shortened objective/burn inputs = current:%+v burn:%+v", shortCurrent, shortBurn)
 	}
-	finite := exhaustionValue(shortCurrent, shortBurn, &shortHour)
+	finite := projection.Exhaustion(shortCurrent, shortBurn, &shortHour)
 	if finite.State != "unavailable" || finite.BadEventsPerHour != nil {
 		t.Fatalf("shortened one-hour eligibility produced finite exhaustion: %+v", finite)
 	}
@@ -399,17 +400,17 @@ func operationalTestDecimalEquals(actual, expected string) bool {
 }
 
 func TestExhaustionUsesExactRemainingSignWhenDisplayRoundsToZero(t *testing.T) {
-	current := slo.WindowResult{State: "complete", Freshness: "fresh", Remaining: stringPointer("0.000000000000"), ExactRemaining: big.NewRat(1, 1_000_000_000_000)}
+	current := slo.WindowResult{State: "complete", Freshness: "fresh", Remaining: new("0.000000000000"), ExactRemaining: big.NewRat(1, 1_000_000_000_000)}
 	bad := "1.000000000000"
-	quality := api.SloOperationalQuality{State: "complete", Freshness: "fresh"}
-	burn := api.SloBurnValue{Quality: quality, Performance: api.SloEvaluationPerformance{Bad: &bad}}
+	quality := projection.Quality{State: "complete", Freshness: "fresh"}
+	burn := projection.BurnValue{Quality: quality, Performance: projection.EvaluationPerformance{Bad: &bad}}
 	oneHour := &slo.WindowResult{State: "complete", Freshness: "fresh", ExactBad: big.NewRat(1, 1)}
-	got := exhaustionValue(current, burn, oneHour)
+	got := projection.Exhaustion(current, burn, oneHour)
 	if got.State != "estimated" || got.HoursUntilExhaustion == nil {
 		t.Fatalf("tiny positive exact budget was marked exhausted: %+v", got)
 	}
 	current.ExactRemaining = big.NewRat(-1, 1)
-	got = exhaustionValue(current, burn, oneHour)
+	got = projection.Exhaustion(current, burn, oneHour)
 	if got.State != "exhausted" {
 		t.Fatalf("negative exact budget = %+v", got)
 	}

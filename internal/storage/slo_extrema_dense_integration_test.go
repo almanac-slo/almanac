@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
@@ -67,7 +67,7 @@ WHERE sli_id=$1 AND mod(extract(epoch FROM interval_start)::bigint/15,2)=0`, s.s
 	if err != nil {
 		t.Fatal(err)
 	}
-	var full []api.SloOperationalSample
+	var full []projection.Sample
 	for at := bound.start.Add(base.Cadence); !at.After(bound.end); at = at.Add(base.Cadence) {
 		input := base
 		input.At, input.Duration = at, base.Cadence
@@ -83,9 +83,9 @@ WHERE sli_id=$1 AND mod(extract(epoch FROM interval_start)::bigint/15,2)=0`, s.s
 		if err != nil {
 			t.Fatal(err)
 		}
-		full = append(full, operationalAttainmentSample(value, bound.start, bound.end, "1"))
+		full = append(full, projection.AttainmentSample(value, bound.start, bound.end, "1"))
 	}
-	want, err := reduceRetainedDisplay(full, bound.start, bound.end, base.Target, "attainment", 375)
+	want, err := projection.ReduceDisplay(full, bound.start, bound.end, base.Target, "attainment", 375)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("dense history changed exact samples or coverage: got=%d want=%d, %v", len(got), len(want), err)
 	}
@@ -110,7 +110,7 @@ WHERE sli_id=$1 AND mod(extract(epoch FROM interval_start)::bigint/15,2)=0`, s.s
 	for through < len(full) && !full[through].EvaluationAt.After(dayEnd) {
 		through++
 	}
-	want, err = reduceRetainedLaneLimit(full[:through], dayStart, dayEnd, base.Target, "attainment", sloOperationalSeriesLimit)
+	want, err = projection.ReduceLaneLimit(full[:through], dayStart, dayEnd, base.Target, "attainment", sloOperationalSeriesLimit)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("first partial day changed dense samples or coverage: got=%d want=%d, %v", len(got), len(want), err)
 	}

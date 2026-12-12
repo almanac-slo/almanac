@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"go.opentelemetry.io/otel/attribute"
@@ -82,8 +82,8 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 		return err
 	}
 	r.totalSeconds = int64(bound.end.Sub(bound.start) / time.Second)
-	r.series = new(retainedSloTile)
-	var partial retainedSloTile
+	r.series = new(projection.Tile)
+	var partial projection.Tile
 	for _, part := range plan.parts {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -93,7 +93,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 			r.readySeconds += int64(part.end.Sub(part.start) / time.Second)
 			continue
 		}
-		var tile retainedSloTile
+		var tile projection.Tile
 		row := stored[part]
 		switch {
 		case !floorSliBoundary(part.end, base.Cadence).After(floorSliBoundary(part.start, base.Cadence)):
@@ -121,7 +121,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 		}
 		// Preserve the retained reader's pre-activation points on live edges.
 		if part.start.Before(valid) && part.end.After(valid) && (row.Ready || !plan.partialDay.IsZero()) {
-			lanes := [4]*[]api.SloOperationalSample{&tile.Budget, &tile.Attainment, &tile.Burn1h, &tile.Burn6h}
+			lanes := [4]*[]projection.Sample{&tile.Budget, &tile.Attainment, &tile.Burn1h, &tile.Burn6h}
 			for _, lane := range lanes {
 				first := 0
 				for first < len(*lane) && !(*lane)[first].EvaluationAt.After(ceilSliBoundary(valid, base.Cadence)) {
@@ -129,7 +129,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 				}
 				*lane = (*lane)[first:]
 			}
-			tile, err = compactRetainedTile(tile, part.start, part.end, base.Target)
+			tile, err = projection.CompactTile(tile, part.start, part.end, base.Target)
 			if err != nil {
 				return err
 			}
@@ -137,7 +137,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 		if !plan.partialDay.IsZero() && !part.start.Before(plan.partialDay) && !part.end.After(plan.partialDay.Add(24*time.Hour)) {
 			appendRetainedTile(&partial, tile)
 			if part.end.Equal(plan.partialDay.Add(24 * time.Hour)) {
-				tile, err = compactRetainedTile(partial, plan.partialDay, part.end, base.Target)
+				tile, err = projection.CompactTile(partial, plan.partialDay, part.end, base.Target)
 				if err != nil {
 					return err
 				}
@@ -158,17 +158,17 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 	} else {
 		r.first = &first[0]
 	}
-	days := api.SloDailyComplianceSeries{Kind: "daily_compliance", Days: []api.SloDailyComplianceDay{}}
+	days := projection.DailyComplianceSeries{Kind: "daily_compliance", Days: []projection.DailyComplianceDay{}}
 	revision := strconv.FormatInt(r.row.DefinitionRevision, 10)
 	for _, part := range plan.days {
-		var day api.SloDailyComplianceDay
+		var day projection.DailyComplianceDay
 		row := stored[part]
 		if !floorSliBoundary(part.end, base.Cadence).After(valid) || !row.RetentionStart.Valid && !floorSliBoundary(part.end, base.Cadence).After(unobservedThrough) {
 			value, err := evaluateOperationalAt(ctx, base, floorSliBoundary(part.end, base.Cadence), base.Duration)
 			if err != nil {
 				return err
 			}
-			day = operationalComplianceDay(value, part.end, base.ValidFrom, r.row.ID.Bytes, revision, base.Target, base.Duration, base.Cadence)
+			day = projection.ComplianceDay(value, part.end, base.ValidFrom, r.row.ID.Bytes, revision, base.Target, base.Duration, base.Cadence)
 		} else if row.Ready {
 			var lanes extremaLanes
 			if unmarshalReceiptMetadata(row.Lanes, &lanes) != nil || lanes.Compliance == nil || !lanes.Compliance.DayEnd.Equal(part.end) ||
@@ -181,7 +181,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 			if err != nil {
 				return err
 			}
-			day = operationalComplianceDay(value, part.end, base.ValidFrom, r.row.ID.Bytes, revision, base.Target, base.Duration, base.Cadence)
+			day = projection.ComplianceDay(value, part.end, base.ValidFrom, r.row.ID.Bytes, revision, base.Target, base.Duration, base.Cadence)
 			if value.Expected != 0 || value.Excluded != 0 {
 				day.CalculationProvenance, err = lanes.Compliance.Mark.Maintenance.publicProvenance()
 				if err != nil {
@@ -189,7 +189,7 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 				}
 			}
 			if day.CalculationProvenance != nil {
-				day.Quality = maintenancePublicQuality(value, day.Quality)
+				day.Quality = projection.WithExclusions(value, day.Quality)
 			}
 		} else {
 			r.pending = true
@@ -214,34 +214,34 @@ func (r *extremaReader) preparePlan(ctx context.Context, base slo.WindowInput, b
 	return nil
 }
 
-func (r *extremaReader) decode(ctx context.Context, base slo.WindowInput, part retainedReadPart, row dbgen.ReadSloExtremaPartsRow) (retainedSloTile, error) {
+func (r *extremaReader) decode(ctx context.Context, base slo.WindowInput, part retainedReadPart, row dbgen.ReadSloExtremaPartsRow) (projection.Tile, error) {
 	var lanes extremaLanes
 	if unmarshalReceiptMetadata(row.Lanes, &lanes) != nil || !row.RetentionStart.Valid || lanes.Window == nil || lanes.Attainment == nil ||
 		(time.Hour%base.Cadence == 0) != (lanes.Burn1h != nil) || (6*time.Hour%base.Cadence == 0) != (lanes.Burn6h != nil) {
-		return retainedSloTile{}, ErrDerivedFailed
+		return projection.Tile{}, ErrDerivedFailed
 	}
 	if floorSliBoundary(part.end, base.Cadence).After(floorSliBoundary(part.start, base.Cadence)) && len(lanes.Window.Marks) == 0 {
-		return retainedSloTile{}, ErrDerivedFailed
+		return projection.Tile{}, ErrDerivedFailed
 	}
 	base.RetentionStart = row.RetentionStart.Time.UTC()
 	return lanes.tile(ctx, base, part.start, part.end, strconv.FormatInt(r.row.DefinitionRevision, 10))
 }
 
-func (r *extremaReader) livePoints(ctx context.Context, base slo.WindowInput, start, end time.Time) ([]retainedSloPoint, error) {
+func (r *extremaReader) livePoints(ctx context.Context, base slo.WindowInput, start, end time.Time) ([]projection.Point, error) {
 	if !start.Before(end) {
-		return []retainedSloPoint{}, nil
+		return []projection.Point{}, nil
 	}
 	r.liveEndpoints += int(end.Sub(start) / base.Cadence)
 	if r.liveEndpoints > 7200 {
 		return nil, ErrOperationalResource
 	}
-	var points []retainedSloPoint
+	var points []projection.Point
 	for start.Before(end) {
 		through := start.Add(retainedRepairSpan(base.Duration, base.Cadence))
 		if end.Before(through) {
 			through = end
 		}
-		var values []retainedSloPoint
+		var values []projection.Point
 		var err error
 		if r.maintenance != nil {
 			values, err = buildMaintenanceRetainedRepairPoints(ctx, r.maintenance, r.row, r.source, start, through, base.Now)
@@ -257,12 +257,12 @@ func (r *extremaReader) livePoints(ctx context.Context, base slo.WindowInput, st
 	return points, nil
 }
 
-func (r *extremaReader) live(ctx context.Context, base slo.WindowInput, part retainedReadPart) (retainedSloTile, error) {
+func (r *extremaReader) live(ctx context.Context, base slo.WindowInput, part retainedReadPart) (projection.Tile, error) {
 	points, err := r.livePoints(ctx, base, floorSliBoundary(part.start, base.Cadence), floorSliBoundary(part.end, base.Cadence))
 	if err != nil {
-		return retainedSloTile{}, err
+		return projection.Tile{}, err
 	}
-	return compactRetainedPoints(points, part.start, part.end, r.row.Target, strconv.FormatInt(r.row.DefinitionRevision, 10))
+	return projection.CompactPoints(points, part.start, part.end, r.row.Target, strconv.FormatInt(r.row.DefinitionRevision, 10))
 }
 
 type extremaReadPlan struct {

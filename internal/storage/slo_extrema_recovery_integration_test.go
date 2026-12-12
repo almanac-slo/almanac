@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -303,7 +303,7 @@ func TestIntegrationExtremaDetailReportsExpiredHistoryAfterCleanup(t *testing.T)
 	}
 	for _, lane := range []struct {
 		name    string
-		samples []api.SloOperationalSample
+		samples []projection.Sample
 		expired int64
 	}{{"budget", detail.BudgetSeries.Samples, 60}, {"burn", detail.BurnSeries.Samples, 60}, {"attainment", detail.AttainmentSeries.Samples, 1}} {
 		if len(lane.samples) == 0 {

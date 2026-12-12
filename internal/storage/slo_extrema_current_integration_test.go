@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -55,7 +55,7 @@ WHERE relnamespace='public'::regnamespace AND relname=ANY(ARRAY[
 	if err := s.conn.QueryRow(t.Context(), `SELECT payload FROM public.almanac_slo_current_projections WHERE slo_id=$1`, id).Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
-	var item api.SloOperationalOverviewItem
+	var item projection.OverviewItem
 	if err := json.Unmarshal(payload, &item); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ FROM public.almanac_slo_extrema WHERE slo_id=$1 AND resolution_seconds=3600 LIMI
 	if err != nil || len(objectives) != 0 {
 		t.Fatalf("pre-validity publication repeatedly selected objective: %d %v", len(objectives), err)
 	}
-	before := append([]api.SloOperationalSample(nil), item.BudgetSparkline...)
+	before := append([]projection.Sample(nil), item.BudgetSparkline...)
 	s.now = s.now.Add(time.Minute)
 	if err := s.runtime.refreshCurrentProjections(t.Context(), s.clock); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ FROM public.almanac_slo_extrema WHERE slo_id=$1 AND resolution_seconds=3600 LIMI
 		t.Fatal(err)
 	}
 	lastStart := before[len(before)-1].BucketStart
-	var oldClosed, newClosed []api.SloOperationalSample
+	var oldClosed, newClosed []projection.Sample
 	for _, sample := range before {
 		if sample.BucketStart.Before(lastStart) {
 			oldClosed = append(oldClosed, sample)
@@ -154,7 +154,7 @@ func TestIntegrationLateExtremaRebuildRefreshesCoveredSparkline(t *testing.T) {
 		}
 		t.Fatal("extrema did not drain")
 	}
-	refresh := func() api.SloOperationalOverviewItem {
+	refresh := func() projection.OverviewItem {
 		t.Helper()
 		if err := s.runtime.refreshCurrentProjections(t.Context(), s.clock); err != nil {
 			t.Fatal(err)
@@ -163,7 +163,7 @@ func TestIntegrationLateExtremaRebuildRefreshesCoveredSparkline(t *testing.T) {
 		if err := s.conn.QueryRow(t.Context(), `SELECT payload FROM public.almanac_slo_current_projections WHERE slo_id=$1`, id).Scan(&payload); err != nil {
 			t.Fatal(err)
 		}
-		var item api.SloOperationalOverviewItem
+		var item projection.OverviewItem
 		if err := json.Unmarshal(payload, &item); err != nil {
 			t.Fatal(err)
 		}
@@ -193,11 +193,11 @@ func TestIntegrationLateExtremaRebuildRefreshesCoveredSparkline(t *testing.T) {
 	if !reflect.DeepEqual(before.Current, after.Current) {
 		t.Fatal("three-day-old arrival changed the one-hour current calculation")
 	}
-	width := retainedDisplayWidth(s.at.Add(-7*24*time.Hour), s.at, 30)
+	width := projection.DisplayWidth(s.at.Add(-7*24*time.Hour), s.at, 30)
 	affectedStart := late.Truncate(width)
 	affectedEnd := late.Add(time.Hour).Truncate(width).Add(width)
-	unaffected := func(samples []api.SloOperationalSample) []api.SloOperationalSample {
-		var result []api.SloOperationalSample
+	unaffected := func(samples []projection.Sample) []projection.Sample {
+		var result []projection.Sample
 		for _, sample := range samples {
 			if sample.BucketEnd.Before(affectedStart) || !sample.BucketStart.Before(affectedEnd) {
 				result = append(result, sample)
@@ -210,7 +210,7 @@ func TestIntegrationLateExtremaRebuildRefreshesCoveredSparkline(t *testing.T) {
 	}
 }
 
-func verifyFixtureSparkline(t *testing.T, s *selfHealFixture, item api.SloOperationalOverviewItem) {
+func verifyFixtureSparkline(t *testing.T, s *selfHealFixture, item projection.OverviewItem) {
 	t.Helper()
 	closedNumeric := 0
 	for _, sample := range item.BudgetSparkline {

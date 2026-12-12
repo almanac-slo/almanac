@@ -7,22 +7,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/google/uuid"
 )
 
 func TestRetainedDailyReductionMatchesRawPoints(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	var raw, hours retainedSloTile
+	var raw, hours projection.Tile
 	for hour := range 24 {
 		from := start.Add(time.Duration(hour) * time.Hour)
-		var input retainedSloTile
+		var input projection.Tile
 		for minute := range 60 {
 			good := "99999999999999999999999" + strconv.Itoa((minute+hour)%10)
-			sample := api.SloOperationalSample{EvaluationAt: from.Add(time.Duration(minute+1) * time.Minute), State: "observed", Revision: "1",
+			sample := projection.Sample{EvaluationAt: from.Add(time.Duration(minute+1) * time.Minute), State: "observed", Revision: "1",
 				Good: new(good), Total: new("1000000000000000000000000"), Attainment: new("1.000000000000"),
-				Quality: api.SloOperationalQuality{State: "complete", Freshness: "fresh"}}
+				Quality: projection.Quality{State: "complete", Freshness: "fresh"}}
 			if hour == 7 && minute >= 58 || hour == 8 && minute < 2 {
 				sample.State, sample.Quality.State, sample.Good, sample.Total = "missing", "no_data", nil, nil
 			}
@@ -35,17 +35,17 @@ func TestRetainedDailyReductionMatchesRawPoints(t *testing.T) {
 			input.Burn6h = append(input.Burn6h, sample)
 		}
 		appendRetainedTile(&raw, input)
-		tile, err := compactRetainedTile(input, from, from.Add(time.Hour), "0.99")
+		tile, err := projection.CompactTile(input, from, from.Add(time.Hour), "0.99")
 		if err != nil {
 			t.Fatal(err)
 		}
 		appendRetainedTile(&hours, tile)
 	}
-	want, err := compactRetainedTile(raw, start, start.Add(24*time.Hour), "0.99")
+	want, err := projection.CompactTile(raw, start, start.Add(24*time.Hour), "0.99")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := compactRetainedTile(hours, start, start.Add(24*time.Hour), "0.99")
+	got, err := projection.CompactTile(hours, start, start.Add(24*time.Hour), "0.99")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("hourly composition changed exact extrema, ties or cross-hour gaps: %v", err)
 	}
@@ -55,25 +55,25 @@ func TestRetainedTileKeepsUnroundedExtremaAndExactSelectedCounts(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	total := "1000000000000000000000000"
 	goods := []string{total, "999999999999999999999998", "999999999999999999999999", total}
-	var samples []api.SloOperationalSample
+	var samples []projection.Sample
 	for index, good := range goods {
 		at := start.Add(time.Duration(index+1) * time.Minute)
-		samples = append(samples, api.SloOperationalSample{EvaluationAt: at, State: "observed", Revision: "1", Good: new(good), Total: new(total),
-			Attainment: new("1.000000000000"), Quality: api.SloOperationalQuality{State: "complete", Freshness: "fresh"}})
+		samples = append(samples, projection.Sample{EvaluationAt: at, State: "observed", Revision: "1", Good: new(good), Total: new(total),
+			Attainment: new("1.000000000000"), Quality: projection.Quality{State: "complete", Freshness: "fresh"}})
 	}
 	for _, metric := range []string{"attainment", "budget", "burn"} {
-		got, err := reduceRetainedLane(samples, start, start.Add(time.Hour), "0.99", metric)
+		got, err := projection.ReduceLane(samples, start, start.Add(time.Hour), "0.99", metric)
 		if err != nil || len(got) != 3 {
 			t.Fatalf("%s lost an extremum whose display rounds flat: %d, %v", metric, len(got), err)
 		}
 		if !got[1].EvaluationAt.Equal(samples[1].EvaluationAt) || *got[1].Good != goods[1] || *got[1].Total != total {
 			t.Fatalf("%s changed the exact retained point", metric)
 		}
-		mark := api.SloOperationalSampleRetainedExtrema("minimum")
+		mark := projection.Extremum("minimum")
 		if metric == "burn" {
 			mark = "maximum"
 		}
-		if !reflect.DeepEqual(got[1].RetainedExtrema, []api.SloOperationalSampleRetainedExtrema{mark}) {
+		if !reflect.DeepEqual(got[1].RetainedExtrema, []projection.Extremum{mark}) {
 			t.Fatalf("%s wrong exact extremum mark: %v", metric, got[1].RetainedExtrema)
 		}
 	}
@@ -115,8 +115,8 @@ func TestRetainedDailyComplianceMatchesCanonicalQuality(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := operationalComplianceDay(result, end, input.ValidFrom, id, "1", input.Target, input.Duration, input.Cadence)
-			got := operationalComplianceDay(retainedOperationalResult(operationalValue(result)), end, input.ValidFrom, id, "1", input.Target, input.Duration, input.Cadence)
+			want := projection.ComplianceDay(result, end, input.ValidFrom, id, "1", input.Target, input.Duration, input.Cadence)
+			got := projection.ComplianceDay(projection.WindowResult(projection.WindowValue(result)), end, input.ValidFrom, id, "1", input.Target, input.Duration, input.Cadence)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("retained compliance changed canonical %s result: got %+v, want %+v", state, got, want)
 			}
@@ -126,16 +126,16 @@ func TestRetainedDailyComplianceMatchesCanonicalQuality(t *testing.T) {
 
 func TestRetainedTilePreservesGapBoundariesAndDoesNotMutateInput(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	var samples []api.SloOperationalSample
+	var samples []projection.Sample
 	for index := range 8 {
-		sample := api.SloOperationalSample{EvaluationAt: start.Add(time.Duration(index+1) * time.Minute), State: "observed", Good: new("99"), Total: new("100"),
-			Quality: api.SloOperationalQuality{State: "complete", Freshness: "fresh"}, RetainedExtrema: []api.SloOperationalSampleRetainedExtrema{"maximum"}}
+		sample := projection.Sample{EvaluationAt: start.Add(time.Duration(index+1) * time.Minute), State: "observed", Good: new("99"), Total: new("100"),
+			Quality: projection.Quality{State: "complete", Freshness: "fresh"}, RetainedExtrema: []projection.Extremum{"maximum"}}
 		if index == 3 || index == 4 {
 			sample.State, sample.Quality.State, sample.Good, sample.Total = "missing", "no_data", nil, nil
 		}
 		samples = append(samples, sample)
 	}
-	got, err := reduceRetainedLane(samples, start, start.Add(time.Hour), "0.99", "budget")
+	got, err := projection.ReduceLane(samples, start, start.Add(time.Hour), "0.99", "budget")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,15 +155,15 @@ func TestRetainedTilePreservesGapBoundariesAndDoesNotMutateInput(t *testing.T) {
 
 func TestRetainedTileRejectsUnorderedAndMalformedPoints(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	point := api.SloOperationalSample{EvaluationAt: start, State: "observed", Good: new("99"), Total: new("100"), Quality: api.SloOperationalQuality{State: "complete", Freshness: "fresh"}}
-	if _, err := reduceRetainedLane([]api.SloOperationalSample{point, point}, start, start.Add(time.Hour), "0.99", "budget"); !errors.Is(err, slo.ErrOperationalFacts) {
+	point := projection.Sample{EvaluationAt: start, State: "observed", Good: new("99"), Total: new("100"), Quality: projection.Quality{State: "complete", Freshness: "fresh"}}
+	if _, err := projection.ReduceLane([]projection.Sample{point, point}, start, start.Add(time.Hour), "0.99", "budget"); !errors.Is(err, slo.ErrOperationalFacts) {
 		t.Fatal("duplicate endpoints accepted")
 	}
 	point.Good = new("101")
-	if _, err := reduceRetainedLane([]api.SloOperationalSample{point}, start, start.Add(time.Hour), "0.99", "budget"); !errors.Is(err, slo.ErrInvalidCalculation) {
+	if _, err := projection.ReduceLane([]projection.Sample{point}, start, start.Add(time.Hour), "0.99", "budget"); !errors.Is(err, slo.ErrInvalidCalculation) {
 		t.Fatal("invalid counts accepted")
 	}
-	if _, err := reduceRetainedLane(nil, start, start, "0.99", "budget"); !errors.Is(err, ErrOperationalRange) {
+	if _, err := projection.ReduceLane(nil, start, start, "0.99", "budget"); !errors.Is(err, ErrOperationalRange) {
 		t.Fatal("empty time range accepted")
 	}
 }

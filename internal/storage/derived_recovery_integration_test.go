@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -216,7 +216,7 @@ FOR EACH ROW EXECUTE FUNCTION public.almanac_test_current_conflict('` + test.cod
 	}
 }
 
-func verifyDetachedRetainedSnapshot(t *testing.T, databaseURL string, input OperationalDetailInput, oracle api.SloOperationalDetail) {
+func verifyDetachedRetainedSnapshot(t *testing.T, databaseURL string, input OperationalDetailInput, oracle projection.Detail) {
 	t.Helper()
 	authTx, err := beginPooledSessionTx(t.Context(), databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
@@ -263,7 +263,7 @@ func verifyDetachedRetainedSnapshot(t *testing.T, databaseURL string, input Oper
 	}
 }
 
-func verifyConcurrentRetainedPublication(t *testing.T, databaseURL string, input OperationalDetailInput, oracle api.SloOperationalDetail) {
+func verifyConcurrentRetainedPublication(t *testing.T, databaseURL string, input OperationalDetailInput, oracle projection.Detail) {
 	t.Helper()
 	conn := integrationConnect(t, databaseURL)
 	defer closeIntegrationConn(conn)
@@ -283,7 +283,7 @@ DROP FUNCTION public.almanac_test_slow_history_publication()`); err != nil {
 		}
 	}()
 	type outcome struct {
-		value api.SloOperationalDetail
+		value projection.Detail
 		err   error
 	}
 	results := make(chan outcome, 10)
@@ -365,7 +365,7 @@ WHERE g.id=ANY($1::uuid[])`, published).Scan(&invalidMetadata, &cached); err != 
 	}
 }
 
-func verifyCurrentStatusBoundaryRead(t *testing.T, databaseURL string, runtime *Runtime, proof DatasourceProof, id string, now time.Time, published api.SloCurrentStatus) {
+func verifyCurrentStatusBoundaryRead(t *testing.T, databaseURL string, runtime *Runtime, proof DatasourceProof, id string, now time.Time, published projection.CurrentStatus) {
 	t.Helper()
 	conn := integrationConnect(t, databaseURL)
 	defer closeIntegrationConn(conn)
@@ -452,12 +452,12 @@ func verifyCurrentStatusBoundaryRead(t *testing.T, databaseURL string, runtime *
 	}
 }
 
-func verifyRetainedSelectedValues(t *testing.T, runtime *Runtime, databaseURL string, proof DatasourceProof, id string, clock func() time.Time, value api.SloOperationalDetail) {
+func verifyRetainedSelectedValues(t *testing.T, runtime *Runtime, databaseURL string, proof DatasourceProof, id string, clock func() time.Time, value projection.Detail) {
 	t.Helper()
 	ctx := runtime.Bind(t.Context())
-	canonical := make(map[time.Time]api.SloOperationalDetail)
+	canonical := make(map[time.Time]projection.Detail)
 	cadence := time.Duration(value.Objective.CadenceSeconds) * time.Second
-	for name, samples := range map[string][]api.SloOperationalSample{
+	for name, samples := range map[string][]projection.Sample{
 		"attainment": value.AttainmentSeries.Samples, "budget": value.BudgetSeries.Samples, "burn": value.BurnSeries.Samples,
 	} {
 		if len(samples) == 0 || len(samples) > sloOperationalSeriesLimit {
@@ -481,18 +481,18 @@ func verifyRetainedSelectedValues(t *testing.T, runtime *Runtime, databaseURL st
 				}
 				canonical[at] = oracle
 			}
-			var want api.SloOperationalSample
+			var want projection.Sample
 			switch name {
 			case "attainment":
 				want = oracle.AttainmentSeries.Samples[0]
 			case "budget":
-				want = retainedWindowSample(at, oracle.Current.Quality, oracle.Current.Performance, value.Objective.DefinitionRevision)
+				want = projection.RetainedSample(at, oracle.Current.Quality, oracle.Current.Performance, value.Objective.DefinitionRevision)
 			case "burn":
 				burn := oracle.Burn1h
 				if value.BurnSeries.BurnWindowSeconds != nil && *value.BurnSeries.BurnWindowSeconds == 21600 {
 					burn = oracle.Burn6h
 				}
-				want = retainedWindowSample(at, burn.Quality, burn.Performance, value.Objective.DefinitionRevision)
+				want = projection.RetainedSample(at, burn.Quality, burn.Performance, value.Objective.DefinitionRevision)
 			}
 			want.BucketStart, want.BucketEnd, want.RetainedExtrema = sample.BucketStart, sample.BucketEnd, sample.RetainedExtrema
 			if !reflect.DeepEqual(sample, want) {

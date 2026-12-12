@@ -1,63 +1,46 @@
 package storage
 
 import (
-	"encoding/json/jsontext"
 	"strconv"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/slo"
-	openapi_types "github.com/oapi-codegen/runtime/types"
+	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/google/uuid"
 )
-
-func maintenancePublicQuality(result slo.WindowResult, quality api.SloOperationalQuality) api.SloOperationalQuality {
-	if result.State == "unavailable" || result.State == "not_yet_eligible" || result.State == "not_applicable" {
-		return quality
-	}
-	quality.ExcludedIntervals = new(result.Excluded)
-	quality.ExcludedGood, quality.ExcludedTotal = jsontext.Value("null"), jsontext.Value("null")
-	if result.Excluded == 0 {
-		quality.ExcludedGood, quality.ExcludedTotal = jsontext.Value(`"0"`), jsontext.Value(`"0"`)
-	} else if result.ExcludedGood != nil && result.ExcludedTotal != nil {
-		quality.ExcludedGood = jsontext.Value(strconv.Quote(*result.ExcludedGood))
-		quality.ExcludedTotal = jsontext.Value(strconv.Quote(*result.ExcludedTotal))
-	}
-	return quality
-}
 
 // This projection follows calculator or retained-row authentication. It does not
 // establish proof truth; it preserves the original identities already verified.
-func (m *retainedMaintenanceInputs) publicProvenance() (*api.SloCalculationProvenance, error) {
+func (m *retainedMaintenanceInputs) publicProvenance() (*projection.CalculationProvenance, error) {
 	if m == nil || m.UnavailableReason != "" {
 		return nil, nil
 	}
 	if m.SourceGeneration < 0 || m.ComputedRevision < 0 || m.RequestedRevision < m.ComputedRevision || m.ComputedRevision != 0 && m.BuildID == "" || m.ComputedRevision != m.RequestedRevision && m.Proof == nil {
 		return nil, ErrDerivedFailed
 	}
-	out := &api.SloCalculationProvenance{SourceGeneration: strconv.FormatInt(m.SourceGeneration, 10), ComputedRevision: strconv.FormatInt(m.ComputedRevision, 10), RequestedRevision: strconv.FormatInt(m.RequestedRevision, 10)}
+	out := &projection.CalculationProvenance{SourceGeneration: strconv.FormatInt(m.SourceGeneration, 10), ComputedRevision: strconv.FormatInt(m.ComputedRevision, 10), RequestedRevision: strconv.FormatInt(m.RequestedRevision, 10)}
 	if m.BuildID != "" {
 		id, valid := canonicalUUID(m.BuildID)
 		if !valid {
 			return nil, ErrDerivedFailed
 		}
-		out.BuildId = new(openapi_types.UUID(id.Bytes))
+		out.BuildId = new(uuid.UUID(id.Bytes))
 	}
 	if p := m.Proof; p != nil {
 		if !validRetainedMaintenanceProof(*p, m.Scope, m.ComputedRevision, m.RequestedRevision, p.Start, p.End) {
 			return nil, ErrDerivedFailed
 		}
-		out.Compatibility = &api.SloMaintenanceCompatibility{Kind: api.SloMaintenanceCompatibilityKind(p.Kind), ComputedRevision: strconv.FormatInt(p.ComputedRevision, 10), RequestedRevision: strconv.FormatInt(p.RequestedRevision, 10), IndexedThrough: strconv.FormatInt(p.IndexedThrough, 10), Start: p.Start, End: p.End}
+		out.Compatibility = &projection.MaintenanceCompatibility{Kind: string(p.Kind), ComputedRevision: strconv.FormatInt(p.ComputedRevision, 10), RequestedRevision: strconv.FormatInt(p.RequestedRevision, 10), IndexedThrough: strconv.FormatInt(p.IndexedThrough, 10), Start: p.Start, End: p.End}
 		if p.ComparisonID != "" {
 			id, valid := canonicalUUID(p.ComparisonID)
 			if !valid {
 				return nil, ErrDerivedFailed
 			}
-			out.Compatibility.ComparisonId = new(openapi_types.UUID(id.Bytes))
+			out.Compatibility.ComparisonId = new(uuid.UUID(id.Bytes))
 		}
 	}
 	return out, nil
 }
 
-func (batch maintenanceConsumerBatch) provenance(index int) (*api.SloCalculationProvenance, error) {
+func (batch maintenanceConsumerBatch) provenance(index int) (*projection.CalculationProvenance, error) {
 	if len(batch.input.Requests) != 1 || len(batch.result.Masks) != 1 || index < 0 || index >= len(batch.input.Requests[0].Windows) {
 		return nil, ErrDerivedFailed
 	}

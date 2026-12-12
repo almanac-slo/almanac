@@ -5,18 +5,17 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/jackc/pgx/v5"
 )
 
 const sliChartMaxBuckets = 240
 
 type SliMeasurementChart struct {
-	BucketSeconds int                        `json:"bucket_seconds"`
-	Buckets       []api.SliMeasurementBucket `json:"buckets"`
+	BucketSeconds int                               `json:"bucket_seconds"`
+	Buckets       []projection.SliMeasurementBucket `json:"buckets"`
 }
 
 func ReadSliMeasurementChart(ctx context.Context, databaseURL string, runtime *Runtime, proof DatasourceProof, sliID, period string, now func() time.Time) (SliMeasurementChart, error) {
@@ -57,7 +56,7 @@ func ReadSliMeasurementChart(ctx context.Context, databaseURL string, runtime *R
 	end := floorSliBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
 	start := maxTime(end.Add(-(span/cadence)*cadence), ceilSliBoundary(current.Add(-sli.ObservationRetention), cadence), ceilSliBoundary(definition.EffectiveFrom.Time, cadence))
 	width := max(1, (span/cadence+sliChartMaxBuckets-1)/sliChartMaxBuckets) * cadence
-	result := SliMeasurementChart{BucketSeconds: int(width / time.Second), Buckets: []api.SliMeasurementBucket{}}
+	result := SliMeasurementChart{BucketSeconds: int(width / time.Second), Buckets: []projection.SliMeasurementBucket{}}
 	if definition.ActivatedAt.Valid && end.After(start) {
 		rows, err := authTx.q.BucketSliMeasurements(ctx, dbgen.BucketSliMeasurementsParams{
 			SliID: id, MeasurementRevision: definition.MeasurementRevision,
@@ -68,7 +67,7 @@ func ReadSliMeasurementChart(ctx context.Context, databaseURL string, runtime *R
 		}
 		first := end.Add(-((end.Sub(start) + width - 1) / width) * width)
 		for at := first; at.Before(end); at = at.Add(width) {
-			bucket := api.SliMeasurementBucket{Start: maxTime(start, at), End: at.Add(width)}
+			bucket := projection.SliMeasurementBucket{Start: maxTime(start, at), End: at.Add(width)}
 			bucket.Missing = int64(bucket.End.Sub(bucket.Start) / cadence)
 			if len(rows) > 0 && rows[0].BucketStart.Time.Equal(at) {
 				row := rows[0]

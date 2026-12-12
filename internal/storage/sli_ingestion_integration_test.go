@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/datasource"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/sourcesecret"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -428,7 +428,7 @@ USING(sli_id,measurement_revision) WHERE s.sli_id=$1 AND s.measurement_revision=
 		t.Fatal(err)
 	}
 	type evaluationResult struct {
-		value api.SloEvaluation
+		value projection.Evaluation
 		err   error
 	}
 	evaluations := make(chan evaluationResult, 1)

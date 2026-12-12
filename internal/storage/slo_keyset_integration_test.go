@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 )
 
 func TestIntegrationOverviewKeysetPagesLiveRows(t *testing.T) {
@@ -50,10 +50,10 @@ UPDATE public.almanac_slo_current_projections p SET urgency=c.urgency,payload=c.
 	for _, size := range []int{10, 20} {
 		input.Limit, input.Cursor = size, ""
 		got := []string{}
-		var preceding []api.SloOperationalOverviewItem
+		var preceding []projection.OverviewItem
 		for pageIndex := range 3 {
 			page, err := ReadSloOperationalOverview(t.Context(), s.f.databaseURL, input)
-			if err != nil || page.GroupCounts != (api.SloUrgencyCounts{NeedsAttention: 9, Watch: 8, Healthy: 8}) {
+			if err != nil || page.GroupCounts != (projection.UrgencyCounts{NeedsAttention: 9, Watch: 8, Healthy: 8}) {
 				t.Fatalf("size %d page %d: counts=%+v err=%v", size, pageIndex, page.GroupCounts, err)
 			}
 			for _, item := range page.Items {
@@ -125,7 +125,7 @@ UPDATE public.almanac_slo_current_projections p SET urgency=c.urgency,payload=c.
 		if err != nil || page.GroupCounts.NeedsAttention != 8 || page.GroupCounts.Healthy != 9 {
 			t.Fatalf("moving row did not update live counts: %+v %v", page.GroupCounts, err)
 		}
-		seen = seen || slices.ContainsFunc(page.Items, func(item api.SloOperationalOverviewItem) bool { return item.Slo.Id == moved })
+		seen = seen || slices.ContainsFunc(page.Items, func(item projection.OverviewItem) bool { return item.Slo.Id == moved })
 		input.Cursor = page.NextCursor
 		if input.Cursor == "" {
 			break

@@ -1,15 +1,17 @@
 package storage
 
 import (
-	"github.com/dsolsona/almanac/internal/slo"
 	"testing"
 	"time"
+
+	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/dsolsona/almanac/internal/slo"
 )
 
 func TestMaintenancePublicMetadata(t *testing.T) {
 	t.Parallel()
 	mark, input, value := retainedMaintenanceFixture(t)
-	quality := operationalQuality(value)
+	quality := projection.WindowQuality(value)
 	if quality.ExcludedIntervals == nil || *quality.ExcludedIntervals != 10 || string(quality.ExcludedGood) != `"9900.000000000000"` || string(quality.ExcludedTotal) != `"10000.000000000000"` {
 		t.Fatalf("lost excluded population: %+v", quality)
 	}
@@ -33,7 +35,7 @@ func TestMaintenancePublicNoEligibleProvenance(t *testing.T) {
 		t.Fatalf("no-eligible fixture: %+v %v", value, err)
 	}
 	scope := mark.Maintenance.Scope
-	sample := operationalSample(value, window.At.Add(-window.Duration), window.At, "1")
+	sample := projection.WindowSample(value, window.At.Add(-window.Duration), window.At, "1")
 	mark = extremaMark{At: window.At, Good: "0", Total: "0", State: sample.State, Quality: sample.Quality.State, Freshness: sample.Quality.Freshness}
 	in := maintenanceEvaluationInput{SloID: scope.SloID, SliID: scope.SliID, DefinitionRevision: scope.DefinitionRevision, MeasurementRevision: scope.MeasurementRevision, Requests: []maintenanceMaskWindows{{Windows: []slo.WindowInput{window}}}}
 	result := maintenanceEvaluationResult{SourceGeneration: 7, Masks: []maintenanceEvaluatedMask{{Windows: []slo.WindowResult{value}, Unavailable: []string{""}}}}
@@ -75,7 +77,7 @@ func TestMaintenancePublicExcludedSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample := operationalSample(value, input.At.Add(-time.Hour), input.At, "1")
+	sample := projection.WindowSample(value, input.At.Add(-time.Hour), input.At, "1")
 	if sample.State != "excluded" || sample.Quality.State != "excluded" || sample.Burn != nil || sample.Good != nil || sample.Quality.ExcludedIntervals == nil || *sample.Quality.ExcludedIntervals != 60 {
 		t.Fatalf("fully excluded sample became numeric/observed: %+v", sample)
 	}

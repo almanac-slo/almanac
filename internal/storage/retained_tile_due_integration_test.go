@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 )
 
 func TestIntegrationOpenHourDetailKeepsExactValuesWithoutExtrema(t *testing.T) {
@@ -35,7 +35,7 @@ func TestIntegrationOpenHourDetailKeepsExactValuesWithoutExtrema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var last *api.SloOperationalSample
+	var last *projection.Sample
 	for i := range value.BudgetSeries.Samples {
 		if value.BudgetSeries.Samples[i].EvaluationAt.Equal(s.now) {
 			last = &value.BudgetSeries.Samples[i]

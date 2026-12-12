@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/slo"
 )
 
@@ -53,14 +53,14 @@ func checkExtremaSummarySelection(t *testing.T, variant string) {
 		t.Fatal(err)
 	}
 	var summaries []slo.WindowResult
-	var eager []api.SloOperationalSample
+	var eager []projection.Sample
 	for index := range 60 {
 		result, err := sweep.AtSummaryContext(t.Context(), start.Add(time.Duration(index+1)*time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
 		summaries = append(summaries, result)
-		eager = append(eager, operationalSample(result.WithValues(), start, start.Add(time.Hour), "1"))
+		eager = append(eager, projection.WindowSample(result.WithValues(), start, start.Add(time.Hour), "1"))
 	}
 	for _, metric := range []string{"budget", "attainment", "burn"} {
 		want, err := makeExtremaLane(eager, start, start.Add(time.Hour), input.Target, metric)

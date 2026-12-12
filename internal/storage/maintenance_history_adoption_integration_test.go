@@ -4,11 +4,12 @@ package storage
 
 import (
 	"errors"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"testing"
 	"time"
+
+	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestIntegrationMaintenanceHistoryFutureReuse(t *testing.T) {
@@ -60,7 +61,7 @@ func TestIntegrationMaintenanceHistoryTerminalTarget(t *testing.T) {
 			compilerFinish(t, f, build.ID, 10)
 			f.runtime.maintenanceConsumers.Store(&maintenanceConsumerOptions{Windows: maintenanceWindowLimits{MaxSourceHours: 1000, MaxRawRows: 20000, MaxFragments: 20000}, Preparation: maintenancePreparationLimits{MaxRequests: 16, MaxSourceHours: 1000}, MaxRetainedProofs: 960})
 			start, end := f.historyStart, f.historyStart.Add(time.Hour)
-			read := func() api.SloOperationalDetail {
+			read := func() projection.Detail {
 				t.Helper()
 				got, err := ReadSloOperationalDetail(t.Context(), f.f.databaseURL, OperationalDetailInput{Runtime: f.runtime, Proof: f.proof, ID: f.ids[0], At: &f.at, Start: &start, End: &end, BurnWindow: 3600, Now: f.clock})
 				if err != nil {
@@ -114,7 +115,7 @@ func TestIntegrationMaintenanceHistoryEdgeProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, series := range []api.SloOperationalSeries{got.BudgetSeries, got.BurnSeries, got.AttainmentSeries} {
+	for _, series := range []projection.Series{got.BudgetSeries, got.BurnSeries, got.AttainmentSeries} {
 		if len(series.Samples) == 0 {
 			t.Fatalf("missing live-edge %s samples", series.Kind)
 		}
@@ -142,7 +143,7 @@ func TestIntegrationMaintenanceHistoryChangedBucketRecovers(t *testing.T) {
 	compilerFinish(t, f, build.ID, 10)
 	f.runtime.maintenanceConsumers.Store(&maintenanceConsumerOptions{Windows: maintenanceWindowLimits{MaxSourceHours: 1000, MaxRawRows: 20000, MaxFragments: 20000}, Preparation: maintenancePreparationLimits{MaxRequests: 16, MaxSourceHours: 1000}, MaxRetainedProofs: 960})
 	start, end := f.historyStart, f.historyStart.Add(time.Hour)
-	read := func() api.SloOperationalDetail {
+	read := func() projection.Detail {
 		t.Helper()
 		got, err := ReadSloOperationalDetail(t.Context(), f.f.databaseURL, OperationalDetailInput{Runtime: f.runtime, Proof: f.proof, ID: f.ids[0], At: &f.at, Start: &start, End: &end, BurnWindow: 3600, Now: f.clock})
 		if err != nil {

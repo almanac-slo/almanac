@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/dsolsona/almanac/internal/projection"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
@@ -39,8 +39,8 @@ func (lanes extremaLanes) list() [4]*extremaLane {
 	return [4]*extremaLane{lanes.Window, lanes.Attainment, lanes.Burn1h, lanes.Burn6h}
 }
 
-func (lanes extremaLanes) tile(ctx context.Context, input slo.WindowInput, start, end time.Time, revision string) (retainedSloTile, error) {
-	var values [4][]api.SloOperationalSample
+func (lanes extremaLanes) tile(ctx context.Context, input slo.WindowInput, start, end time.Time, revision string) (projection.Tile, error) {
+	var values [4][]projection.Sample
 	for index, lane := range lanes.list() {
 		if lane == nil {
 			continue
@@ -50,13 +50,13 @@ func (lanes extremaLanes) tile(ctx context.Context, input slo.WindowInput, start
 		var err error
 		values[index], err = lane.samples(ctx, base, start, end, revision, [4]string{"budget", "attainment", "burn", "burn"}[index])
 		if err != nil {
-			return retainedSloTile{}, err
+			return projection.Tile{}, err
 		}
 	}
-	return retainedSloTile{Budget: values[0], Attainment: values[1], Burn1h: values[2], Burn6h: values[3]}, nil
+	return projection.Tile{Budget: values[0], Attainment: values[1], Burn1h: values[2], Burn6h: values[3]}, nil
 }
 
-func makeExtremaLanes(values [4][]api.SloOperationalSample, start, end time.Time, target string, cadence time.Duration) (extremaLanes, error) {
+func makeExtremaLanes(values [4][]projection.Sample, start, end time.Time, target string, cadence time.Duration) (extremaLanes, error) {
 	var lanes [4]*extremaLane
 	for index, samples := range values {
 		if index == 2 && time.Hour%cadence != 0 || index == 3 && 6*time.Hour%cadence != 0 {
@@ -73,33 +73,33 @@ func makeExtremaLanes(values [4][]api.SloOperationalSample, start, end time.Time
 }
 
 type extremaMark struct {
-	RetentionStart   time.Time                                 `json:"retention_start,omitzero"`
-	At               time.Time                                 `json:"at"`
-	Labels           []api.SloOperationalSampleRetainedExtrema `json:"labels"`
-	Good             string                                    `json:"good"`
-	Total            string                                    `json:"total"`
-	Observed         int64                                     `json:"observed"`
-	KnownEmpty       int64                                     `json:"known_empty"`
-	ZeroTraffic      int64                                     `json:"zero_traffic"`
-	FirstObservation *time.Time                                `json:"first_observation_at,omitempty"`
-	LastObservation  *time.Time                                `json:"last_observation_at,omitempty"`
-	LatestReceipt    *time.Time                                `json:"latest_receipt_at,omitempty"`
-	State            api.SloOperationalSampleState             `json:"state"`
-	Quality          api.SloOperationalQualityState            `json:"quality"`
-	Freshness        api.SloOperationalQualityFreshness        `json:"freshness"`
-	Maintenance      *retainedMaintenanceInputs                `json:"maintenance,omitempty"`
+	RetentionStart   time.Time                   `json:"retention_start,omitzero"`
+	At               time.Time                   `json:"at"`
+	Labels           []projection.Extremum       `json:"labels"`
+	Good             string                      `json:"good"`
+	Total            string                      `json:"total"`
+	Observed         int64                       `json:"observed"`
+	KnownEmpty       int64                       `json:"known_empty"`
+	ZeroTraffic      int64                       `json:"zero_traffic"`
+	FirstObservation *time.Time                  `json:"first_observation_at,omitempty"`
+	LastObservation  *time.Time                  `json:"last_observation_at,omitempty"`
+	LatestReceipt    *time.Time                  `json:"latest_receipt_at,omitempty"`
+	State            projection.SampleState      `json:"state"`
+	Quality          projection.QualityState     `json:"quality"`
+	Freshness        projection.QualityFreshness `json:"freshness"`
+	Maintenance      *retainedMaintenanceInputs  `json:"maintenance,omitempty"`
 }
 
 type extremaLane struct {
-	Marks     []extremaMark                         `json:"marks"`
-	States    []api.SloDisplayCoverageStates        `json:"states"`
-	Quality   []api.SloDisplayCoverageQualityStates `json:"quality"`
-	Freshness []api.SloDisplayCoverageFreshness     `json:"freshness"`
-	Coarse    bool                                  `json:"coarse,omitzero"`
+	Marks     []extremaMark `json:"marks"`
+	States    []string      `json:"states"`
+	Quality   []string      `json:"quality"`
+	Freshness []string      `json:"freshness"`
+	Coarse    bool          `json:"coarse,omitzero"`
 }
 
-func makeExtremaLane(samples []api.SloOperationalSample, start, end time.Time, target, metric string) (extremaLane, error) {
-	selected, err := reduceRetainedLaneLimit(samples, start, end, target, metric, sloOperationalSeriesLimit)
+func makeExtremaLane(samples []projection.Sample, start, end time.Time, target, metric string) (extremaLane, error) {
+	selected, err := projection.ReduceLaneLimit(samples, start, end, target, metric, sloOperationalSeriesLimit)
 	if err != nil {
 		return extremaLane{}, err
 	}
@@ -107,13 +107,13 @@ func makeExtremaLane(samples []api.SloOperationalSample, start, end time.Time, t
 }
 
 func makeExtremaSummaryLane(values []slo.WindowResult, start, end time.Time, target, metric, revision string) (extremaLane, error) {
-	samples := make([]api.SloOperationalSample, len(values))
+	samples := make([]projection.Sample, len(values))
 	indices := make(map[time.Time]int, len(values))
 	for index, value := range values {
-		samples[index] = operationalSample(value, start, end, revision)
+		samples[index] = projection.WindowSample(value, start, end, revision)
 		indices[value.End] = index
 	}
-	selected, err := reduceRetainedLaneWithKey(samples, start, end, target, sloOperationalSeriesLimit, func(index int, _ api.SloOperationalSample) (*big.Rat, error) {
+	selected, err := projection.ReduceLaneWithKey(samples, start, end, target, sloOperationalSeriesLimit, func(index int, _ projection.Sample) (*big.Rat, error) {
 		burn := values[index].ExactBurn
 		if burn == nil {
 			return nil, nil
@@ -131,15 +131,15 @@ func makeExtremaSummaryLane(values []slo.WindowResult, start, end time.Time, tar
 		return extremaLane{}, err
 	}
 	for index, sample := range selected {
-		formatted := operationalSample(values[indices[sample.EvaluationAt]].WithValues(), start, end, revision)
+		formatted := projection.WindowSample(values[indices[sample.EvaluationAt]].WithValues(), start, end, revision)
 		formatted.RetainedExtrema, formatted.DisplayCoverage = sample.RetainedExtrema, sample.DisplayCoverage
 		selected[index] = formatted
 	}
 	return extremaLaneFromSelected(samples, selected)
 }
 
-func extremaLaneFromSelected(samples, selected []api.SloOperationalSample) (extremaLane, error) {
-	presence, err := retainedDisplayCoverage(samples)
+func extremaLaneFromSelected(samples, selected []projection.Sample) (extremaLane, error) {
+	presence, err := projection.Coverage(samples)
 	if err != nil {
 		return extremaLane{}, err
 	}
@@ -163,11 +163,11 @@ func extremaLaneFromSelected(samples, selected []api.SloOperationalSample) (extr
 	return lane, nil
 }
 
-func (lane extremaLane) samples(ctx context.Context, input slo.WindowInput, start, end time.Time, revision, metric string) ([]api.SloOperationalSample, error) {
+func (lane extremaLane) samples(ctx context.Context, input slo.WindowInput, start, end time.Time, revision, metric string) ([]projection.Sample, error) {
 	if len(lane.Marks) > sloOperationalSeriesLimit {
 		return nil, ErrDerivedFailed
 	}
-	samples := make([]api.SloOperationalSample, 0, len(lane.Marks))
+	samples := make([]projection.Sample, 0, len(lane.Marks))
 	for index, mark := range lane.Marks {
 		if !mark.At.After(start) || mark.At.After(end) ||
 			index > 0 && !lane.Marks[index-1].At.Before(mark.At) {
@@ -177,12 +177,12 @@ func (lane extremaLane) samples(ctx context.Context, input slo.WindowInput, star
 		if err != nil {
 			return nil, err
 		}
-		sample := operationalSample(value, start, end, revision)
+		sample := projection.WindowSample(value, start, end, revision)
 		if metric == "attainment" {
-			sample = operationalAttainmentSample(value, start, end, revision)
+			sample = projection.AttainmentSample(value, start, end, revision)
 		} else if metric == "burn" {
-			burn := burnValue(value, int(input.Duration/time.Second))
-			sample = retainedWindowSample(mark.At, burn.Quality, burn.Performance, revision)
+			burn := projection.Burn(value, int(input.Duration/time.Second))
+			sample = projection.RetainedSample(mark.At, burn.Quality, burn.Performance, revision)
 			sample.BucketStart, sample.BucketEnd = start, end
 		}
 		if sample.State != mark.State || sample.Quality.State != mark.Quality || sample.Quality.Freshness != mark.Freshness {
@@ -201,14 +201,14 @@ func (lane extremaLane) samples(ctx context.Context, input slo.WindowInput, star
 			}
 		}
 		if sample.CalculationProvenance != nil {
-			sample.Quality = maintenancePublicQuality(value, sample.Quality)
+			sample.Quality = projection.WithExclusions(value, sample.Quality)
 		}
 		if lane.Coarse {
-			sample.DisplayCoverage = &api.SloDisplayCoverage{States: lane.States, QualityStates: lane.Quality, Freshness: lane.Freshness}
+			sample.DisplayCoverage = &projection.DisplayCoverage{States: lane.States, QualityStates: lane.Quality, Freshness: lane.Freshness}
 		}
 		samples = append(samples, sample)
 	}
-	if _, err := retainedDisplayCoverage(samples); err != nil {
+	if _, err := projection.Coverage(samples); err != nil {
 		return nil, err
 	}
 	return samples, nil
