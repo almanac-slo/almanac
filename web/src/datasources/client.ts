@@ -16,6 +16,9 @@ export class DatasourceFailure extends Error {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RESPONSE_BYTES = 512 * 1024;
+// Three 63-byte ASCII names, a count and the JSON keys and punctuation.
+const USAGE_BYTES_PER_ROW = 256;
 const MAX_INT64 = '9223372036854775807';
 const messages: Record<string, string> = {
   unauthorized: 'Your session has expired. Check your session and try again.',
@@ -147,7 +150,7 @@ function safeDiagnostic(value: Diagnostic): Diagnostic {
     error_code: value.error_code && Object.hasOwn(descriptions, value.error_code) ? value.error_code : (value.error_code ? 'diagnostic_failed' : null), message };
 }
 
-async function json(response: Response, maxBytes = 512 * 1024): Promise<unknown> {
+async function json(response: Response, maxBytes: number): Promise<unknown> {
   const declared = Number(response.headers.get('Content-Length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new DatasourceFailure('invalid_response', 'The server returned an invalid response.');
   if (!response.body) throw new DatasourceFailure('invalid_response', 'The server returned an invalid response.');
@@ -169,7 +172,7 @@ async function json(response: Response, maxBytes = 512 * 1024): Promise<unknown>
   try { return traceJSON(response, new TextDecoder().decode(bytes)); } catch { throw new DatasourceFailure('invalid_response', 'The server returned an invalid response.'); }
 }
 
-async function request<T>(path: string, init: RequestInit, expected: number, validate: (value: unknown) => value is T, maxBytes = 512 * 1024): Promise<{ value: T; response: Response }> {
+async function request<T>(path: string, init: RequestInit, expected: number, validate: (value: unknown) => value is T, maxBytes = RESPONSE_BYTES): Promise<{ value: T; response: Response }> {
   let response: Response;
   try {
     response = await fetch(path, { ...init, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error' });
@@ -204,9 +207,10 @@ export function createDatasourceClient({ includeUsage = false } = {}) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 200 || cursor.length > 512) throw new DatasourceFailure('invalid_request', 'Pagination options are invalid.');
       const params = new URLSearchParams({ limit: String(limit) });
       if (cursor) params.set('cursor', cursor);
+      const maxBytes = RESPONSE_BYTES + (includeUsage ? limit * USAGE_BYTES_PER_ROW : 0);
       const { value } = await request(`/api/v1/datasources?${params}`, { method: 'GET', signal, headers }, 200,
         (body): body is { items: Datasource[]; next_cursor: string } => object(body) && exactKeys(body, ['items', 'next_cursor']) && Array.isArray(body.items)
-          && body.items.length <= 200 && body.items.every(validDatasource) && typeof body.next_cursor === 'string' && body.next_cursor.length <= 512);
+          && body.items.length <= 200 && body.items.every(validDatasource) && typeof body.next_cursor === 'string' && body.next_cursor.length <= 512, maxBytes);
       return value;
     },
     async get(id: string, signal?: AbortSignal): Promise<{ datasource: Datasource; etag: string }> {
