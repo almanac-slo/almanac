@@ -123,6 +123,7 @@ describe('SLI page', () => {
       return response({ items: [sli()], next_cursor: '' });
     }));
     render(<SlisPage context={editor} />);
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Sort by' }), 'name');
     const row = await screen.findByRole('link', { name: 'Request success' });
     act(() => { history.pushState({}, '', row.getAttribute('href')!); window.dispatchEvent(new PopStateEvent('popstate')); });
     await waitFor(() => expect(signal?.aborted).toBe(false));
@@ -132,6 +133,7 @@ describe('SLI page', () => {
     expect(signal?.aborted).toBe(true);
     await act(async () => { pending.resolve(response(historyPage([]))); });
     expect(await screen.findByDisplayValue('success')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveValue('name');
   });
 
   it('focuses route headings and ignores fragment history', async () => {

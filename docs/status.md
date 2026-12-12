@@ -9,7 +9,7 @@ Authenticated reads and application responsibilities, 2026-12-12.
 Focused PostgreSQL checks reproduced the concurrent session failure before
 the fix and verified one reassignment query per page. The package boundary
 check now covers the agent client. A navigation regression checks that leaving
-SLI details cancels pending history and restores the filtered list.
+SLI details cancels pending history and restores list filters and sorting.
 
 Datasource follow-up, 2026-12-12. Under [plan 0049](plans/0049-application-boundaries.md),
 [PR #174](https://github.com/dsolsona/almanac/pull/174) makes list and detail
