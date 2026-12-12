@@ -107,6 +107,35 @@ describe('SLI page', () => {
     expect(await screen.findByRole('button', { name: 'New SLI' })).toBeVisible();
   });
 
+  it('returns to the filtered list and cancels unfinished detail history', async () => {
+    const list = '/slis?q=success&page_size=10';
+    history.replaceState({}, '', list);
+    const pending = deferredResponse();
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/v1/datasources')) return response({ items: [source()], next_cursor: '' });
+      if (url.includes('/observations')) {
+        signal = init?.signal;
+        return pending.promise;
+      }
+      if (url === `/api/v1/slis/${sliID}`) return response(sli(), 200, { ETag: `"sli:${sliID}:2"` });
+      return response({ items: [sli()], next_cursor: '' });
+    }));
+    render(<SlisPage context={editor} />);
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Sort by' }), 'name');
+    const row = await screen.findByRole('link', { name: 'Request success' });
+    act(() => { history.pushState({}, '', row.getAttribute('href')!); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(signal?.aborted).toBe(false));
+    const back = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'SLIs' });
+    expect(back).toHaveAttribute('href', list);
+    act(() => { history.pushState({}, '', list); window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { pending.resolve(response(historyPage([]))); });
+    expect(await screen.findByDisplayValue('success')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveValue('name');
+  });
+
   it('focuses route headings and ignores fragment history', async () => {
     history.replaceState({}, '', '/slis');
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

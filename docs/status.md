@@ -1,3 +1,16 @@
+Authenticated reads and application responsibilities, 2026-12-12.
+[Plan 0050](plans/0050-read-and-ui-boundaries.md) covers
+[alert snapshot retries](https://github.com/dsolsona/almanac/pull/177),
+[batched reassignment reads](https://github.com/dsolsona/almanac/pull/178),
+[configuration and credential binding](https://github.com/dsolsona/almanac/pull/179),
+[agent client responsibilities](https://github.com/dsolsona/almanac/pull/180),
+[SLI screens](https://github.com/dsolsona/almanac/pull/181) and
+[agent recovery and navigation](https://github.com/dsolsona/almanac/pull/182).
+Focused PostgreSQL checks reproduced the concurrent session failure before
+the fix and verified one reassignment query per page. The package boundary
+check now covers the agent client. A navigation regression checks that leaving
+SLI details cancels pending history and restores list filters and sorting.
+
 Datasource follow-up, 2026-12-12. Under [plan 0049](plans/0049-application-boundaries.md),
 [PR #174](https://github.com/dsolsona/almanac/pull/174) makes list and detail
 reads use one authenticated snapshot. A PostgreSQL regression reproduced mixed
