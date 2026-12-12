@@ -1,11 +1,5 @@
 # Ways of working
 
-Status: active project workflow. On 2026-10-31 the maintainer replaced mandatory
-coordinator/Luna delivery with a single primary agent, normally Sol or Astra.
-Delegation is optional and justified only by useful concurrent progress. This
-supersedes the earlier role restrictions; accepted product contracts and command,
-verification and publication requirements still apply.
-
 ## Ownership and optional delegation
 
 Every task must run in its own git worktree under the repository's ignored
@@ -18,8 +12,7 @@ task changes; leave unrelated files untouched.
 
 The primary agent owns planning, implementation, debugging, tests, review,
 integration and truthful delivery status. It can implement directly without a
-separate maintainer approval. Use the configured Sol/Astra model; documentation
-does not select or switch the runtime model. There is no required subagent model.
+separate maintainer approval. Runtime configuration selects the model.
 
 Delegate a bounded task only when the primary agent has independent useful work
 to do concurrently. For example, a subagent may run a stable candidate's checks
@@ -49,9 +42,6 @@ For delegated work:
   state. After two unsuccessful handoffs across an increment, change the approach;
   keep the failure history even when errors, briefs or checkouts change. The primary
   agent may take over directly. Do not repeat a failing handoff loop.
-
-Historical records may call the primary agent the coordinator and delegated agents
-implementers/workers. Those terms do not require separate agents for new work.
 
 ## Start or resume
 
@@ -146,3 +136,17 @@ Checking PR comments includes validating findings, fixing valid issues, verifyin
 updating the PR and replying in its review threads; explain findings that do not apply.
 During unattended delivery, address feedback only from the maintainer or Greptile.
 Required check failures remain actionable regardless of their source.
+
+### Completing an authorized merge
+
+1. Check the latest head and dependency base of each PR, its stack position
+   and applicable review threads. Resolve actionable feedback before merging.
+2. Verify the required checks passed for each current head. After a fix or
+   dependency update, recheck affected PRs. Distinguish pending or missing
+   results from intentional [CI path exclusions](testing.md). For excluded
+   changes, record the focused verification and explain which jobs skipped.
+3. Merge in dependency order or use GitHub's stack merge. Confirm each PR is
+   merged and the intended changes reached the target branch. For a stack
+   targeting main, verify the complete result on main.
+4. Report what landed, the checks and durations, and any remaining gaps.
+   If a required check is missing or failing, keep the affected merge pending.
