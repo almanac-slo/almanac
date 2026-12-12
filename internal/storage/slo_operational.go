@@ -17,6 +17,7 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/sli"
 	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
@@ -108,47 +109,46 @@ func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, in
 		return api.SloOperationalDetail{}, ErrOperationalRange
 	}
 	id, _ := canonicalUUID(input.ID)
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	if input.Runtime != nil {
 		// The bounded 20-MiB payload must fit each materialization/sort workspace.
-		if _, err := tx.Exec(ctx, "SET LOCAL work_mem = '32MB'"); err != nil {
+		if _, err := authTx.tx.Exec(ctx, "SET LOCAL work_mem = '32MB'"); err != nil {
 			return api.SloOperationalDetail{}, readTransactionError(ctx, "storage: operational read memory setup failed", err)
 		}
 	}
-	row, err := q.GetSlo(ctx, id)
+	row, err := authTx.q.GetSlo(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return api.SloOperationalDetail{}, ErrObjectiveNotFound
 	}
 	if err != nil {
 		return api.SloOperationalDetail{}, readTransactionError(ctx, "storage: operational SLO definition read failed", err)
 	}
-	contextRow, err := q.GetSloOperationalContext(ctx, dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
+	contextRow, err := authTx.q.GetSloOperationalContext(ctx, dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
 	if err != nil {
 		return api.SloOperationalDetail{}, readTransactionError(ctx, "storage: operational SLI context read failed", err)
 	}
 	if contextRow.PollingIntervalSeconds != row.CadenceSeconds || contextRow.MeasurementRevision != row.MeasurementRevision {
 		return api.SloOperationalDetail{}, ErrObjectiveInvalid
 	}
-	input.maintenance, err = captureMaintenanceConsumer(ctx, tx, row, input.Runtime)
+	input.maintenance, err = captureMaintenanceConsumer(ctx, authTx.tx, row, input.Runtime)
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
 	released := false
 	input.releaseSnapshot = func() error {
-		if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return err
 		}
-		closeInitialOwnerConnection(conn)
+		authTx.close()
 		released = true
 		return nil
 	}
 	input.historyPublication = new(retainedHistoryPublication)
-	result, err := loadRetainedSloHistory(ctx, q, row, contextRow, input)
+	result, err := loadRetainedSloHistory(ctx, authTx.q, row, contextRow, input)
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
@@ -157,41 +157,40 @@ func readSloOperationalDetailAttempt(ctx context.Context, databaseURL string, in
 	publication := input.historyPublication != nil && input.historyPublication.generation.SloID.Valid
 	preparation := input.maintenance != nil && len(input.maintenance.preparation) > 0
 	if released || publication || preparation {
-		readStarted := started
+		readStarted := authTx.started
 		if !released {
-			if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+			if err := authTx.commit(ctx); err != nil {
 				return api.SloOperationalDetail{}, err
 			}
-			closeInitialOwnerConnection(conn)
+			authTx.close()
 		}
 		// Recheck authority after assembling the detached snapshot.
-		conn, q, tx, user, installation, session, started, err = beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, "administrator", "editor", "viewer")
+		authTx, err = beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, "administrator", "editor", "viewer")
 		if err != nil {
 			return api.SloOperationalDetail{}, err
 		}
-		defer closeInitialOwnerConnection(conn)
-		defer rollbackTransaction(tx)
-		if started.Before(readStarted) {
+		defer authTx.close()
+		if authTx.started.Before(readStarted) {
 			return api.SloOperationalDetail{}, ErrInvalidSession
 		}
 	}
 	if input.maintenance != nil && (publication || preparation) {
 		if preparation {
-			err = publishMaintenanceConsumerPreparation(ctx, tx, input.maintenance, maintenancePreparationHistorical, input.Now)
+			err = publishMaintenanceConsumerPreparation(ctx, authTx.tx, input.maintenance, maintenancePreparationHistorical, input.Now)
 		} else {
-			err = fenceMaintenanceConsumerSnapshot(ctx, tx, input.maintenance)
+			err = fenceMaintenanceConsumerSnapshot(ctx, authTx.tx, input.maintenance)
 		}
 		if err != nil {
 			return api.SloOperationalDetail{}, err
 		}
 	}
 	if publication {
-		result, err = publishRetainedHistory(input.Runtime.Bind(ctx), q, result, *input.historyPublication)
+		result, err = publishRetainedHistory(input.Runtime.Bind(ctx), authTx.q, result, *input.historyPublication)
 		if err != nil {
 			return api.SloOperationalDetail{}, err
 		}
 	}
-	if err = finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err = authTx.commit(ctx); err != nil {
 		return api.SloOperationalDetail{}, err
 	}
 	return result, nil
@@ -228,49 +227,8 @@ func utcDayStart(value time.Time) time.Time {
 }
 
 func dailyComplianceStatus(result slo.WindowResult, dayEnd, validFrom time.Time, window, cadence time.Duration) (api.SloDailyComplianceDayStatus, string) {
-	if !dayEnd.After(validFrom) || result.Performance == "not_applicable" && result.Expected == 0 {
-		return api.SloDailyComplianceDayStatusNotApplicable, "before_evaluation_validity"
-	}
-	if result.State == "unavailable" {
-		if result.Reason != "" {
-			return api.SloDailyComplianceDayStatusUnknown, result.Reason
-		}
-		return api.SloDailyComplianceDayStatusUnknown, "unavailable"
-	}
-	if result.EligibleStart.After(result.RequestedStart) || result.Expected+result.Excluded != int64(window/cadence) {
-		return api.SloDailyComplianceDayStatusUnknown, "shortened_window"
-	}
-	if result.State == "excluded" {
-		return api.SloDailyComplianceDayStatusUnknown, "excluded"
-	}
-	if result.State == "zero_traffic" {
-		return api.SloDailyComplianceDayStatusUnknown, "zero_traffic"
-	}
-	if result.KnownEmpty > 0 {
-		return api.SloDailyComplianceDayStatusUnknown, "known_empty"
-	}
-	if result.Expired > 0 || result.State == "expired_history" {
-		return api.SloDailyComplianceDayStatusUnknown, "expired_history"
-	}
-	if result.Missing > 0 || result.State == "partial" || result.State == "no_data" {
-		return api.SloDailyComplianceDayStatusUnknown, "incomplete_measurements"
-	}
-	if result.State == "unavailable" || result.Provisional {
-		if result.Reason != "" {
-			return api.SloDailyComplianceDayStatusUnknown, result.Reason
-		}
-		return api.SloDailyComplianceDayStatusUnknown, "unavailable"
-	}
-	if result.Performance == "met" {
-		return api.SloDailyComplianceDayStatusMet, "target_met"
-	}
-	if result.Performance == "violated" {
-		return api.SloDailyComplianceDayStatusViolated, "target_violated"
-	}
-	if result.Reason != "" {
-		return api.SloDailyComplianceDayStatusUnknown, result.Reason
-	}
-	return api.SloDailyComplianceDayStatusUnknown, "performance_unknown"
+	status, reason := result.DailyCompliance(dayEnd, validFrom, window, cadence)
+	return api.SloDailyComplianceDayStatus(status), reason
 }
 
 func bucketBoundaries(start, end time.Time, ticks, buckets int, cadence time.Duration) []time.Time {
@@ -280,21 +238,6 @@ func bucketBoundaries(start, end time.Time, ticks, buckets int, cadence time.Dur
 	}
 	boundaries[len(boundaries)-1] = end
 	return boundaries
-}
-
-func sloRecordDTO(value SloRecord) api.Slo {
-	result := api.Slo{Id: uuid.MustParse(value.ID), Name: value.Name, DisplayName: value.DisplayName, Version: strconv.FormatInt(value.Version, 10),
-		DefinitionRevision: strconv.FormatInt(value.DefinitionRevision, 10), ServiceId: uuid.MustParse(value.ServiceID), ServiceDisplayName: value.ServiceDisplayName,
-		SliId: uuid.MustParse(value.SliID), SliDisplayName: value.SliDisplayName, Target: value.Target, RollingWindowSeconds: value.RollingWindowSeconds,
-		CadenceSeconds: int(value.CadenceSeconds), ActivatedAt: value.ActivatedAt, EvaluationValidFrom: value.EvaluationValidFrom,
-		CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt}
-	if value.HistoricalRequestedBy != nil {
-		result.HistoricalRequestedBy = new(uuid.MustParse(*value.HistoricalRequestedBy))
-	}
-	if value.HistoricalRequestedAt != nil {
-		result.HistoricalRequestedAt = value.HistoricalRequestedAt
-	}
-	return result
 }
 
 func unavailableOperationalSamples(start, end time.Time, cadence time.Duration, revision string, buckets int, reason string) []api.SloOperationalSample {
@@ -366,21 +309,20 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 		}
 		afterID, _ = canonicalUUID(cursor.ID)
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return api.SloOperationalOverviewPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	now := normalizedAgentNow(input.Now)
 	serviceID, urgency := overviewScopeFilters(input)
 	query := pgtype.Text{String: input.Query, Valid: input.Query != ""}
-	totals, err := q.CountSloOverviewGroups(ctx, dbgen.CountSloOverviewGroupsParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(now), ServiceID: serviceID, QueryText: query})
+	totals, err := authTx.q.CountSloOverviewGroups(ctx, dbgen.CountSloOverviewGroupsParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(now), ServiceID: serviceID, QueryText: query})
 	if err != nil {
 		return api.SloOperationalOverviewPage{}, readTransactionError(ctx, "storage: overview counts read failed", err)
 	}
 	counts := api.SloUrgencyCounts{NeedsAttention: totals.NeedsAttention, Watch: totals.Watch, Healthy: totals.Healthy}
-	rows, err := q.ListSloOverviewPage(ctx, dbgen.ListSloOverviewPageParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(now), ServiceID: serviceID, QueryText: query, Urgency: urgency, AfterRank: int32(cursor.Rank), AfterSortName: cursor.Name, AfterID: afterID, Reverse: cursor.Reverse, PageLimit: int32(input.Limit + 1)})
+	rows, err := authTx.q.ListSloOverviewPage(ctx, dbgen.ListSloOverviewPageParams{CalculationVersion: operationalCalculationVersion, Now: timestamp(now), ServiceID: serviceID, QueryText: query, Urgency: urgency, AfterRank: int32(cursor.Rank), AfterSortName: cursor.Name, AfterID: afterID, Reverse: cursor.Reverse, PageLimit: int32(input.Limit + 1)})
 	if err != nil {
 		return api.SloOperationalOverviewPage{}, readTransactionError(ctx, "storage: overview page read failed", err)
 	}
@@ -445,7 +387,7 @@ func readSloOverviewPage(ctx context.Context, databaseURL string, input Operatio
 	if err != nil {
 		return api.SloOperationalOverviewPage{}, errors.New("storage: overview response identifier unavailable")
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return api.SloOperationalOverviewPage{}, err
 	}
 	return api.SloOperationalOverviewPage{SnapshotId: responseID, Items: items, GroupCounts: counts, NextCursor: next, PreviousCursor: previous}, nil
@@ -538,34 +480,9 @@ func unavailableBurn(seconds int, at time.Time, reason string) api.SloBurnValue 
 
 func exhaustionValue(current slo.WindowResult, burn api.SloBurnValue, oneHour *slo.WindowResult) api.SloExhaustionEstimate {
 	assumptions := []api.SloExhaustionEstimateAssumptions{"freezes_current_allowed_budget", "continues_observed_one_hour_bad_event_rate", "rolling_window_expiry_can_change_result", "future_traffic_can_change_result"}
-	result := api.SloExhaustionEstimate{State: "unavailable", CurrentQuality: operationalQuality(current), OneHourQuality: burn.Quality, Assumptions: assumptions}
-	if current.ExactRemaining == nil || oneHour == nil || oneHour.ExactBad == nil || current.State != "complete" || current.Provisional || current.Freshness != "fresh" || current.EligibleStart.After(current.EffectiveStart) || oneHour.State != "complete" || oneHour.Provisional || oneHour.Freshness != "fresh" || oneHour.EligibleStart.After(oneHour.EffectiveStart) {
-		reason := "incomplete_or_stale_inputs"
-		result.Reason = &reason
-		return result
-	}
-	remaining := new(big.Rat).Set(current.ExactRemaining)
-	rate := new(big.Rat).Set(oneHour.ExactBad)
-	remainingText := slo.FormatRational(remaining)
-	result.RemainingEvents = &remainingText
-	rateText := slo.FormatRational(rate)
-	result.BadEventsPerHour = &rateText
-	if remaining.Sign() <= 0 {
-		result.State = "exhausted"
-		zero := "0.000000000000"
-		result.HoursUntilExhaustion = &zero
-		return result
-	}
-	if rate.Sign() == 0 {
-		reason := "zero_bad_event_rate"
-		result.Reason = &reason
-		return result
-	}
-	result.State = "estimated"
-	hours := new(big.Rat).Quo(remaining, rate)
-	hoursText := slo.FormatRational(hours)
-	result.HoursUntilExhaustion = &hoursText
-	return result
+	estimate := current.Exhaustion(oneHour)
+	return api.SloExhaustionEstimate{State: api.SloExhaustionEstimateState(estimate.State), CurrentQuality: operationalQuality(current), OneHourQuality: burn.Quality, Assumptions: assumptions,
+		Reason: estimate.Reason, RemainingEvents: estimate.RemainingEvents, BadEventsPerHour: estimate.BadEventsPerHour, HoursUntilExhaustion: estimate.HoursUntilExhaustion}
 }
 
 func exactBurn(result *slo.WindowResult) *big.Rat {
@@ -799,7 +716,7 @@ func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.
 		Burn1hExact: exactBurn(burn1hResult)})
 	reasons, leading := operationalReasons(urgency.Reasons)
 	if input.currentOnly {
-		return api.SloOperationalDetail{Objective: sloRecordDTO(sloRecord(row)), RequestedAt: requestedAt, EffectiveAt: effectiveAt, CalculationVersion: operationalCalculationVersion,
+		return api.SloOperationalDetail{Objective: sloview.Objective(sloRecord(row)), RequestedAt: requestedAt, EffectiveAt: effectiveAt, CalculationVersion: operationalCalculationVersion,
 			Current: current, Urgency: api.SloOperationalDetailUrgency(urgency.Group), LeadingReason: leading, Reasons: reasons,
 			Burn1h: burn1h, Burn6h: burn6h, Exhaustion: exhaustionValue(currentResult, burn1h, burn1hResult)}, nil
 	}
@@ -842,7 +759,7 @@ func buildSloOperationalDetail(ctx context.Context, q *dbgen.Queries, row dbgen.
 		return api.SloOperationalDetail{}, errors.New("storage: operational evaluation identifier unavailable")
 	}
 	result := api.SloOperationalDetail{RequestedAt: requestedAt, EffectiveAt: effectiveAt, EvaluationId: evaluationID,
-		CalculationVersion: operationalCalculationVersion, SnapshotKind: "current_operational_read", Objective: sloRecordDTO(sloRecord(row)),
+		CalculationVersion: operationalCalculationVersion, SnapshotKind: "current_operational_read", Objective: sloview.Objective(sloRecord(row)),
 		Context: api.SloOperationalContext{SliId: uuid.UUID(contextRow.SliID.Bytes), SliName: contextRow.SliName, SliDisplayName: contextRow.SliDisplayName,
 			DatasourceId: uuid.UUID(contextRow.DatasourceID.Bytes), DatasourceDisplayName: contextRow.DatasourceDisplayName,
 			MeasurementRevision: strconv.FormatInt(contextRow.MeasurementRevision, 10), PollingIntervalSeconds: int(contextRow.PollingIntervalSeconds),

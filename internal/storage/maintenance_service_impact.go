@@ -71,29 +71,28 @@ func PreviewMaintenanceScope(ctx context.Context, databaseURL string, input Main
 	if err != nil {
 		return page, ErrMaintenanceInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now,
+	authTx, err := beginSessionTxWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now,
 		pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return page, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	inventory, err := q.ObserveMaintenanceInventoryRevision(ctx)
+	defer authTx.close()
+	inventory, err := authTx.q.ObserveMaintenanceInventoryRevision(ctx)
 	if err != nil {
 		return page, err
 	}
 	snapshot := maintenanceCursorSnapshot{InventoryRevision: inventory}
 	if cursor.Time.IsZero() {
-		cursor.Time = started
-	} else if cursor.MaintenanceSnapshot == nil || *cursor.MaintenanceSnapshot != snapshot || cursor.Time.After(started) {
+		cursor.Time = authTx.started
+	} else if cursor.MaintenanceSnapshot == nil || *cursor.MaintenanceSnapshot != snapshot || cursor.Time.After(authTx.started) {
 		return page, ErrMaintenanceSnapshotChanged
 	}
 	cursor.MaintenanceSnapshot = &snapshot
-	page, err = readMaintenancePreview(ctx, q, kind, slos, services, limit, cursor)
+	page, err = readMaintenancePreview(ctx, authTx.q, kind, slos, services, limit, cursor)
 	if err != nil {
 		return MaintenanceImpactPage{}, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return MaintenanceImpactPage{}, err
 	}
 	return page, nil
@@ -158,13 +157,12 @@ func ReadMaintenanceImpact(ctx context.Context, databaseURL string, input Mainte
 	if !ok || input.Revision < 0 || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
 		return MaintenanceImpactPage{}, ErrMaintenanceInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now,
+	authTx, err := beginSessionTxWithOptions(ctx, databaseURL, input.Proof.SessionVerifier, input.Now,
 		pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return MaintenanceImpactPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	const cursorKind = "maintenance-impact"
 	limit, cursor, err := validateAgentPage(cursorKind, input.ID, input.Limit, input.Cursor)
 	if err != nil {
@@ -189,12 +187,12 @@ func ReadMaintenanceImpact(ctx context.Context, databaseURL string, input Mainte
 		}
 		revision = cursor.MaintenanceSnapshot.WindowRevision
 	}
-	record, err := readMaintenanceRecord(ctx, q, id, revision)
+	record, err := readMaintenanceRecord(ctx, authTx.q, id, revision)
 	if err != nil {
 		return MaintenanceImpactPage{}, err
 	}
-	at := started
-	superseded, err := q.FindMaintenanceSupersededAt(ctx, dbgen.FindMaintenanceSupersededAtParams{ExclusionID: id, Revision: record.Revision})
+	at := authTx.started
+	superseded, err := authTx.q.FindMaintenanceSupersededAt(ctx, dbgen.FindMaintenanceSupersededAtParams{ExclusionID: id, Revision: record.Revision})
 	if err == nil {
 		if superseded.Time.Before(at) {
 			at = superseded.Time.UTC()
@@ -212,7 +210,7 @@ func ReadMaintenanceImpact(ctx context.Context, databaseURL string, input Mainte
 		}
 		at, afterTime = cursor.SnapshotAt, cursor.Time
 	}
-	inventory, err := q.ObserveMaintenanceInventoryRevision(ctx)
+	inventory, err := authTx.q.ObserveMaintenanceInventoryRevision(ctx)
 	if err != nil {
 		return MaintenanceImpactPage{}, err
 	}
@@ -220,14 +218,14 @@ func ReadMaintenanceImpact(ctx context.Context, databaseURL string, input Mainte
 	snapshot := maintenanceCursorSnapshot{InventoryRevision: inventory, WindowRevision: record.Revision, ProjectionComplete: true, Historical: superseded.Valid, TerminalEmpty: terminalEmpty}
 	ready := true
 	if isServiceMaintenanceScope(record.ScopeKind) && !terminalEmpty {
-		snapshot.ProjectionComplete, err = q.ReadMaintenanceProjectionReady(ctx, dbgen.ReadMaintenanceProjectionReadyParams{ExclusionID: id, Revision: record.Revision})
+		snapshot.ProjectionComplete, err = authTx.q.ReadMaintenanceProjectionReady(ctx, dbgen.ReadMaintenanceProjectionReadyParams{ExclusionID: id, Revision: record.Revision})
 		if err != nil {
 			return MaintenanceImpactPage{}, err
 		}
 		// An older revision can be reconstructed from the membership journal.
 		// Only current impact depends on completion of its membership work.
 		if snapshot.ProjectionComplete && !superseded.Valid {
-			pending, err := q.HasPendingWindowMembership(ctx, dbgen.HasPendingWindowMembershipParams{
+			pending, err := authTx.q.HasPendingWindowMembership(ctx, dbgen.HasPendingWindowMembershipParams{
 				ExclusionID: id, Revision: record.Revision, EndsAt: timestamp(record.End),
 			})
 			if err != nil {
@@ -242,19 +240,19 @@ func ReadMaintenanceImpact(ctx context.Context, databaseURL string, input Mainte
 	}
 
 	if terminalEmpty {
-		if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return MaintenanceImpactPage{}, err
 		}
 		return MaintenanceImpactPage{InventoryAt: at, Ready: true, Items: []MaintenanceImpactMember{}}, nil
 	}
 
-	count, err := q.CountMaintenanceImpactMembers(ctx, dbgen.CountMaintenanceImpactMembersParams{
+	count, err := authTx.q.CountMaintenanceImpactMembers(ctx, dbgen.CountMaintenanceImpactMembersParams{
 		ExclusionID: id, Revision: record.Revision, InventoryAt: timestamp(at),
 	})
 	if err != nil {
 		return MaintenanceImpactPage{}, err
 	}
-	rows, err := q.ListMaintenanceImpactMembers(ctx, dbgen.ListMaintenanceImpactMembersParams{
+	rows, err := authTx.q.ListMaintenanceImpactMembers(ctx, dbgen.ListMaintenanceImpactMembersParams{
 		ExclusionID: id, Revision: record.Revision, InventoryAt: timestamp(at),
 		AfterSlo: uuidOrZero(cursor.ID), AfterTime: timestamp(afterTime), PageLimit: int32(limit + 1),
 	})
@@ -280,7 +278,7 @@ func ReadMaintenanceImpact(ctx context.Context, databaseURL string, input Mainte
 			Start: row.StartsAt.Time.UTC(), End: row.EndsAt.Time.UTC(),
 		})
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return MaintenanceImpactPage{}, err
 	}
 	return page, nil

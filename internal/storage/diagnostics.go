@@ -71,18 +71,17 @@ func ReplayDatasourceConnectionTest(ctx context.Context, databaseURL string, pro
 	if _, valid := canonicalUUID(datasourceID); !valid || version <= 0 || !validPrintableASCII(key, 1, 128) || now == nil || proof.SessionVerifier == ([32]byte{}) {
 		return DiagnosticRecord{}, false, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, started, err := beginDatasourceAdminWrite(ctx, databaseURL, proof.SessionVerifier, now)
+	authTx, err := beginAdminTx(ctx, databaseURL, proof.SessionVerifier, now)
 	if err != nil {
 		return DiagnosticRecord{}, false, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	current := normalizedAgentNow(now)
-	record, found, err := readDatasourceConnectionTestReceipt(ctx, queries, tx, user.ID, key, digestDatasourceConnectionTest(datasourceID, version), current)
+	record, found, err := readDatasourceConnectionTestReceipt(ctx, authTx.q, authTx.tx, authTx.user.ID, key, digestDatasourceConnectionTest(datasourceID, version), current)
 	if err != nil {
 		return DiagnosticRecord{}, false, err
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DiagnosticRecord{}, false, err
 	}
 	record.Replayed = found
@@ -105,22 +104,21 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	if input.Operation == "query_preview" {
 		roles = append(roles, "editor")
 	}
-	conn, queries, tx, user, installation, session, now, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, roles...)
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, roles...)
 	if err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	var diagnosticReceiptDigest [32]byte
 	if savedConnectionTest {
 		diagnosticReceiptDigest = digestDatasourceConnectionTest(input.DatasourceID, input.ExpectedDatasourceVersion)
-		replay, found, replayErr := readDatasourceConnectionTestReceipt(ctx, queries, tx, user.ID, input.IdempotencyKey, diagnosticReceiptDigest, now)
+		replay, found, replayErr := readDatasourceConnectionTestReceipt(ctx, authTx.q, authTx.tx, authTx.user.ID, input.IdempotencyKey, diagnosticReceiptDigest, authTx.started)
 		if replayErr != nil {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, replayErr
 		}
 		if found {
 			replay.Replayed = true
-			if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+			if err := authTx.commit(ctx); err != nil {
 				return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, err
 			}
 			return replay, agentprotocol.DiagnosticRequest{}, nil
@@ -129,7 +127,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	// Serialize admission for this agent before reading runtime readiness or
 	// counting active diagnostics. Different actors have different user/session
 	// locks, so only this shared row lock protects the per-agent capacity bound.
-	agent, err := queries.LockAgentAccessAgent(ctx, agentID)
+	agent, err := authTx.q.LockAgentAccessAgent(ctx, agentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrAgentNotFound
 	}
@@ -139,7 +137,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	if !agent.Enabled {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrAgentConflict
 	}
-	runtime, err := queries.GetAgentRuntimeStatus(ctx, agentID)
+	runtime, err := authTx.q.GetAgentRuntimeStatus(ctx, agentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDiagnosticAgentUnavailable
 	}
@@ -149,7 +147,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	if runtime.Generation != input.AgentGeneration {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDiagnosticAgentUnavailable
 	}
-	status, err := runtimeStatus(runtime, now)
+	status, err := runtimeStatus(runtime, pgtype.Timestamptz{}, authTx.started)
 	if err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: diagnostic capabilities invalid", err)
 	}
@@ -165,7 +163,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	provider, format := input.ConnectionSettings.Provider, input.ConnectionSettings.ConfigurationFormat
 	if input.DatasourceID != "" {
 		sourceID, _ := canonicalUUID(input.DatasourceID)
-		source, sourceErr := queries.GetDatasource(ctx, sourceID)
+		source, sourceErr := authTx.q.GetDatasource(ctx, sourceID)
 		if errors.Is(sourceErr, pgx.ErrNoRows) {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDatasourceNotFound
 		}
@@ -179,18 +177,18 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	}
 	createdAt := input.RequestedAt.UTC().Truncate(time.Microsecond)
 	deadline := createdAt.Add(30 * time.Second)
-	if !now.Before(deadline) {
+	if !authTx.started.Before(deadline) {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDiagnosticAgentUnavailable
 	}
-	if _, err := tx.Exec(ctx, `UPDATE public.almanac_diagnostics SET state='timed_out', updated_at=$2
-		WHERE agent_id=$1 AND state IN ('pending','running') AND deadline_at <= $2`, agentID, timestamp(now)); err != nil {
+	if _, err := authTx.tx.Exec(ctx, `UPDATE public.almanac_diagnostics SET state='timed_out', updated_at=$2
+		WHERE agent_id=$1 AND state IN ('pending','running') AND deadline_at <= $2`, agentID, timestamp(authTx.started)); err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: expired diagnostic cleanup failed", err)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM public.almanac_diagnostics WHERE expires_at <= $1`, timestamp(now)); err != nil {
+	if _, err := authTx.tx.Exec(ctx, `DELETE FROM public.almanac_diagnostics WHERE expires_at <= $1`, timestamp(authTx.started)); err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: expired diagnostic receipt cleanup failed", err)
 	}
 	var activeCount int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.almanac_diagnostics WHERE agent_id=$1 AND state IN ('pending','running')`, agentID).Scan(&activeCount); err != nil {
+	if err := authTx.tx.QueryRow(ctx, `SELECT count(*) FROM public.almanac_diagnostics WHERE agent_id=$1 AND state IN ('pending','running')`, agentID).Scan(&activeCount); err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: diagnostic capacity read failed", err)
 	}
 	if activeCount >= maxActiveDatasourceDiagnostics {
@@ -212,7 +210,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 		if !valid {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDatasourceNotFound
 		}
-		row, readErr := queries.GetDatasource(ctx, id)
+		row, readErr := authTx.q.GetDatasource(ctx, id)
 		if errors.Is(readErr, pgx.ErrNoRows) {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDatasourceNotFound
 		}
@@ -222,7 +220,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 		if row.AgentID != agentID {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrAgentConflict
 		}
-		installationID, loadErr := loadInstallationID(ctx, tx)
+		installationID, loadErr := loadInstallationID(ctx, authTx.tx)
 		if loadErr != nil {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: diagnostic installation lookup failed", loadErr)
 		}
@@ -236,7 +234,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 		if !valid {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDatasourceNotFound
 		}
-		row, readErr := queries.GetDatasource(ctx, id)
+		row, readErr := authTx.q.GetDatasource(ctx, id)
 		if errors.Is(readErr, pgx.ErrNoRows) {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDatasourceNotFound
 		}
@@ -246,7 +244,7 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 		if row.AgentID != agentID || row.Version != input.ExpectedDatasourceVersion {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrDatasourceConflict
 		}
-		installationID, loadErr := loadInstallationID(ctx, tx)
+		installationID, loadErr := loadInstallationID(ctx, authTx.tx)
 		if loadErr != nil {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: diagnostic installation lookup failed", loadErr)
 		}
@@ -269,9 +267,9 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 	if err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, ErrInvalidAgentInput
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO public.almanac_diagnostics
+	_, err = authTx.tx.Exec(ctx, `INSERT INTO public.almanac_diagnostics
 		(id, actor_id, agent_id, datasource_id, session_generation, operation, state, request, created_at, updated_at, deadline_at, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6,'pending',$7::jsonb,$8,$8,$9,$10)`, diagnosticID, user.ID, agentID, datasourceID,
+		VALUES ($1,$2,$3,$4,$5,$6,'pending',$7::jsonb,$8,$8,$9,$10)`, diagnosticID, authTx.user.ID, agentID, datasourceID,
 		input.AgentGeneration, input.Operation, requestJSON, timestamp(createdAt), timestamp(deadline), timestamp(deadline.Add(diagnosticReceiptTTL)))
 	if err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: diagnostic create failed", err)
@@ -283,16 +281,16 @@ func BeginDatasourceDiagnostic(ctx context.Context, databaseURL string, input Be
 		if marshalErr != nil {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, errors.New("storage: diagnostic receipt encoding failed")
 		}
-		if err := queries.InsertDatasourceDiagnosticReceipt(ctx, dbgen.InsertDatasourceDiagnosticReceiptParams{ActorID: user.ID,
+		if err := authTx.q.InsertDatasourceDiagnosticReceipt(ctx, dbgen.InsertDatasourceDiagnosticReceiptParams{ActorID: authTx.user.ID,
 			IdempotencyKey: input.IdempotencyKey, Digest: diagnosticReceiptDigest[:], Result: receiptResult,
-			CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(datasourceCreateReceiptTTL))}); err != nil {
+			CreatedAt: timestamp(authTx.started), ExpiresAt: timestamp(authTx.started.Add(datasourceCreateReceiptTTL))}); err != nil {
 			return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, operationError(ctx, "storage: diagnostic receipt insert failed", err)
 		}
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DiagnosticRecord{}, agentprotocol.DiagnosticRequest{}, err
 	}
-	return DiagnosticRecord{ID: diagnosticID.String(), ActorID: user.ID.String(), AgentID: agentID.String(), DatasourceID: input.DatasourceID,
+	return DiagnosticRecord{ID: diagnosticID.String(), ActorID: authTx.user.ID.String(), AgentID: agentID.String(), DatasourceID: input.DatasourceID,
 		SessionGeneration: input.AgentGeneration, Operation: input.Operation, State: "pending", CreatedAt: createdAt, DeadlineAt: deadline, ExpiresAt: deadline.Add(diagnosticReceiptTTL)}, request, nil
 }
 
@@ -363,14 +361,13 @@ func GetDatasourceDiagnostic(ctx context.Context, databaseURL string, proof Data
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DiagnosticRecord{}, ErrInvalidAgentInput
 	}
-	conn, _, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return DiagnosticRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	record, err := readDiagnostic(ctx, tx, id)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && user.Role != "administrator" && record.ActorID != user.ID.String()) {
+	defer authTx.close()
+	record, err := readDiagnostic(ctx, authTx.tx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && authTx.user.Role != "administrator" && record.ActorID != authTx.user.ID.String()) {
 		return DiagnosticRecord{}, ErrDiagnosticNotFound
 	}
 	if err != nil {
@@ -381,16 +378,16 @@ func GetDatasourceDiagnostic(ctx context.Context, databaseURL string, proof Data
 		return DiagnosticRecord{}, ErrDiagnosticNotFound
 	}
 	if (record.State == "pending" || record.State == "running") && !currentTime.Before(record.DeadlineAt) {
-		record, err = transitionOpenDiagnostic(ctx, tx, record, "timed_out", currentTime)
+		record, err = transitionOpenDiagnostic(ctx, authTx.tx, record, "timed_out", currentTime)
 		if err != nil {
 			return DiagnosticRecord{}, operationError(ctx, "storage: diagnostic timeout update failed", err)
 		}
 		agentUUID, _ := canonicalUUID(record.AgentID)
-		if err := pruneDatasourceDiagnosticReceipts(ctx, tx, agentUUID, currentTime); err != nil {
+		if err := pruneDatasourceDiagnosticReceipts(ctx, authTx.tx, agentUUID, currentTime); err != nil {
 			return DiagnosticRecord{}, operationError(ctx, "storage: diagnostic receipt pruning failed", err)
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DiagnosticRecord{}, err
 	}
 	return record, nil
@@ -401,14 +398,13 @@ func CancelDatasourceDiagnostic(ctx context.Context, databaseURL string, proof D
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DiagnosticRecord{}, ErrInvalidAgentInput
 	}
-	conn, _, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor")
 	if err != nil {
 		return DiagnosticRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	record, err := readDiagnostic(ctx, tx, id)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && user.Role != "administrator" && record.ActorID != user.ID.String()) {
+	defer authTx.close()
+	record, err := readDiagnostic(ctx, authTx.tx, id)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && authTx.user.Role != "administrator" && record.ActorID != authTx.user.ID.String()) {
 		return DiagnosticRecord{}, ErrDiagnosticNotFound
 	}
 	if err != nil {
@@ -423,16 +419,16 @@ func CancelDatasourceDiagnostic(ctx context.Context, databaseURL string, proof D
 		if !currentTime.Before(record.DeadlineAt) {
 			newState = "timed_out"
 		}
-		record, err = transitionOpenDiagnostic(ctx, tx, record, newState, currentTime)
+		record, err = transitionOpenDiagnostic(ctx, authTx.tx, record, newState, currentTime)
 		if err != nil {
 			return DiagnosticRecord{}, operationError(ctx, "storage: diagnostic cancellation update failed", err)
 		}
 		agentUUID, _ := canonicalUUID(record.AgentID)
-		if err := pruneDatasourceDiagnosticReceipts(ctx, tx, agentUUID, currentTime); err != nil {
+		if err := pruneDatasourceDiagnosticReceipts(ctx, authTx.tx, agentUUID, currentTime); err != nil {
 			return DiagnosticRecord{}, operationError(ctx, "storage: diagnostic receipt pruning failed", err)
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return DiagnosticRecord{}, err
 	}
 	return record, nil

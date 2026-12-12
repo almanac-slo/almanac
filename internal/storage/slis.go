@@ -176,17 +176,16 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 	if !valid {
 		return SliRecord{}, ErrSliInvalid
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return SliRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	now := normalizedAgentNow(input.Now)
-	receipt, err := queries.FindSliCreateReceipt(ctx, dbgen.FindSliCreateReceiptParams{ActorID: user.ID, IdempotencyKey: input.IdempotencyKey})
+	receipt, err := authTx.q.FindSliCreateReceipt(ctx, dbgen.FindSliCreateReceiptParams{ActorID: authTx.user.ID, IdempotencyKey: input.IdempotencyKey})
 	if err == nil {
 		if !now.Before(receipt.ExpiresAt.Time) {
-			if err := queries.DeleteExpiredSliCreateReceipt(ctx, dbgen.DeleteExpiredSliCreateReceiptParams{ActorID: user.ID, IdempotencyKey: input.IdempotencyKey, ExpiresAt: timestamp(now)}); err != nil {
+			if err := authTx.q.DeleteExpiredSliCreateReceipt(ctx, dbgen.DeleteExpiredSliCreateReceiptParams{ActorID: authTx.user.ID, IdempotencyKey: input.IdempotencyKey, ExpiresAt: timestamp(now)}); err != nil {
 				return SliRecord{}, operationError(ctx, "storage: expired SLI receipt cleanup failed", err)
 			}
 		} else {
@@ -197,19 +196,19 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 			if json.Unmarshal(receipt.Result, &saved) != nil || saved.Version != 1 || saved.ConfigurationRevision <= 0 || !canonicalUUIDCheck(saved.SliID) {
 				return SliRecord{}, errors.New("storage: invalid SLI create receipt")
 			}
-			row, readErr := queries.GetSli(ctx, uuidToPG(uuid.MustParse(saved.SliID)))
+			row, readErr := authTx.q.GetSli(ctx, uuidToPG(uuid.MustParse(saved.SliID)))
 			if errors.Is(readErr, pgx.ErrNoRows) {
 				return SliRecord{}, errors.New("storage: SLI create receipt target is missing")
 			}
 			if readErr != nil {
 				return SliRecord{}, operationError(ctx, "storage: SLI receipt result read failed", readErr)
 			}
-			record, err := sliRecordFromGet(ctx, queries, row, now)
+			record, err := sliRecordFromGet(ctx, authTx.q, row, now)
 			record.ConfigurationRevision = saved.ConfigurationRevision
 			if err != nil {
 				return SliRecord{}, err
 			}
-			if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+			if err := authTx.commit(ctx); err != nil {
 				return SliRecord{}, err
 			}
 			return record, err
@@ -218,24 +217,24 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 		return SliRecord{}, operationError(ctx, "storage: SLI create receipt lookup failed", err)
 	}
 
-	observedDatasource, err := queries.GetDatasource(ctx, datasourceID)
+	observedDatasource, err := authTx.q.GetDatasource(ctx, datasourceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrDatasourceNotFound
 	}
 	if err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI datasource lookup failed", err)
 	}
-	if _, err := queries.LockAgentAccessAgent(ctx, observedDatasource.AgentID); errors.Is(err, pgx.ErrNoRows) {
+	if _, err := authTx.q.LockAgentAccessAgent(ctx, observedDatasource.AgentID); errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrAgentNotFound
 	} else if err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI agent lock failed", err)
 	}
-	if pending, err := queries.AgentHasPendingReassignments(ctx, observedDatasource.AgentID); err != nil {
+	if pending, err := authTx.q.AgentHasPendingReassignments(ctx, observedDatasource.AgentID); err != nil {
 		return SliRecord{}, err
 	} else if pending {
 		return SliRecord{}, ErrReassignmentPending
 	}
-	lockedDatasource, err := queries.LockDatasource(ctx, datasourceID)
+	lockedDatasource, err := authTx.q.LockDatasource(ctx, datasourceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrDatasourceNotFound
 	}
@@ -245,7 +244,7 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 	if lockedDatasource.AgentID != observedDatasource.AgentID || lockedDatasource.Version != observedDatasource.Version {
 		return SliRecord{}, ErrDatasourceConflict
 	}
-	capability, err := queries.GetDatasourceAgentCapabilities(ctx, lockedDatasource.AgentID)
+	capability, err := authTx.q.GetDatasourceAgentCapabilities(ctx, lockedDatasource.AgentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrAgentNotFound
 	}
@@ -255,10 +254,10 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 	if !capability.Enabled || !datasource.SupportsProviderOperation(decodeCapabilities(capability.Capabilities), lockedDatasource.Provider, lockedDatasource.ConfigurationFormat, "collect") {
 		return SliRecord{}, ErrSliAgentUnavailable
 	}
-	if err := prepareSliPartitions(ctx, tx, now); err != nil {
+	if err := prepareSliPartitions(ctx, authTx.tx, now); err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI partition preparation failed", err)
 	}
-	installationID, err := loadInstallationID(ctx, tx)
+	installationID, err := loadInstallationID(ctx, authTx.tx)
 	if err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI installation lookup failed", err)
 	}
@@ -271,13 +270,13 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 	}
 	cadence := int(lockedDatasource.PollingIntervalSeconds)
 	effectiveFrom := sli.LatestSettledEnd(now, cadence, int(lockedDatasource.SettlingDelaySeconds)).Add(-time.Duration(cadence) * time.Second)
-	if err := queries.InsertSli(ctx, dbgen.InsertSliParams{ID: uuidToPG(id), Name: input.Name, DisplayName: input.DisplayName, CreatedAt: timestamp(now)}); err != nil {
+	if err := authTx.q.InsertSli(ctx, dbgen.InsertSliParams{ID: uuidToPG(id), Name: input.Name, DisplayName: input.DisplayName, CreatedAt: timestamp(now)}); err != nil {
 		if isUniqueViolation(err) {
 			return SliRecord{}, ErrSliConflict
 		}
 		return SliRecord{}, operationError(ctx, "storage: SLI create failed", err)
 	}
-	if err := queries.InsertSliMeasurement(ctx, dbgen.InsertSliMeasurementParams{
+	if err := authTx.q.InsertSliMeasurement(ctx, dbgen.InsertSliMeasurementParams{
 		SliID: uuidToPG(id), DatasourceID: lockedDatasource.ID, AgentID: lockedDatasource.AgentID,
 		MeasurementKind: string(input.MeasurementKind), ComponentMode: string(input.ComponentMode),
 		GoodQuery: input.GoodQuery, TotalQuery: input.TotalQuery,
@@ -285,33 +284,33 @@ func CreateSli(ctx context.Context, databaseURL string, input CreateSliInput) (S
 	}); err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI measurement create failed", err)
 	}
-	configurationRevision, err := advanceAgentConfiguration(ctx, queries, lockedDatasource.AgentID, now)
+	configurationRevision, err := advanceAgentConfiguration(ctx, authTx.q, lockedDatasource.AgentID, now)
 	if err != nil {
 		return SliRecord{}, err
 	}
-	if _, err := buildDatasourceConfigurationSnapshot(ctx, queries, installationID, lockedDatasource.AgentID, configurationRevision, input.Secrets); err != nil {
+	if _, err := buildDatasourceConfigurationSnapshot(ctx, authTx.q, installationID, lockedDatasource.AgentID, configurationRevision, input.Secrets); err != nil {
 		return SliRecord{}, err
 	}
-	if err := queries.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: uuidToPG(id), Action: "sli.created", OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
+	if err := authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: uuidToPG(id), Action: "sli.created", OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI audit failed", err)
 	}
 	receiptResult, err := json.Marshal(sliCreateReceipt{Version: 1, SliID: id.String(), ConfigurationRevision: configurationRevision})
 	if err != nil {
 		return SliRecord{}, errors.New("storage: SLI receipt encoding failed")
 	}
-	if err := queries.InsertSliCreateReceipt(ctx, dbgen.InsertSliCreateReceiptParams{ActorID: user.ID, IdempotencyKey: input.IdempotencyKey, RequestDigest: digest[:], Result: receiptResult, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(sliCreateReceiptTTL))}); err != nil {
+	if err := authTx.q.InsertSliCreateReceipt(ctx, dbgen.InsertSliCreateReceiptParams{ActorID: authTx.user.ID, IdempotencyKey: input.IdempotencyKey, RequestDigest: digest[:], Result: receiptResult, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(sliCreateReceiptTTL))}); err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI create receipt insert failed", err)
 	}
-	row, err := queries.GetSli(ctx, uuidToPG(id))
+	row, err := authTx.q.GetSli(ctx, uuidToPG(id))
 	if err != nil {
 		return SliRecord{}, operationError(ctx, "storage: created SLI read failed", err)
 	}
-	record, err := sliRecordFromGet(ctx, queries, row, now)
+	record, err := sliRecordFromGet(ctx, authTx.q, row, now)
 	record.ConfigurationRevision = configurationRevision
 	if err != nil {
 		return SliRecord{}, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SliRecord{}, err
 	}
 	return record, err
@@ -322,14 +321,13 @@ func UpdateSliMetadata(ctx context.Context, databaseURL string, input UpdateSliM
 	if !valid || input.ExpectedVersion <= 0 || input.Now == nil || input.RequestID == "" || !validSliDisplayName(input.DisplayName) || input.Proof.SessionVerifier == ([32]byte{}) {
 		return SliRecord{}, ErrSliInvalid
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return SliRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	now := normalizedAgentNow(input.Now)
-	current, err := queries.LockSliMetadata(ctx, id)
+	current, err := authTx.q.LockSliMetadata(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrSliNotFound
 	}
@@ -340,25 +338,25 @@ func UpdateSliMetadata(ctx context.Context, databaseURL string, input UpdateSliM
 		return SliRecord{}, ErrSliConflict
 	}
 	if current.DisplayName != input.DisplayName {
-		if _, err := queries.UpdateSliDisplayName(ctx, dbgen.UpdateSliDisplayNameParams{DisplayName: input.DisplayName, UpdatedAt: timestamp(now), ID: id, Version: input.ExpectedVersion}); err != nil {
+		if _, err := authTx.q.UpdateSliDisplayName(ctx, dbgen.UpdateSliDisplayNameParams{DisplayName: input.DisplayName, UpdatedAt: timestamp(now), ID: id, Version: input.ExpectedVersion}); err != nil {
 			return SliRecord{}, operationError(ctx, "storage: SLI metadata update failed", err)
 		}
-		if err := queries.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: id, Action: "sli.metadata.updated", OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
+		if err := authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: id, Action: "sli.metadata.updated", OccurredAt: timestamp(now), RequestID: input.RequestID}); err != nil {
 			return SliRecord{}, operationError(ctx, "storage: SLI metadata audit failed", err)
 		}
 	}
-	row, err := queries.GetSli(ctx, id)
+	row, err := authTx.q.GetSli(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrSliNotFound
 	}
 	if err != nil {
 		return SliRecord{}, operationError(ctx, "storage: updated SLI read failed", err)
 	}
-	record, err := sliRecordFromGet(ctx, queries, row, now)
+	record, err := sliRecordFromGet(ctx, authTx.q, row, now)
 	if err != nil {
 		return SliRecord{}, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SliRecord{}, err
 	}
 	return record, nil
@@ -440,24 +438,23 @@ func GetSli(ctx context.Context, databaseURL string, proof DatasourceProof, sliI
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return SliRecord{}, ErrSliInvalid
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return SliRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	row, err := queries.GetSli(ctx, id)
+	defer authTx.close()
+	row, err := authTx.q.GetSli(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliRecord{}, ErrSliNotFound
 	}
 	if err != nil {
 		return SliRecord{}, operationError(ctx, "storage: SLI read failed", err)
 	}
-	record, err := sliRecordFromGet(ctx, queries, row, normalizedAgentNow(now))
+	record, err := sliRecordFromGet(ctx, authTx.q, row, normalizedAgentNow(now))
 	if err != nil {
 		return SliRecord{}, err
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SliRecord{}, err
 	}
 	return record, nil
@@ -475,14 +472,13 @@ func ListSlis(ctx context.Context, databaseURL string, proof DatasourceProof, li
 	if len(runtimes) == 1 {
 		runtime = runtimes[0]
 	}
-	conn, queries, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, runtime, proof.SessionVerifier, now, pgx.TxOptions{}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, runtime, proof.SessionVerifier, now, pgx.TxOptions{}, "administrator", "editor", "viewer")
 	if err != nil {
 		return SliPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	listNow := normalizedAgentNow(now)
-	rows, err := queries.ListSlis(ctx, dbgen.ListSlisParams{CreatedAt: timestamp(position.Time), CursorID: uuidOrZero(position.ID), LimitCount: int32(bounded + 1),
+	rows, err := authTx.q.ListSlis(ctx, dbgen.ListSlisParams{CreatedAt: timestamp(position.Time), CursorID: uuidOrZero(position.ID), LimitCount: int32(bounded + 1),
 		RetentionCutoff: timestamp(listNow.Add(-sli.ObservationRetention)), ListNow: timestamp(listNow), Query: normalizedQuery, DatasourceFilter: datasourceFilter})
 	if err != nil {
 		return SliPage{}, operationError(ctx, "storage: SLI list failed", err)
@@ -511,7 +507,7 @@ func ListSlis(ctx context.Context, databaseURL string, proof DatasourceProof, li
 			return SliPage{}, err
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SliPage{}, err
 	}
 	return page, nil
@@ -523,13 +519,12 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 	if !valid || err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return SliObservationPage{}, ErrSliInvalid
 	}
-	conn, queries, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
 	if err != nil {
 		return SliObservationPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	definition, err := queries.GetSli(ctx, id)
+	defer authTx.close()
+	definition, err := authTx.q.GetSli(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SliObservationPage{}, ErrSliNotFound
 	} else if err != nil {
@@ -551,7 +546,7 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 		}
 	}
 	if !definition.ActivatedAt.Valid || !upper.After(boundary) {
-		if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return SliObservationPage{}, err
 		}
 		return page, nil
@@ -561,7 +556,7 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 		lower = boundary
 	}
 	page.InspectedStart, page.InspectedEnd = &lower, &upper
-	rows, err := queries.ListSliObservations(ctx, dbgen.ListSliObservationsParams{SliID: id, Column2: timestamp(upper), Limit: int32(bounded), RetentionCutoff: timestamp(cutoff), RangeStart: timestamp(lower)})
+	rows, err := authTx.q.ListSliObservations(ctx, dbgen.ListSliObservationsParams{SliID: id, Column2: timestamp(upper), Limit: int32(bounded), RetentionCutoff: timestamp(cutoff), RangeStart: timestamp(lower)})
 	if err != nil {
 		return SliObservationPage{}, operationError(ctx, "storage: SLI history read failed", err)
 	}
@@ -588,7 +583,7 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 			return SliObservationPage{}, err
 		}
 	}
-	if err := finishAgentRead(ctx, tx, now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return SliObservationPage{}, err
 	}
 	return page, nil
@@ -624,9 +619,8 @@ func sliRecordFromGet(ctx context.Context, queries *dbgen.Queries, row dbgen.Get
 		row.DatasourceID, row.DatasourceVersion, row.AgentID, row.MeasurementKind, row.ComponentMode,
 		row.GoodQuery, row.TotalQuery, row.PollingIntervalSeconds, row.SettlingDelaySeconds,
 		row.EffectiveFrom, row.ActivatedAt, row.CreatedAt, row.UpdatedAt, row.AgentEnabled, row.LastHeartbeatAt,
-		row.RuntimeUpdatedAt, row.CollectionProgress, row.DesiredConfigurationRevision, row.AppliedConfigurationRevision,
-		row.ConfigurationFailureCode, row.IncompatibleAttemptedAt, row.LastAttemptAt,
-		row.NextExpectedExecutionAt, latest, acceptedAt, now), nil
+		row.RuntimeUpdatedAt, row.DesiredConfigurationRevision, row.AppliedConfigurationRevision,
+		row.ConfigurationFailureCode, row.IncompatibleAttemptedAt, latest, acceptedAt, now), nil
 }
 
 func sliRecordFromListRow(ctx context.Context, row dbgen.ListSlisRow, now time.Time) (SliRecord, error) {
@@ -668,9 +662,8 @@ func sliRecordFromListRow(ctx context.Context, row dbgen.ListSlisRow, now time.T
 		row.DatasourceID, row.DatasourceVersion, row.AgentID, row.MeasurementKind, row.ComponentMode,
 		row.GoodQuery, row.TotalQuery, row.PollingIntervalSeconds, row.SettlingDelaySeconds,
 		row.EffectiveFrom, row.ActivatedAt, row.CreatedAt, row.UpdatedAt, row.AgentEnabled, row.LastHeartbeatAt,
-		row.RuntimeUpdatedAt, row.CollectionProgress, row.DesiredConfigurationRevision, row.AppliedConfigurationRevision,
-		row.ConfigurationFailureCode, row.IncompatibleAttemptedAt, row.LastAttemptAt,
-		row.NextExpectedExecutionAt, latest, lastObservation, now)
+		row.RuntimeUpdatedAt, row.DesiredConfigurationRevision, row.AppliedConfigurationRevision,
+		row.ConfigurationFailureCode, row.IncompatibleAttemptedAt, latest, lastObservation, now)
 	datasourceName := row.DatasourceDisplayName
 	record.ListProjection = &SliListProjection{
 		DatasourceDisplayName:        &datasourceName,
@@ -692,15 +685,12 @@ func latestSliAcceptedAt(ctx context.Context, queries *dbgen.Queries, id pgtype.
 func sliRecordFromFields(id pgtype.UUID, name, displayName string, version, measurementRevision int64,
 	datasourceID pgtype.UUID, datasourceVersion int64, agentID pgtype.UUID, measurementKind, componentMode,
 	goodQuery, totalQuery string, cadence, settling int32, effectiveFrom, activatedAt, createdAt, updatedAt pgtype.Timestamptz,
-	agentEnabled bool, lastHeartbeatAt, runtimeUpdatedAt pgtype.Timestamptz, collectionProgress pgtype.Text,
+	agentEnabled bool, lastHeartbeatAt, runtimeUpdatedAt pgtype.Timestamptz,
 	desiredRevision, appliedRevision pgtype.Int8,
-	configurationFailureCode pgtype.Text, incompatibleAt, lastAttemptAt, nextExpectedAt pgtype.Timestamptz,
+	configurationFailureCode pgtype.Text, incompatibleAt pgtype.Timestamptz,
 	latest *SliObservationRecord, lastObservation *time.Time, now time.Time) SliRecord {
-	reachability := sliAgentReachability(agentEnabled, lastHeartbeatAt, runtimeUpdatedAt, incompatibleAt, now)
+	reachability := agentReachability(agentEnabled, lastHeartbeatAt, runtimeUpdatedAt, incompatibleAt, now)
 	progress := "not_started"
-	_ = collectionProgress
-	_ = lastAttemptAt
-	_ = nextExpectedAt
 	if latest != nil {
 		progress = "idle"
 	}
@@ -718,36 +708,12 @@ func sliRecordFromFields(id pgtype.UUID, name, displayName string, version, meas
 	} else if now.Before(effectiveFrom.Time) {
 		activation = "scheduled"
 	}
-	freshness := "unknown"
-	var lastAttempt *time.Time
-	var nextExpected *time.Time
-	phase := sli.DispatchPhase(id.String(), int(cadence))
-	if activatedAt.Valid {
-		if latest == nil {
-			nextExpected = new(now)
-		} else {
-			base := latest.IntervalEnd.Add(time.Duration(int(cadence)+int(settling)) * time.Second)
-			if now.Sub(base) >= time.Duration(cadence)*time.Second {
-				base = base.Add((now.Sub(base) / (time.Duration(cadence) * time.Second)) * time.Duration(cadence) * time.Second)
-			}
-			nextExpected = new(base.Add(phase))
-		}
-	}
+	var lastAttempt, lastEnd *time.Time
+	var outcome sli.OutcomeState
 	if latest != nil {
-		lastAttempt = new(latest.RecordedAt)
-		if latest.Outcome == string(sli.OutcomeObserved) || latest.Outcome == string(sli.OutcomeCompleteEmpty) {
-			freshUntil := latest.IntervalEnd.Add(time.Duration(int(cadence)+int(settling))*time.Second + phase)
-			if !now.After(freshUntil) {
-				freshness = "fresh"
-			} else {
-				freshness = "stale"
-			}
-		} else {
-			freshness = "stale"
-		}
-	} else if activatedAt.Valid && now.After(activatedAt.Time.Add(time.Duration(cadence)*time.Second)) {
-		freshness = "stale"
+		lastAttempt, lastEnd, outcome = &latest.RecordedAt, &latest.IntervalEnd, sli.OutcomeState(latest.Outcome)
 	}
+	freshness, nextExpected := sli.CollectionTiming(id.String(), int(cadence), int(settling), nullableTimestamp(activatedAt), lastEnd, outcome, now)
 	return SliRecord{ID: id.String(), Name: name, DisplayName: displayName, Version: version,
 		MeasurementRevision: measurementRevision, DatasourceID: datasourceID.String(), DatasourceVersion: datasourceVersion,
 		AgentID: agentID.String(), AgentReachability: reachability, CollectionProgress: progress,
@@ -756,26 +722,6 @@ func sliRecordFromFields(id pgtype.UUID, name, displayName string, version, meas
 		ActivationState: activation, Freshness: freshness, LatestObservation: latest,
 		LastAttemptAt: lastAttempt, LastObservationAt: lastObservation,
 		NextExpectedExecutionAt: nextExpected, CreatedAt: createdAt.Time.UTC(), UpdatedAt: updatedAt.Time.UTC()}
-}
-
-func sliAgentReachability(enabled bool, lastHeartbeatAt, runtimeUpdatedAt, incompatibleAt pgtype.Timestamptz, now time.Time) string {
-	if !enabled {
-		return "disabled"
-	}
-	activityAt := nullableTimestamp(lastHeartbeatAt)
-	if activityAt == nil {
-		activityAt = nullableTimestamp(runtimeUpdatedAt)
-	}
-	if incompatibleAt.Valid && (activityAt == nil || incompatibleAt.Time.After(*activityAt)) {
-		return "incompatible"
-	}
-	if activityAt == nil {
-		return "unreported"
-	}
-	if !now.After(activityAt.Add(30 * time.Second)) {
-		return "connected"
-	}
-	return "unreachable"
 }
 
 func sliObservationFromListRow(sliID pgtype.UUID, row dbgen.ListSliObservationsRow) SliObservationRecord {

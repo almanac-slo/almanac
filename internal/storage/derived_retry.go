@@ -27,13 +27,12 @@ func RetrySloPreparation(ctx context.Context, databaseURL string, input RetrySlo
 	if !valid || !jobValid || input.Now == nil || input.RequestID == "" || input.Proof.SessionVerifier == ([32]byte{}) {
 		return ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{}, "administrator", "editor")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{}, "administrator", "editor")
 	if err != nil {
 		return err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	row, err := q.GetSlo(ctx, id)
+	defer authTx.close()
+	row, err := authTx.q.GetSlo(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrObjectiveNotFound
 	} else if err != nil {
@@ -44,14 +43,14 @@ func RetrySloPreparation(ctx context.Context, databaseURL string, input RetrySlo
 	var changed int64
 	if jobID == id {
 		action = "slo.current.retry"
-		changed, err = q.RetryCurrentSloPreparation(ctx, dbgen.RetryCurrentSloPreparationParams{SloID: id, DefinitionRevision: row.DefinitionRevision, MeasurementRevision: row.MeasurementRevision, CalculationVersion: operationalCalculationVersion, Now: now})
+		changed, err = authTx.q.RetryCurrentSloPreparation(ctx, dbgen.RetryCurrentSloPreparationParams{SloID: id, DefinitionRevision: row.DefinitionRevision, MeasurementRevision: row.MeasurementRevision, CalculationVersion: operationalCalculationVersion, Now: now})
 	} else {
-		changed, err = q.RetrySloExtrema(ctx, dbgen.RetrySloExtremaParams{JobID: jobID, SloID: id,
+		changed, err = authTx.q.RetrySloExtrema(ctx, dbgen.RetrySloExtremaParams{JobID: jobID, SloID: id,
 			DefinitionRevision: row.DefinitionRevision, MeasurementRevision: row.MeasurementRevision,
 			CalculationVersion: operationalCalculationVersion, Now: now})
 		if err == nil && changed == 0 {
 			action = "sli.aggregate.retry"
-			changed, err = q.RetrySourceAggregate(ctx, dbgen.RetrySourceAggregateParams{JobID: jobID, SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, Now: now})
+			changed, err = authTx.q.RetrySourceAggregate(ctx, dbgen.RetrySourceAggregateParams{JobID: jobID, SliID: row.SliID, MeasurementRevision: row.MeasurementRevision, Now: now})
 		}
 	}
 	if err != nil {
@@ -60,11 +59,11 @@ func RetrySloPreparation(ctx context.Context, databaseURL string, input RetrySlo
 	if changed != 1 {
 		return ErrObjectiveConflict
 	}
-	if err := q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: user.ID.String(), SubjectID: jobID,
+	if err := authTx.q.InsertAgentAudit(ctx, dbgen.InsertAgentAuditParams{Actor: authTx.user.ID.String(), SubjectID: jobID,
 		Action: action, OccurredAt: now, RequestID: input.RequestID}); err != nil {
 		return err
 	}
-	return finishAgentRead(ctx, tx, input.Now, started, user, installation, session)
+	return authTx.commit(ctx)
 }
 
 func ReadSloPreparation(ctx context.Context, databaseURL string, input CurrentSloInput) (api.SloPreparationPage, error) {
@@ -72,18 +71,17 @@ func ReadSloPreparation(ctx context.Context, databaseURL string, input CurrentSl
 	if !valid || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
 		return api.SloPreparationPage{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return api.SloPreparationPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if _, err := q.GetSlo(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+	defer authTx.close()
+	if _, err := authTx.q.GetSlo(ctx, id); errors.Is(err, pgx.ErrNoRows) {
 		return api.SloPreparationPage{}, ErrObjectiveNotFound
 	} else if err != nil {
 		return api.SloPreparationPage{}, err
 	}
-	rows, err := q.ListSloPreparationJobs(ctx, dbgen.ListSloPreparationJobsParams{SloID: id, CalculationVersion: operationalCalculationVersion, Now: timestamp(normalizedAgentNow(input.Now))})
+	rows, err := authTx.q.ListSloPreparationJobs(ctx, dbgen.ListSloPreparationJobsParams{SloID: id, CalculationVersion: operationalCalculationVersion, Now: timestamp(normalizedAgentNow(input.Now))})
 	if err != nil {
 		return api.SloPreparationPage{}, err
 	}
@@ -91,7 +89,7 @@ func ReadSloPreparation(ctx context.Context, databaseURL string, input CurrentSl
 	for _, row := range rows[:min(len(rows), 100)] {
 		page.Items = append(page.Items, api.SloPreparationJob{Id: row.ID.Bytes, Stage: api.SloPreparationJobStage(row.Stage), State: api.SloPreparationJobState(row.State), Attempts: int(row.Attempts), NextAttemptAt: row.NextAttemptAt.Time, ErrorCode: row.LastError})
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return api.SloPreparationPage{}, err
 	}
 	return page, nil

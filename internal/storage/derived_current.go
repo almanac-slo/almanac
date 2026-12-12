@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
@@ -30,14 +31,13 @@ func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input Current
 	if !valid || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
 		return api.SloCurrentStatus{}, ErrObjectiveInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return api.SloCurrentStatus{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	now := normalizedAgentNow(input.Now)
-	row, err := q.GetPublishedCurrentProjection(ctx, dbgen.GetPublishedCurrentProjectionParams{SloID: id, Now: timestamp(now), CalculationVersion: operationalCalculationVersion})
+	row, err := authTx.q.GetPublishedCurrentProjection(ctx, dbgen.GetPublishedCurrentProjectionParams{SloID: id, Now: timestamp(now), CalculationVersion: operationalCalculationVersion})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return api.SloCurrentStatus{}, ErrObjectiveNotFound
 	}
@@ -49,23 +49,23 @@ func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input Current
 	if row.Current && row.GenerationID.Valid {
 		result, err = publishedCurrentStatus(row)
 		if err != nil {
-			definition, readErr := q.GetSlo(ctx, id)
+			definition, readErr := authTx.q.GetSlo(ctx, id)
 			if readErr != nil {
 				return api.SloCurrentStatus{}, readErr
 			}
 			row.Usable = false
-			result, err = currentStatusDuringPreparation(ctx, q, row, definition, now, ErrDerivedFailed)
+			result, err = currentStatusDuringPreparation(ctx, authTx.q, row, definition, now, ErrDerivedFailed)
 		}
 	} else {
-		definition, readErr := q.GetSlo(ctx, id)
+		definition, readErr := authTx.q.GetSlo(ctx, id)
 		if readErr != nil {
 			return api.SloCurrentStatus{}, readErr
 		}
-		exhausted, readErr := q.CurrentPreparationExhausted(ctx, dbgen.CurrentPreparationExhaustedParams{SloID: id, CalculationVersion: operationalCalculationVersion})
+		exhausted, readErr := authTx.q.CurrentPreparationExhausted(ctx, dbgen.CurrentPreparationExhaustedParams{SloID: id, CalculationVersion: operationalCalculationVersion})
 		if readErr != nil {
 			return api.SloCurrentStatus{}, readErr
 		}
-		failed, readErr := hasFailedSourceAt(ctx, q, definition, now, floorSliBoundary(now, time.Duration(definition.CadenceSeconds)*time.Second))
+		failed, readErr := hasFailedSourceAt(ctx, authTx.q, definition, now, floorSliBoundary(now, time.Duration(definition.CadenceSeconds)*time.Second))
 		if readErr != nil {
 			return api.SloCurrentStatus{}, readErr
 		}
@@ -76,39 +76,38 @@ func ReadCurrentSloStatus(ctx context.Context, databaseURL string, input Current
 			err = ErrDerivedSourceFailed
 		default:
 			// Clock-only changes still use exact bounded reads when available.
-			maintenance, err = captureMaintenanceConsumer(ctx, tx, definition, input.Runtime)
+			maintenance, err = captureMaintenanceConsumer(ctx, authTx.tx, definition, input.Runtime)
 			if err == nil {
-				result, err = readCurrentSloFromAggregates(ctx, q, definition, now, maintenance)
+				result, err = readCurrentSloFromAggregates(ctx, authTx.q, definition, now, maintenance)
 			}
 		}
 		if errors.Is(err, ErrDerivedPending) || errors.Is(err, ErrDerivedFailed) || errors.Is(err, ErrDerivedSourceFailed) {
-			result, err = currentStatusDuringPreparation(ctx, q, row, definition, now, err)
+			result, err = currentStatusDuringPreparation(ctx, authTx.q, row, definition, now, err)
 		}
 	}
 	if err != nil {
 		return api.SloCurrentStatus{}, err
 	}
 	if maintenance != nil && len(maintenance.preparation) > 0 {
-		readStarted := started
-		if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		readStarted := authTx.started
+		if err := authTx.commit(ctx); err != nil {
 			return api.SloCurrentStatus{}, err
 		}
-		closeInitialOwnerConnection(conn)
-		conn, q, tx, user, installation, session, started, err = beginPooledAgentRead(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, "administrator", "editor", "viewer")
+		authTx.close()
+		authTx, err = beginPooledSessionTx(ctx, databaseURL, input.Runtime, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, "administrator", "editor", "viewer")
 		if err != nil {
 			return api.SloCurrentStatus{}, err
 		}
-		defer closeInitialOwnerConnection(conn)
-		defer rollbackTransaction(tx)
-		if started.Before(readStarted) {
+		defer authTx.close()
+		if authTx.started.Before(readStarted) {
 			return api.SloCurrentStatus{}, ErrInvalidSession
 		}
-		if err := publishCurrentMaintenancePreparation(ctx, tx, maintenance, input.Now); err != nil {
+		if err := publishCurrentMaintenancePreparation(ctx, authTx.tx, maintenance, input.Now); err != nil {
 			return api.SloCurrentStatus{}, err
 		}
 	}
 
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return api.SloCurrentStatus{}, err
 	}
 	return result, nil
@@ -216,7 +215,7 @@ func currentStatusDuringPreparation(ctx context.Context, q *dbgen.Queries, row d
 	}
 	// There is no compatible prior evaluation. Return explicit unavailable values
 	// for this read, not values from a different definition or a successful zero.
-	item := unavailableOverviewItem(api.SloOperationalOverviewItem{Slo: sloRecordDTO(sloRecord(definition))}, now, reason)
+	item := unavailableOverviewItem(api.SloOperationalOverviewItem{Slo: sloview.Objective(sloRecord(definition))}, now, reason)
 	generation, err := currentReadGeneration(ctx, q, definition, item.Current.EvaluationAt, now)
 	if err != nil {
 		return api.SloCurrentStatus{}, err

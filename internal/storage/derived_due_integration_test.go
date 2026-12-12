@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -66,7 +67,7 @@ func TestIntegrationLockedExtremaCursorDoesNotBusyPoll(t *testing.T) {
 	before := s.runtime.metrics.queries[DerivedTraffic].count.Load()
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
-	s.runtime.RunHistory(ctx, slog.Default())
+	processing.Run(ctx, func(ctx context.Context) time.Time { return s.runtime.HistoryTurn(ctx, slog.Default(), time.Now) })
 	queries := s.runtime.metrics.queries[DerivedTraffic].count.Load() - before
 	if ctx.Err() != context.DeadlineExceeded || queries < 2 || queries > 4 {
 		t.Fatalf("locked cursor did not back off and cancel: queries=%d err=%v", queries, ctx.Err())

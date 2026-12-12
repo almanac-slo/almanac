@@ -17,6 +17,7 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authhttp"
 	"github.com/dsolsona/almanac/internal/identity"
+	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/google/uuid"
@@ -360,7 +361,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		if isSlo {
 			items := make([]api.Slo, 0, len(page.Slos))
 			for _, item := range page.Slos {
-				items = append(items, sloDTO(item))
+				items = append(items, sloview.Objective(item))
 			}
 			write(w, 200, api.SloPage{Items: items, NextCursor: page.NextCursor})
 		} else {
@@ -415,7 +416,7 @@ func (h *Handler) collection(w http.ResponseWriter, r *http.Request, requestID s
 		if isSlo {
 			w.Header().Set("Location", "/api/v1/slos/"+objective.ID)
 			w.Header().Set("ETag", etag("slo", objective.ID, objective.Version))
-			write(w, 201, sloDTO(objective))
+			write(w, 201, sloview.Objective(objective))
 		} else {
 			w.Header().Set("Location", "/api/v1/services/"+service.ID)
 			w.Header().Set("ETag", etag("service", service.ID, service.Version))
@@ -504,7 +505,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, requestID strin
 	}
 	if isSlo {
 		w.Header().Set("ETag", etag(kind, id, objective.Version))
-		write(w, 200, sloDTO(objective))
+		write(w, 200, sloview.Objective(objective))
 	} else {
 		w.Header().Set("ETag", etag(kind, id, service.Version))
 		write(w, 200, serviceDTO(service))
@@ -558,13 +559,6 @@ func (h *Handler) evaluate(w http.ResponseWriter, r *http.Request, requestID str
 	write(w, 200, result)
 }
 
-func sloDTO(v storage.SloRecord) api.Slo {
-	r := api.Slo{Id: uuid.MustParse(v.ID), Name: v.Name, DisplayName: v.DisplayName, Version: strconv.FormatInt(v.Version, 10), DefinitionRevision: strconv.FormatInt(v.DefinitionRevision, 10), ServiceId: uuid.MustParse(v.ServiceID), ServiceDisplayName: v.ServiceDisplayName, SliId: uuid.MustParse(v.SliID), SliDisplayName: v.SliDisplayName, Target: v.Target, RollingWindowSeconds: v.RollingWindowSeconds, CadenceSeconds: int(v.CadenceSeconds), ActivatedAt: v.ActivatedAt, EvaluationValidFrom: v.EvaluationValidFrom, HistoricalRequestedAt: v.HistoricalRequestedAt, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
-	if v.HistoricalRequestedBy != nil {
-		r.HistoricalRequestedBy = new(uuid.MustParse(*v.HistoricalRequestedBy))
-	}
-	return r
-}
 func pageQuery(q url.Values, isSlo bool) (int, string, string, bool) {
 	limit := 0
 	cursor, filter := "", ""

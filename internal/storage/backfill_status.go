@@ -23,13 +23,12 @@ type BackfillJob struct {
 }
 
 func ListBackfills(ctx context.Context, databaseURL string, proof DatasourceProof, sliID string, clock func() time.Time) ([]BackfillJob, error) {
-	conn, _, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, "administrator", "editor", "viewer")
 	if err != nil {
 		return nil, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	rows, err := tx.Query(ctx, `
+	defer authTx.close()
+	rows, err := authTx.tx.Query(ctx, `
 SELECT j.id, j.requested_start, j.requested_end, j.requested_by IS NULL, count(c.id),
        count(*) FILTER (WHERE c.state='committed' AND NOT c.canonical_conflict),
        count(*) FILTER (WHERE c.state IN ('failed','unavailable') OR (c.state='committed' AND c.canonical_conflict)),
@@ -66,28 +65,27 @@ ORDER BY j.created_at DESC, j.id`, sliID)
 	if err := rows.Err(); err != nil {
 		return nil, operationError(ctx, "storage: read historical jobs", err)
 	}
-	if err := finishAgentRead(ctx, tx, clock, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return nil, err
 	}
 	return jobs, nil
 }
 
 func CancelBackfill(ctx context.Context, databaseURL string, proof DatasourceProof, sliID, jobID string, clock func() time.Time) error {
-	conn, _, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, "administrator", "editor")
 	if err != nil {
 		return err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	var id string
-	if err := tx.QueryRow(ctx, `SELECT id FROM public.almanac_backfill_jobs WHERE sli_id=$1 AND id=$2`, sliID, jobID).Scan(&id); err != nil {
+	if err := authTx.tx.QueryRow(ctx, `SELECT id FROM public.almanac_backfill_jobs WHERE sli_id=$1 AND id=$2`, sliID, jobID).Scan(&id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrSliNotFound
 		}
 		return operationError(ctx, "storage: read historical job", err)
 	}
-	if _, err := tx.Exec(ctx, `SELECT public.almanac_cancel_backfill_job($1,$2)`, id, normalizedAgentNow(clock)); err != nil {
+	if _, err := authTx.tx.Exec(ctx, `SELECT public.almanac_cancel_backfill_job($1,$2)`, id, normalizedAgentNow(clock)); err != nil {
 		return operationError(ctx, "storage: cancel historical job", err)
 	}
-	return finishAgentRead(ctx, tx, clock, started, user, installation, session)
+	return authTx.commit(ctx)
 }

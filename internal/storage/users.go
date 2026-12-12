@@ -85,21 +85,20 @@ func ListUsers(ctx context.Context, databaseURL string, in UserListInput) (UserP
 	if err != nil {
 		return UserPage{}, err
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentRead(ctx, databaseURL, in.Proof.SessionVerifier, in.Now)
+	authTx, err := beginAdminTx(ctx, databaseURL, in.Proof.SessionVerifier, in.Now)
 	if err != nil {
 		return UserPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	total, err := q.CountManagedUsers(ctx, dbgen.CountManagedUsersParams{Search: in.Search, RoleFilter: in.Role, StatusFilter: in.Status})
+	defer authTx.close()
+	total, err := authTx.q.CountManagedUsers(ctx, dbgen.CountManagedUsersParams{Search: in.Search, RoleFilter: in.Role, StatusFilter: in.Status})
 	if err != nil {
 		return UserPage{}, userOperationError(ctx, err)
 	}
-	rows, err := q.ListManagedUsers(ctx, dbgen.ListManagedUsersParams{Search: in.Search, RoleFilter: in.Role, StatusFilter: in.Status, RowLimit: int32(in.Limit + 1), AfterName: cursor.Name, AfterID: uuidOrZero(cursor.ID)})
+	rows, err := authTx.q.ListManagedUsers(ctx, dbgen.ListManagedUsersParams{Search: in.Search, RoleFilter: in.Role, StatusFilter: in.Status, RowLimit: int32(in.Limit + 1), AfterName: cursor.Name, AfterID: uuidOrZero(cursor.ID)})
 	if err != nil {
 		return UserPage{}, userOperationError(ctx, err)
 	}
-	admins, err := q.CountUsableAdmins(ctx)
+	admins, err := authTx.q.CountUsableAdmins(ctx)
 	if err != nil {
 		return UserPage{}, userOperationError(ctx, err)
 	}
@@ -121,7 +120,7 @@ func ListUsers(ctx context.Context, databaseURL string, in UserListInput) (UserP
 	for _, row := range rows {
 		result.Items = append(result.Items, userRecord(row, admins))
 	}
-	if err := finishAgentRead(ctx, tx, in.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return UserPage{}, err
 	}
 	return result, nil
@@ -171,13 +170,12 @@ func getUser(ctx context.Context, databaseURL string, proof DatasourceProof, id 
 	if own {
 		roles = append(roles, "editor", "viewer")
 	}
-	conn, q, tx, actor, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, roles...)
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, clock, roles...)
 	if err != nil {
 		return UserRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	target := actor.ID
+	defer authTx.close()
+	target := authTx.user.ID
 	if !own {
 		var ok bool
 		target, ok = canonicalUUID(id)
@@ -185,18 +183,18 @@ func getUser(ctx context.Context, databaseURL string, proof DatasourceProof, id 
 			return UserRecord{}, ErrUserNotFound
 		}
 	}
-	row, err := q.GetManagedUser(ctx, target)
+	row, err := authTx.q.GetManagedUser(ctx, target)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return UserRecord{}, ErrUserNotFound
 	}
 	if err != nil {
 		return UserRecord{}, userOperationError(ctx, err)
 	}
-	admins, err := q.CountUsableAdmins(ctx)
+	admins, err := authTx.q.CountUsableAdmins(ctx)
 	if err != nil {
 		return UserRecord{}, userOperationError(ctx, err)
 	}
-	if err := finishAgentRead(ctx, tx, clock, started, actor, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return UserRecord{}, err
 	}
 	return userRecord(row, admins), nil

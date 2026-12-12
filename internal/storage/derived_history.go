@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/dsolsona/almanac/internal/sloview"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/jackc/pgx/v5"
@@ -93,17 +94,8 @@ func resolveOperationalBounds(input OperationalDetailInput, cadence time.Duratio
 	return bound, nil
 }
 
-func (r *Runtime) RunHistory(ctx context.Context, logger *slog.Logger) {
-	for ctx.Err() == nil {
-		next := r.runHistoryTurn(ctx, logger, time.Now)
-		if !waitDerived(ctx, next) {
-			return
-		}
-	}
-}
-
-// runHistoryTurn releases all database resources before returning its next wakeup.
-func (r *Runtime) runHistoryTurn(ctx context.Context, logger *slog.Logger, clock func() time.Time) time.Time {
+// HistoryTurn releases all database resources before returning its next wakeup.
+func (r *Runtime) HistoryTurn(ctx context.Context, logger *slog.Logger, clock func() time.Time) time.Time {
 	now := clock().UTC()
 	conn, err := r.Acquire(ctx, DerivedTraffic)
 	if err != nil {
@@ -214,7 +206,7 @@ func loadRetainedSloHistory(ctx context.Context, q *dbgen.Queries, row dbgen.Get
 				input.Runtime.metrics.historyHits.Add(1)
 			}
 			// Display metadata is mutable independently of calculation revisions.
-			result.Objective = sloRecordDTO(sloRecord(row))
+			result.Objective = sloview.Objective(sloRecord(row))
 			result.RequestedAt = bound.requestedAt
 			result.Current.Window.RequestedStart = bound.requestedAt.Add(-time.Duration(row.RollingWindowSeconds) * time.Second)
 			found = true

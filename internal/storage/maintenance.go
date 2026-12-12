@@ -197,22 +197,21 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		return empty, err
 	}
 	digest := sha256.Sum256(raw)
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return empty, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	operation := "maintenance." + op
 	receiptOperation := operation
 	if input.Scoped {
 		receiptOperation = "maintenance.scoped." + op
 	}
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user.ID.String()+":"+receiptOperation+":"+input.IdempotencyKey); err != nil {
+	if _, err := authTx.tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", authTx.user.ID.String()+":"+receiptOperation+":"+input.IdempotencyKey); err != nil {
 		return empty, err
 	}
-	receiptKey := dbgen.FindAgentLifecycleReceiptParams{ActorID: user.ID, Operation: receiptOperation, IdempotencyKey: input.IdempotencyKey}
-	receipt, err := q.FindAgentLifecycleReceipt(ctx, receiptKey)
+	receiptKey := dbgen.FindAgentLifecycleReceiptParams{ActorID: authTx.user.ID, Operation: receiptOperation, IdempotencyKey: input.IdempotencyKey}
+	receipt, err := authTx.q.FindAgentLifecycleReceipt(ctx, receiptKey)
 	now := normalizedAgentNow(input.Now)
 	if err == nil && now.Before(receipt.ExpiresAt.Time) {
 		if !bytes.Equal(receipt.Digest, digest[:]) {
@@ -225,7 +224,7 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		if json.Unmarshal(receipt.Result, &saved) != nil || saved.Version != 1 || saved.Record.ID == "" || saved.Record.Revision < 1 {
 			return empty, errors.New("storage: corrupt maintenance receipt")
 		}
-		if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return empty, err
 		}
 		if saved.Record.ScopeKind == "" {
@@ -237,20 +236,20 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		return empty, err
 	}
 	if err == nil {
-		if _, err := q.DeleteExpiredAgentLifecycleReceipt(ctx, dbgen.DeleteExpiredAgentLifecycleReceiptParams{ActorID: user.ID, Operation: receiptOperation, IdempotencyKey: input.IdempotencyKey, Now: timestamp(now)}); err != nil {
+		if _, err := authTx.q.DeleteExpiredAgentLifecycleReceipt(ctx, dbgen.DeleteExpiredAgentLifecycleReceiptParams{ActorID: authTx.user.ID, Operation: receiptOperation, IdempotencyKey: input.IdempotencyKey, Now: timestamp(now)}); err != nil {
 			return empty, err
 		}
 	}
 	var old MaintenanceRecord
 	if op != "create" {
-		root, err := q.LockMaintenanceIdentity(ctx, id)
+		root, err := authTx.q.LockMaintenanceIdentity(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return empty, ErrMaintenanceNotFound
 		}
 		if err != nil {
 			return empty, err
 		}
-		old, err = readMaintenanceRecord(ctx, q, id, root.CurrentRevision)
+		old, err = readMaintenanceRecord(ctx, authTx.q, id, root.CurrentRevision)
 		if err != nil {
 			return empty, err
 		}
@@ -279,7 +278,7 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 	}
 	for _, value := range affected {
 		sloID, _ := canonicalUUID(value)
-		if _, err := q.LockMaintenanceSlo(ctx, sloID); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := authTx.q.LockMaintenanceSlo(ctx, sloID); errors.Is(err, pgx.ErrNoRows) {
 			return empty, ErrMaintenanceNotFound
 		} else if err != nil {
 			return empty, err
@@ -287,13 +286,13 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 	}
 	for _, value := range affected {
 		sloID, _ := canonicalUUID(value)
-		if _, err := q.LockMaintenanceState(ctx, sloID); err != nil {
+		if _, err := authTx.q.LockMaintenanceState(ctx, sloID); err != nil {
 			return empty, err
 		}
 	}
 	broad := isServiceMaintenanceScope(old.ScopeKind) || isServiceMaintenanceScope(input.ScopeKind)
 	if !broad && op != "create" {
-		broad, err = q.HasServiceMaintenanceProjection(ctx, id)
+		broad, err = authTx.q.HasServiceMaintenanceProjection(ctx, id)
 		if err != nil {
 			return empty, err
 		}
@@ -303,18 +302,18 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 	var historicalCadences []int32
 	var inventoryRevision int64
 	if historical {
-		if err := maintenancePermission(op, user.Role, old, input, now); err != nil {
+		if err := maintenancePermission(op, authTx.user.Role, old, input, now); err != nil {
 			return empty, err
 		}
 		// Inventory history can span the fleet. Inspect it without holding the
 		// singleton and compare the revision before publishing the selector.
-		inventoryRevision, err = q.ObserveServiceMaintenanceAuthority(ctx)
+		inventoryRevision, err = authTx.q.ObserveServiceMaintenanceAuthority(ctx)
 		if err != nil {
 			return empty, err
 		}
 		allServices, services := input.ScopeKind == MaintenanceScopeAllServices, maintenanceSelectorUUIDs(input.ServiceIDs)
 		startsAt, endsAt := timestamp(input.Start), timestamp(input.End)
-		uncertain, err := q.HasUncertainHistoricalServiceMaintenanceGrid(ctx, dbgen.HasUncertainHistoricalServiceMaintenanceGridParams{
+		uncertain, err := authTx.q.HasUncertainHistoricalServiceMaintenanceGrid(ctx, dbgen.HasUncertainHistoricalServiceMaintenanceGridParams{
 			AllServices: allServices, ServiceIds: services, StartsAt: startsAt, EndsAt: endsAt,
 		})
 		if err != nil {
@@ -323,7 +322,7 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		if uncertain {
 			return empty, ErrMaintenanceHistoricalGridUnavailable
 		}
-		historicalCadences, err = q.ListHistoricalServiceMaintenanceCadences(ctx, dbgen.ListHistoricalServiceMaintenanceCadencesParams{
+		historicalCadences, err = authTx.q.ListHistoricalServiceMaintenanceCadences(ctx, dbgen.ListHistoricalServiceMaintenanceCadencesParams{
 			AllServices: allServices, ServiceIds: services, StartsAt: startsAt, EndsAt: endsAt,
 		})
 		if err != nil {
@@ -331,7 +330,7 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		}
 	}
 	if broad {
-		revision, err := q.AdvanceServiceMaintenanceAuthority(ctx)
+		revision, err := authTx.q.AdvanceServiceMaintenanceAuthority(ctx)
 		if err != nil {
 			return empty, err
 		}
@@ -340,51 +339,51 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		}
 	}
 	now = normalizedAgentNow(input.Now)
-	if err := maintenancePermission(op, user.Role, old, input, now); err != nil {
+	if err := maintenancePermission(op, authTx.user.Role, old, input, now); err != nil {
 		return empty, err
 	}
 	if serviceDeclaration && input.Start.Before(now) != historical {
 		return empty, ErrMaintenanceSnapshotChanged
 	}
 	if input.ScopeKind == MaintenanceScopeSlos {
-		if err := validateMaintenanceGrids(ctx, q, input.SloIDs, input.Start, input.End); err != nil {
+		if err := validateMaintenanceGrids(ctx, authTx.q, input.SloIDs, input.Start, input.End); err != nil {
 			return empty, err
 		}
 	} else if op == "create" || op == "edit" || op == "end" {
-		if err := validateServiceMaintenanceSelector(ctx, q, input, op, old.End, now, historicalCadences); err != nil {
+		if err := validateServiceMaintenanceSelector(ctx, authTx.q, input, op, old.End, now, historicalCadences); err != nil {
 			return empty, err
 		}
 	}
 	if op == "create" {
-		if err := q.InsertMaintenanceIdentity(ctx, dbgen.InsertMaintenanceIdentityParams{ID: id, CreatorID: user.ID, CreatedAt: timestamp(now)}); err != nil {
+		if err := authTx.q.InsertMaintenanceIdentity(ctx, dbgen.InsertMaintenanceIdentityParams{ID: id, CreatorID: authTx.user.ID, CreatedAt: timestamp(now)}); err != nil {
 			return empty, err
 		}
-	} else if err := q.AdvanceMaintenanceIdentity(ctx, dbgen.AdvanceMaintenanceIdentityParams{ID: id, CurrentRevision: input.Revision + 1, UpdatedAt: timestamp(now)}); err != nil {
+	} else if err := authTx.q.AdvanceMaintenanceIdentity(ctx, dbgen.AdvanceMaintenanceIdentityParams{ID: id, CurrentRevision: input.Revision + 1, UpdatedAt: timestamp(now)}); err != nil {
 		return empty, err
 	}
 	revision := input.Revision + 1
-	auditID, err := q.InsertMaintenanceAudit(ctx, dbgen.InsertMaintenanceAuditParams{Actor: user.ID.String(), SubjectID: id, Action: operation, OccurredAt: timestamp(now), RequestID: input.RequestID})
+	auditID, err := authTx.q.InsertMaintenanceAudit(ctx, dbgen.InsertMaintenanceAuditParams{Actor: authTx.user.ID.String(), SubjectID: id, Action: operation, OccurredAt: timestamp(now), RequestID: input.RequestID})
 	if err != nil {
 		return empty, err
 	}
 	tombstone := op == "cancel" || op == "withdraw"
-	if err := q.InsertMaintenanceRevision(ctx, dbgen.InsertMaintenanceRevisionParams{ExclusionID: id, Revision: revision, Title: input.Title, Reason: input.Reason, StartsAt: timestamp(input.Start), EndsAt: timestamp(input.End), Operation: op, Tombstone: tombstone, ActorID: user.ID, RecordedAt: timestamp(now), RequestID: input.RequestID, AuditID: auditID, ScopeKind: string(input.ScopeKind)}); err != nil {
+	if err := authTx.q.InsertMaintenanceRevision(ctx, dbgen.InsertMaintenanceRevisionParams{ExclusionID: id, Revision: revision, Title: input.Title, Reason: input.Reason, StartsAt: timestamp(input.Start), EndsAt: timestamp(input.End), Operation: op, Tombstone: tombstone, ActorID: authTx.user.ID, RecordedAt: timestamp(now), RequestID: input.RequestID, AuditID: auditID, ScopeKind: string(input.ScopeKind)}); err != nil {
 		return empty, err
 	}
 	for _, value := range input.SloIDs {
 		sloID, _ := canonicalUUID(value)
-		if err := q.InsertMaintenanceScope(ctx, dbgen.InsertMaintenanceScopeParams{ExclusionID: id, Revision: revision, SloID: sloID}); err != nil {
+		if err := authTx.q.InsertMaintenanceScope(ctx, dbgen.InsertMaintenanceScopeParams{ExclusionID: id, Revision: revision, SloID: sloID}); err != nil {
 			return empty, err
 		}
 	}
 	for _, serviceID := range input.ServiceIDs {
 		serviceID, _ := canonicalUUID(serviceID)
-		if err := q.InsertMaintenanceServiceSelector(ctx, dbgen.InsertMaintenanceServiceSelectorParams{ExclusionID: id, Revision: revision, ServiceID: serviceID}); err != nil {
+		if err := authTx.q.InsertMaintenanceServiceSelector(ctx, dbgen.InsertMaintenanceServiceSelectorParams{ExclusionID: id, Revision: revision, ServiceID: serviceID}); err != nil {
 			return empty, err
 		}
 	}
 	if broad {
-		if err := q.EnqueueServiceMaintenanceProjection(ctx, dbgen.EnqueueServiceMaintenanceProjectionParams{ExclusionID: id, DesiredRevision: revision}); err != nil {
+		if err := authTx.q.EnqueueServiceMaintenanceProjection(ctx, dbgen.EnqueueServiceMaintenanceProjectionParams{ExclusionID: id, DesiredRevision: revision}); err != nil {
 			return empty, err
 		}
 	}
@@ -393,11 +392,11 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 		wasIncluded := slices.Contains(old.SloIDs, value) && !old.Tombstone
 		included := slices.Contains(input.SloIDs, value) && !tombstone
 		changed := wasIncluded != included || (included && (!old.Start.Equal(input.Start) || !old.End.Equal(input.End)))
-		state, err := q.AdvanceMaintenanceState(ctx, dbgen.AdvanceMaintenanceStateParams{SloID: sloID, ChangedAt: timestamp(now)})
+		state, err := authTx.q.AdvanceMaintenanceState(ctx, dbgen.AdvanceMaintenanceStateParams{SloID: sloID, ChangedAt: timestamp(now)})
 		if err != nil {
 			return empty, err
 		}
-		if err := q.InsertMaintenanceChange(ctx, dbgen.InsertMaintenanceChangeParams{SloID: sloID, Revision: state, ExclusionID: id, ExclusionRevision: revision, Included: included, CoverageChanged: changed, RecordedAt: timestamp(now)}); err != nil {
+		if err := authTx.q.InsertMaintenanceChange(ctx, dbgen.InsertMaintenanceChangeParams{SloID: sloID, Revision: state, ExclusionID: id, ExclusionRevision: revision, Included: included, CoverageChanged: changed, RecordedAt: timestamp(now)}); err != nil {
 			return empty, err
 		}
 		var start, end pgtype.Timestamptz
@@ -416,11 +415,11 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 			}
 			start, end = timestamp(a), timestamp(b)
 		}
-		if err := q.EnqueueMaintenanceWork(ctx, dbgen.EnqueueMaintenanceWorkParams{SloID: sloID, DesiredRevision: state, AffectedStart: start, AffectedEnd: end, NextAttemptAt: timestamp(now)}); err != nil {
+		if err := authTx.q.EnqueueMaintenanceWork(ctx, dbgen.EnqueueMaintenanceWorkParams{SloID: sloID, DesiredRevision: state, AffectedStart: start, AffectedEnd: end, NextAttemptAt: timestamp(now)}); err != nil {
 			return empty, err
 		}
 	}
-	result, err := readMaintenanceRecord(ctx, q, id, revision)
+	result, err := readMaintenanceRecord(ctx, authTx.q, id, revision)
 	if err != nil {
 		return empty, err
 	}
@@ -431,14 +430,14 @@ func mutateMaintenance(ctx context.Context, databaseURL string, input CreateMain
 	if err != nil {
 		return empty, err
 	}
-	if err := q.InsertAgentLifecycleReceipt(ctx, dbgen.InsertAgentLifecycleReceiptParams{ActorID: user.ID, Operation: receiptOperation, IdempotencyKey: input.IdempotencyKey, Digest: digest[:], Result: saved, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(24 * time.Hour))}); err != nil {
+	if err := authTx.q.InsertAgentLifecycleReceipt(ctx, dbgen.InsertAgentLifecycleReceiptParams{ActorID: authTx.user.ID, Operation: receiptOperation, IdempotencyKey: input.IdempotencyKey, Digest: digest[:], Result: saved, CreatedAt: timestamp(now), ExpiresAt: timestamp(now.Add(24 * time.Hour))}); err != nil {
 		return empty, err
 	}
 	ended := normalizedAgentNow(input.Now)
-	if err := maintenancePermission(op, user.Role, old, input, ended); err != nil {
+	if err := maintenancePermission(op, authTx.user.Role, old, input, ended); err != nil {
 		return empty, err
 	}
-	if err := finishAgentRead(ctx, tx, func() time.Time { return ended }, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return empty, err
 	}
 	return result, nil
@@ -567,20 +566,19 @@ func ReadMaintenance(ctx context.Context, databaseURL string, input ReadMaintena
 	if !ok || input.Revision < 0 || input.Now == nil || input.Proof.SessionVerifier == ([32]byte{}) {
 		return MaintenanceRecord{}, ErrMaintenanceInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
 	if err != nil {
 		return MaintenanceRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	result, err := readMaintenanceRecord(ctx, q, id, input.Revision)
+	defer authTx.close()
+	result, err := readMaintenanceRecord(ctx, authTx.q, id, input.Revision)
 	if err != nil {
 		return MaintenanceRecord{}, err
 	}
 	if !input.Scoped && result.ScopeKind != MaintenanceScopeSlos {
 		return MaintenanceRecord{}, ErrMaintenanceNotFound
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return MaintenanceRecord{}, err
 	}
 	return result, nil
@@ -599,17 +597,16 @@ func ListMaintenance(ctx context.Context, databaseURL string, input ListMaintena
 	if err != nil {
 		return page, ErrMaintenanceInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
 	if err != nil {
 		return page, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
+	defer authTx.close()
 	after := timestamp(cursor.Time)
 	if cursor.Time.IsZero() {
 		after = timestamp(time.Unix(0, 0))
 	}
-	rows, err := q.ListMaintenanceIdentities(ctx, dbgen.ListMaintenanceIdentitiesParams{AfterTime: after, AfterID: uuidOrZero(cursor.ID), PageLimit: int32(limit + 1), Scoped: input.Scoped})
+	rows, err := authTx.q.ListMaintenanceIdentities(ctx, dbgen.ListMaintenanceIdentitiesParams{AfterTime: after, AfterID: uuidOrZero(cursor.ID), PageLimit: int32(limit + 1), Scoped: input.Scoped})
 	if err != nil {
 		return page, err
 	}
@@ -623,13 +620,13 @@ func ListMaintenance(ctx context.Context, databaseURL string, input ListMaintena
 	}
 	page.Items = make([]MaintenanceRecord, 0, len(rows))
 	for _, row := range rows {
-		record, err := readMaintenanceRecord(ctx, q, row.ID, row.Revision)
+		record, err := readMaintenanceRecord(ctx, authTx.q, row.ID, row.Revision)
 		if err != nil {
 			return MaintenancePage{}, err
 		}
 		page.Items = append(page.Items, record)
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return MaintenancePage{}, err
 	}
 	return page, nil

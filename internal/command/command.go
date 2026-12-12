@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/dsolsona/almanac/internal/authhttp"
 	"github.com/dsolsona/almanac/internal/backendhttp"
 	"github.com/dsolsona/almanac/internal/config"
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"github.com/dsolsona/almanac/internal/uihttp"
@@ -320,26 +322,17 @@ func serveBackend(parent context.Context, cfg config.Config, stderr io.Writer) (
 		return 1
 	}
 	defer metrics.close()
-	derivedDone := make(chan struct{})
-	currentDone := make(chan struct{})
-	maintenanceDone := make(chan struct{})
-	go func() {
-		defer close(derivedDone)
-		storageRuntime.RunDerived(lifeCtx, logger)
-	}()
-	go func() {
-		defer close(currentDone)
-		storageRuntime.RunHistory(lifeCtx, logger)
-	}()
-	go func() {
-		defer close(maintenanceDone)
-		storageRuntime.RunDerivedMaintenance(lifeCtx, logger)
-	}()
+	var workers sync.WaitGroup
+	for _, turn := range []func(context.Context) time.Time{
+		storageRuntime.DerivedWork(logger, time.Now),
+		func(ctx context.Context) time.Time { return storageRuntime.HistoryTurn(ctx, logger, time.Now) },
+		storageRuntime.MaintenanceWork(logger, time.Now),
+	} {
+		workers.Go(func() { processing.Run(lifeCtx, turn) })
+	}
 	defer func() {
 		cancelLife(context.Canceled)
-		<-derivedDone
-		<-currentDone
-		<-maintenanceDone
+		workers.Wait()
 	}()
 	server.RegisterOnShutdown(func() {
 		logger.Info("component draining", "component", "backend")

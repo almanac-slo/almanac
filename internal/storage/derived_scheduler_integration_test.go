@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/storage/dbgen"
 )
 
@@ -194,9 +195,10 @@ func TestIntegrationDerivedSchedulerEmptyTurnReleasesConnectionAndCancels(t *tes
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if waitDerived(ctx, time.Now().Add(time.Hour)) {
-		t.Fatal("idle wait ignored cancellation")
-	}
+	processing.Run(ctx, func(context.Context) time.Time {
+		t.Fatal("cancelled scheduler started a turn")
+		return time.Time{}
+	})
 }
 
 func TestIntegrationDerivedSchedulerNewRevisionIgnoresOldFailureBackoff(t *testing.T) {

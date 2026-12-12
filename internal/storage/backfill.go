@@ -51,13 +51,12 @@ func RequestBackfill(ctx context.Context, databaseURL string, input BackfillRequ
 		(!input.IncludeEarlierHistory && input.EarlierHistoryContext != "") {
 		return BackfillAdmission{}, ErrSliInvalid
 	}
-	conn, _, tx, user, installation, session, started, err := beginAgentReadWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
 	if err != nil {
 		return BackfillAdmission{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if (user.Role == "viewer" && (!input.Preview || input.IncludeEarlierHistory)) || (input.RetryExhausted && user.Role != "administrator") {
+	defer authTx.close()
+	if (authTx.user.Role == "viewer" && (!input.Preview || input.IncludeEarlierHistory)) || (input.RetryExhausted && authTx.user.Role != "administrator") {
 		return BackfillAdmission{}, ErrAgentForbidden
 	}
 
@@ -76,7 +75,7 @@ FROM public.almanac_slis s
 JOIN public.almanac_sli_measurements m ON m.sli_id=s.id AND m.revision=s.measurement_revision
 JOIN public.almanac_datasources d ON d.id=m.datasource_id
 WHERE s.id=$1`
-	err = tx.QueryRow(ctx, measurementQuery, sliID).Scan(&revision, &validFrom, &active, &cadenceSeconds, &delaySeconds, &agentID, &provider, &retentionDays, &sourceVersion, &datasourceID, &canBackfill)
+	err = authTx.tx.QueryRow(ctx, measurementQuery, sliID).Scan(&revision, &validFrom, &active, &cadenceSeconds, &delaySeconds, &agentID, &provider, &retentionDays, &sourceVersion, &datasourceID, &canBackfill)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BackfillAdmission{}, ErrSliNotFound
 	}
@@ -85,12 +84,12 @@ WHERE s.id=$1`
 	}
 
 	if !input.Preview {
-		admission, err := readBackfillReceipt(ctx, tx, sliID, user.ID, input)
+		admission, err := readBackfillReceipt(ctx, authTx.tx, sliID, authTx.user.ID, input)
 		if err != nil {
 			return BackfillAdmission{}, err
 		}
 		if admission.ID != "" {
-			return admission, finishAgentRead(ctx, tx, input.Now, started, user, installation, session)
+			return admission, authTx.commit(ctx)
 		}
 	}
 	if provider != "prometheus" {
@@ -125,12 +124,12 @@ WHERE s.id=$1`
 		}
 		expectedStart = start
 	}
-	plan, eligible, err := planBackfillGaps(ctx, tx, sliID.String(), revision, start, end, expectedStart, recoveryStart, cadenceSeconds, retentionDays, input.RetryExhausted)
+	plan, eligible, err := planBackfillGaps(ctx, authTx.tx, sliID.String(), revision, start, end, expectedStart, recoveryStart, cadenceSeconds, retentionDays, input.RetryExhausted)
 	if err != nil {
 		return BackfillAdmission{}, operationError(ctx, "storage: plan historical gaps", err)
 	}
 	if input.Preview {
-		if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+		if err := authTx.commit(ctx); err != nil {
 			return BackfillAdmission{}, err
 		}
 		return BackfillAdmission{Start: start, End: end, ChunkCount: plan.Chunks, Plan: &plan, EarlierHistoryFrom: earlierFrom, EarlierHistoryUntil: earlierUntil, EarlierHistoryContext: earlierContext}, nil
@@ -139,7 +138,7 @@ WHERE s.id=$1`
 	// Check the authority and selected ranges again before admitting work.
 	var lockedRevision, lockedSource int64
 	var lockedValidity time.Time
-	err = tx.QueryRow(ctx, `
+	err = authTx.tx.QueryRow(ctx, `
 SELECT m.revision,m.effective_from,d.historical_configuration_version
 FROM public.almanac_slis s
 JOIN public.almanac_sli_measurements m ON m.sli_id=s.id AND m.revision=s.measurement_revision
@@ -152,12 +151,12 @@ FOR NO KEY UPDATE OF m FOR UPDATE OF s,d`, sliID).Scan(&lockedRevision, &lockedV
 	if err != nil {
 		return BackfillAdmission{}, operationError(ctx, "storage: lock historical measurement", err)
 	}
-	admission, err := readBackfillReceipt(ctx, tx, sliID, user.ID, input)
+	admission, err := readBackfillReceipt(ctx, authTx.tx, sliID, authTx.user.ID, input)
 	if err != nil {
 		return BackfillAdmission{}, err
 	}
 	if admission.ID != "" {
-		return admission, finishAgentRead(ctx, tx, input.Now, started, user, installation, session)
+		return admission, authTx.commit(ctx)
 	}
 	if lockedRevision != revision || lockedSource != sourceVersion || !lockedValidity.Equal(validFrom) {
 		return BackfillAdmission{}, ErrBackfillOverlap
@@ -165,21 +164,21 @@ FOR NO KEY UPDATE OF m FOR UPDATE OF s,d`, sliID).Scan(&lockedRevision, &lockedV
 	if len(eligible) == 0 {
 		return BackfillAdmission{}, ErrBackfillNoGaps
 	}
-	if err := validateBackfillAdmission(ctx, tx, sliID, revision, sourceVersion, input.RetryExhausted, eligible); err != nil {
+	if err := validateBackfillAdmission(ctx, authTx.tx, sliID, revision, sourceVersion, input.RetryExhausted, eligible); err != nil {
 		return BackfillAdmission{}, err
 	}
-	admission, err = insertBackfillJob(ctx, tx, sliID.String(), revision, agentID, start, end, now, cadenceSeconds, input.RequestKey, user.ID, input.RetryExhausted, eligible...)
+	admission, err = insertBackfillJob(ctx, authTx.tx, sliID.String(), revision, agentID, start, end, now, cadenceSeconds, input.RequestKey, authTx.user.ID, input.RetryExhausted, eligible...)
 	if err != nil {
 		return BackfillAdmission{}, err
 	}
 	if input.IncludeEarlierHistory {
-		if _, err := tx.Exec(ctx, `
+		if _, err := authTx.tx.Exec(ctx, `
 UPDATE public.almanac_sli_measurements
 SET initial_live_from=coalesce(initial_live_from,effective_from), effective_from=$3
 WHERE sli_id=$1 AND revision=$2`, sliID, revision, earlierFrom); err != nil {
 			return BackfillAdmission{}, operationError(ctx, "storage: extend initial measurement history", err)
 		}
-		if _, err := tx.Exec(ctx, `
+		if _, err := authTx.tx.Exec(ctx, `
 UPDATE public.almanac_backfill_jobs
 SET earlier_history_from=$2, previous_valid_from=$3, earlier_history_context=$4
 WHERE id=$1`, admission.ID, earlierFrom, validFrom, earlierContext); err != nil {
@@ -189,7 +188,7 @@ WHERE id=$1`, admission.ID, earlierFrom, validFrom, earlierContext); err != nil 
 		admission.EarlierHistoryUntil = earlierUntil
 		admission.EarlierHistoryContext = earlierContext
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return BackfillAdmission{}, err
 	}
 	return admission, nil

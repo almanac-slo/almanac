@@ -36,6 +36,33 @@ func DispatchPhase(id string, cadenceSeconds int) time.Duration {
 	return time.Duration(binary.BigEndian.Uint64(digest[:8])%(uint64(cadenceSeconds)*1_000_000)) * time.Microsecond
 }
 
+// CollectionTiming uses only this SLI's observation, never another assignment's heartbeat.
+func CollectionTiming(id string, cadenceSeconds, settlingSeconds int, activated, lastEnd *time.Time, outcome OutcomeState, now time.Time) (string, *time.Time) {
+	cadence := time.Duration(cadenceSeconds) * time.Second
+	if lastEnd == nil {
+		if activated == nil {
+			return "unknown", nil
+		}
+		if now.After(activated.Add(cadence)) {
+			return "stale", &now
+		}
+		return "unknown", &now
+	}
+	base := lastEnd.Add(cadence + time.Duration(settlingSeconds)*time.Second)
+	phase := DispatchPhase(id, cadenceSeconds)
+	freshness := "stale"
+	if (outcome == OutcomeObserved || outcome == OutcomeCompleteEmpty) && !now.After(base.Add(phase)) {
+		freshness = "fresh"
+	}
+	if activated == nil {
+		return freshness, nil
+	}
+	if elapsed := now.Sub(base); elapsed >= cadence {
+		base = base.Add(elapsed / cadence * cadence)
+	}
+	return freshness, new(base.Add(phase))
+}
+
 const (
 	ObservationReplayWindow = 7 * 24 * time.Hour
 	ObservationRetention    = 365 * 24 * time.Hour

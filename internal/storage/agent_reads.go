@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -86,24 +85,23 @@ func GetAgent(ctx context.Context, databaseURL string, input AgentReadInput) (Ag
 	if !ok || input.Now == nil {
 		return AgentRecord{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, now, err := beginAgentRead(ctx, databaseURL, input.SessionVerifier, input.Now)
+	authTx, err := beginAdminTx(ctx, databaseURL, input.SessionVerifier, input.Now)
 	if err != nil {
 		return AgentRecord{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	row, err := queries.GetAgent(ctx, agentID)
+	defer authTx.close()
+	row, err := authTx.q.GetAgent(ctx, agentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentRecord{}, ErrAgentNotFound
 	}
 	if err != nil {
 		return AgentRecord{}, operationError(ctx, "storage: agent read failed", err)
 	}
-	record, err := populateAgentRuntimeStatus(ctx, queries, agentRecord(row), now)
+	record, err := populateAgentRuntimeStatus(ctx, authTx.q, agentRecord(row), authTx.started)
 	if err != nil {
 		return AgentRecord{}, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return AgentRecord{}, err
 	}
 	return record, nil
@@ -121,18 +119,9 @@ func populateAgentRuntimeStatus(ctx context.Context, queries *dbgen.Queries, rec
 	}
 	runtimeRow, runtimeErr := queries.GetAgentRuntimeStatus(ctx, agentID)
 	if runtimeErr == nil {
-		record.Runtime, runtimeErr = runtimeStatus(runtimeRow, now)
+		record.Runtime, runtimeErr = runtimeStatus(runtimeRow, incompatibleAt, now)
 		if runtimeErr != nil {
 			return AgentRecord{}, operationError(ctx, "storage: agent runtime capability state invalid", runtimeErr)
-		}
-		if hasIncompatibleAttempt {
-			activityAt := runtimeRow.UpdatedAt.Time
-			if runtimeRow.LastHeartbeatAt.Valid {
-				activityAt = runtimeRow.LastHeartbeatAt.Time
-			}
-			if incompatibleAt.Time.After(activityAt) {
-				record.Runtime.Reachability = "incompatible"
-			}
 		}
 	} else if !errors.Is(runtimeErr, pgx.ErrNoRows) {
 		return AgentRecord{}, operationError(ctx, "storage: agent runtime status read failed", runtimeErr)
@@ -161,7 +150,7 @@ func populateAgentRuntimeStatus(ctx context.Context, queries *dbgen.Queries, rec
 	return record, nil
 }
 
-func runtimeStatus(row dbgen.GetAgentRuntimeStatusRow, now time.Time) (*AgentRuntimeStatus, error) {
+func runtimeStatus(row dbgen.GetAgentRuntimeStatusRow, incompatibleAt pgtype.Timestamptz, now time.Time) (*AgentRuntimeStatus, error) {
 	var capabilities []agentprotocol.Capability
 	if json.Unmarshal(row.Capabilities, &capabilities) != nil || capabilities == nil {
 		return nil, errors.New("storage: agent runtime capabilities invalid")
@@ -172,14 +161,7 @@ func runtimeStatus(row dbgen.GetAgentRuntimeStatusRow, now time.Time) (*AgentRun
 		}
 	}
 	heartbeatAt := nullableTimestamp(row.LastHeartbeatAt)
-	activityAt := heartbeatAt
-	if activityAt == nil {
-		activityAt = nullableTimestamp(row.UpdatedAt)
-	}
-	reachability := "unreachable"
-	if activityAt != nil && !now.After(activityAt.Add(30*time.Second)) {
-		reachability = "connected"
-	}
+	reachability := agentReachability(true, row.LastHeartbeatAt, row.UpdatedAt, incompatibleAt, now)
 	return &AgentRuntimeStatus{
 		Reachability: reachability, Protocol: row.Protocol, SoftwareVersion: row.SoftwareVersion,
 		Capabilities: capabilities, LastHeartbeatAt: heartbeatAt,
@@ -224,13 +206,12 @@ func ListAgents(ctx context.Context, databaseURL string, input ListAgentsInput) 
 	if err != nil || input.Now == nil {
 		return AgentPage{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, now, err := beginAgentReadWithRoles(ctx, databaseURL, input.SessionVerifier, input.Now, "administrator", "editor")
+	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.SessionVerifier, input.Now, "administrator", "editor")
 	if err != nil {
 		return AgentPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	rows, err := queries.ListAgents(ctx, dbgen.ListAgentsParams{AfterCreatedAt: timestamp(cursor.Time), AfterID: uuidOrZero(cursor.ID), RowLimit: int32(limit + 1)})
+	defer authTx.close()
+	rows, err := authTx.q.ListAgents(ctx, dbgen.ListAgentsParams{AfterCreatedAt: timestamp(cursor.Time), AfterID: uuidOrZero(cursor.ID), RowLimit: int32(limit + 1)})
 	if err != nil {
 		return AgentPage{}, operationError(ctx, "storage: agent list failed", err)
 	}
@@ -239,7 +220,7 @@ func ListAgents(ctx context.Context, databaseURL string, input ListAgentsInput) 
 		if i == limit {
 			break
 		}
-		record, err := populateAgentRuntimeStatus(ctx, queries, agentRecord(row), now)
+		record, err := populateAgentRuntimeStatus(ctx, authTx.q, agentRecord(row), authTx.started)
 		if err != nil {
 			return AgentPage{}, err
 		}
@@ -252,7 +233,7 @@ func ListAgents(ctx context.Context, databaseURL string, input ListAgentsInput) 
 			return AgentPage{}, err
 		}
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return AgentPage{}, err
 	}
 	return page, nil
@@ -267,18 +248,17 @@ func ListAgentCredentials(ctx context.Context, databaseURL string, input ListAge
 	if err != nil || input.Now == nil {
 		return AgentCredentialPage{}, ErrInvalidAgentInput
 	}
-	conn, queries, tx, user, installation, session, now, err := beginAgentRead(ctx, databaseURL, input.SessionVerifier, input.Now)
+	authTx, err := beginAdminTx(ctx, databaseURL, input.SessionVerifier, input.Now)
 	if err != nil {
 		return AgentCredentialPage{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if _, err := queries.GetAgent(ctx, agentID); errors.Is(err, pgx.ErrNoRows) {
+	defer authTx.close()
+	if _, err := authTx.q.GetAgent(ctx, agentID); errors.Is(err, pgx.ErrNoRows) {
 		return AgentCredentialPage{}, ErrAgentNotFound
 	} else if err != nil {
 		return AgentCredentialPage{}, operationError(ctx, "storage: agent credential history owner read failed", err)
 	}
-	rows, err := queries.ListAgentCredentials(ctx, dbgen.ListAgentCredentialsParams{AgentID: agentID, AfterIssuedAt: timestamp(cursor.Time), AfterID: uuidOrZero(cursor.ID), RowLimit: int32(limit + 1)})
+	rows, err := authTx.q.ListAgentCredentials(ctx, dbgen.ListAgentCredentialsParams{AgentID: agentID, AfterIssuedAt: timestamp(cursor.Time), AfterID: uuidOrZero(cursor.ID), RowLimit: int32(limit + 1)})
 	if err != nil {
 		return AgentCredentialPage{}, operationError(ctx, "storage: agent credential list failed", err)
 	}
@@ -296,101 +276,12 @@ func ListAgentCredentials(ctx context.Context, databaseURL string, input ListAge
 			return AgentCredentialPage{}, err
 		}
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, now, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return AgentCredentialPage{}, err
 	}
 	return page, nil
 }
 
-func beginAgentRead(ctx context.Context, databaseURL string, verifier [32]byte, clock func() time.Time) (*readConnection, *dbgen.Queries, pgx.Tx, dbgen.LockSessionUserRow, dbgen.LockSessionInstallationRow, dbgen.AlmanacSession, time.Time, error) {
-	return beginAgentReadWithRoles(ctx, databaseURL, verifier, clock, "administrator")
-}
-
-func beginAgentReadWithRoles(ctx context.Context, databaseURL string, verifier [32]byte, clock func() time.Time, roles ...string) (*readConnection, *dbgen.Queries, pgx.Tx, dbgen.LockSessionUserRow, dbgen.LockSessionInstallationRow, dbgen.AlmanacSession, time.Time, error) {
-	return beginAgentReadWithOptions(ctx, databaseURL, verifier, clock, pgx.TxOptions{}, roles...)
-}
-
-func beginAgentReadWithOptions(ctx context.Context, databaseURL string, verifier [32]byte, clock func() time.Time, options pgx.TxOptions, roles ...string) (*readConnection, *dbgen.Queries, pgx.Tx, dbgen.LockSessionUserRow, dbgen.LockSessionInstallationRow, dbgen.AlmanacSession, time.Time, error) {
-	return beginPooledAgentRead(ctx, databaseURL, nil, verifier, clock, options, roles...)
-}
-
-func beginPooledAgentRead(ctx context.Context, databaseURL string, runtime *Runtime, verifier [32]byte, clock func() time.Time, options pgx.TxOptions, roles ...string) (*readConnection, *dbgen.Queries, pgx.Tx, dbgen.LockSessionUserRow, dbgen.LockSessionInstallationRow, dbgen.AlmanacSession, time.Time, error) {
-	conn, err := acquireReadConnection(ctx, databaseURL, runtime)
-	if err != nil {
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, err
-	}
-	queries := dbgen.New(conn)
-	userID, err := queries.FindAgentSessionUserID(ctx, verifier[:])
-	if errors.Is(err, pgx.ErrNoRows) {
-		closeInitialOwnerConnection(conn)
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, ErrInvalidSession
-	}
-	if err != nil {
-		closeInitialOwnerConnection(conn)
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, operationError(ctx, "storage: agent read session lookup failed", err)
-	}
-	tx, err := conn.BeginTx(ctx, options)
-	if err != nil {
-		closeInitialOwnerConnection(conn)
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, operationError(ctx, "storage: agent read transaction failed", err)
-	}
-	boundsContext := ctx
-	if runtime != nil {
-		boundsContext = runtime.Bind(ctx)
-	}
-	if err := setTransactionBounds(boundsContext, tx); err != nil {
-		rollbackTransaction(tx)
-		closeInitialOwnerConnection(conn)
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, operationError(ctx, "storage: agent read setup failed", err)
-	}
-	q := dbgen.New(tx)
-	fail := func(e error) (*readConnection, *dbgen.Queries, pgx.Tx, dbgen.LockSessionUserRow, dbgen.LockSessionInstallationRow, dbgen.AlmanacSession, time.Time, error) {
-		rollbackTransaction(tx)
-		closeInitialOwnerConnection(conn)
-		return nil, nil, nil, dbgen.LockSessionUserRow{}, dbgen.LockSessionInstallationRow{}, dbgen.AlmanacSession{}, time.Time{}, e
-	}
-	installation, err := q.LockSessionInstallation(ctx)
-	if err != nil {
-		return fail(readAuthorityError(ctx, err))
-	}
-	readUser, err := q.LockSessionUserRead(ctx, userID)
-	if err != nil {
-		return fail(readAuthorityError(ctx, err))
-	}
-	user := dbgen.LockSessionUserRow(readUser)
-	session, err := q.LockAgentSessionRead(ctx, verifier[:])
-	if err != nil {
-		return fail(readAuthorityError(ctx, err))
-	}
-	now := normalizedAgentNow(clock)
-	if now.IsZero() {
-		return fail(ErrInvalidAgentInput)
-	}
-	if invalidSessionState(installation, user, session, now) {
-		return fail(ErrInvalidSession)
-	}
-	if session.Restricted || user.MustChangePassword || !installation.OnboardingCompletedAt.Valid {
-		return fail(ErrAgentForbidden)
-	}
-	if !slices.Contains(roles, user.Role) {
-		return fail(ErrAgentForbidden)
-	}
-	return conn, q, tx, user, installation, session, now, nil
-}
-
-func finishAgentRead(ctx context.Context, tx pgx.Tx, clock func() time.Time, started time.Time, user dbgen.LockSessionUserRow, installation dbgen.LockSessionInstallationRow, session dbgen.AlmanacSession) error {
-	ended := normalizedAgentNow(clock)
-	if ended.IsZero() {
-		return ErrInvalidAgentInput
-	}
-	if ended.Before(started) || invalidSessionState(installation, user, session, ended) {
-		return ErrInvalidSession
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return readTransactionError(ctx, "storage: agent read commit failed", err)
-	}
-	return nil
-}
 func readAuthorityError(ctx context.Context, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrInvalidSession
@@ -478,4 +369,24 @@ func uuidOrZero(id string) pgtype.UUID {
 	}
 	v, _ := canonicalUUID(id)
 	return v
+}
+
+func agentReachability(enabled bool, lastHeartbeatAt, runtimeUpdatedAt, incompatibleAt pgtype.Timestamptz, now time.Time) string {
+	if !enabled {
+		return "disabled"
+	}
+	activityAt := nullableTimestamp(lastHeartbeatAt)
+	if activityAt == nil {
+		activityAt = nullableTimestamp(runtimeUpdatedAt)
+	}
+	if incompatibleAt.Valid && (activityAt == nil || incompatibleAt.Time.After(*activityAt)) {
+		return "incompatible"
+	}
+	if activityAt == nil {
+		return "unreported"
+	}
+	if !now.After(activityAt.Add(30 * time.Second)) {
+		return "connected"
+	}
+	return "unreachable"
 }

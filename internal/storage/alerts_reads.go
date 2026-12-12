@@ -75,19 +75,18 @@ func alertReadTransaction(ctx context.Context, databaseURL string, runtime *Runt
 	if clock == nil || proof.SessionVerifier == ([32]byte{}) {
 		return ErrAlertInvalid
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, runtime, proof.SessionVerifier, clock, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, runtime, proof.SessionVerifier, clock, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	if err := read(q, user.ID.String()); err != nil {
+	defer authTx.close()
+	if err := read(authTx.q, authTx.user.ID.String()); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlertNotFound
 		}
 		return err
 	}
-	return finishAgentRead(ctx, tx, clock, started, user, installation, session)
+	return authTx.commit(ctx)
 }
 
 func ReadAlertPolicy(ctx context.Context, databaseURL string, input ReadAlertInput) (AlertPolicyRecord, error) {

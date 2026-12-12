@@ -1,3 +1,10 @@
+Storage reliability, 2026-12-12. [Plan 0048](plans/0048-storage.md)
+and [ADR-0054](adr/0054-storage-responsibilities.md) cover the active stack.
+[PR #163](https://github.com/dsolsona/almanac/pull/163) corrects projection
+integrity, backfill receipts and visibility, and agent status. The dependent
+refactor separates calculation policy, transaction cleanup and scheduling.
+Focused PostgreSQL and cancellation checks passed. Broad verification is in CI.
+
 Earlier SLI history, 2026-11-22. [F4-T66](tasks/F4-T66.md) is in review.
 Editors can authorize earlier collection under an active original Prometheus
 definition. The chart preserves the selected span, and provider rate-limit delays

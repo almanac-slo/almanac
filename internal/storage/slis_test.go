@@ -19,8 +19,8 @@ func TestSliStatusSeparatesActivationAndPhaseAwareFreshness(t *testing.T) {
 	revisions := pgtype.Int8{Int64: 1, Valid: true}
 	build := func(activation pgtype.Timestamptz, now time.Time, observation *SliObservationRecord) SliRecord {
 		return sliRecordFromFields(id, "name", "Name", 1, 1, id, 1, id, "event_counts", "interval_count", "good", "total", 60, 60,
-			timestamp(validFrom), activation, timestamp(base), timestamp(base), true, timestamp(base), timestamp(base), pgtype.Text{}, revisions, revisions,
-			pgtype.Text{}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, pgtype.Timestamptz{}, observation, nil, now)
+			timestamp(validFrom), activation, timestamp(base), timestamp(base), true, timestamp(base), timestamp(base), revisions, revisions,
+			pgtype.Text{}, pgtype.Timestamptz{}, observation, nil, now)
 	}
 	pending := build(pgtype.Timestamptz{}, base, nil)
 	if pending.ActivationState != "preparing" || pending.ActivatedAt != nil || pending.NextExpectedExecutionAt != nil {
@@ -100,7 +100,7 @@ func TestMigrationSQLStateDiagnosticRejectsUntrustedText(t *testing.T) {
 
 func TestSliIncompatibleAttemptMustBeNewer(t *testing.T) {
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
-	if got := sliAgentReachability(true, timestamp(now), timestamp(now), timestamp(now), now); got != "connected" {
+	if got := agentReachability(true, timestamp(now), timestamp(now), timestamp(now), now); got != "connected" {
 		t.Fatalf("equal timestamps gave %q", got)
 	}
 }

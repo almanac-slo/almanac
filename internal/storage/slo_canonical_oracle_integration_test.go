@@ -29,20 +29,19 @@ func readOperationalDetailForTest(ctx context.Context, databaseURL string, input
 	if input.BurnWindow != 3600 && input.BurnWindow != 21600 {
 		return api.SloOperationalDetail{}, ErrOperationalRange
 	}
-	conn, q, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, databaseURL, nil, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+	authTx, err := beginPooledSessionTx(ctx, databaseURL, nil, input.Proof.SessionVerifier, input.Now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
-	defer closeInitialOwnerConnection(conn)
-	defer rollbackTransaction(tx)
-	row, err := q.GetSlo(ctx, id)
+	defer authTx.close()
+	row, err := authTx.q.GetSlo(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return api.SloOperationalDetail{}, ErrObjectiveNotFound
 	}
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
-	source, err := q.GetSloOperationalContext(ctx, dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
+	source, err := authTx.q.GetSloOperationalContext(ctx, dbgen.GetSloOperationalContextParams{SliID: row.SliID, Revision: row.MeasurementRevision})
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
@@ -55,7 +54,7 @@ func readOperationalDetailForTest(ctx context.Context, databaseURL string, input
 	start := canonicalFactsStart(bounds.effectiveAt, window, 6*time.Hour, bounds.start, window,
 		time.Duration(input.BurnWindow)*time.Second, row.EvaluationValidFrom.Time, row.SliValidFrom.Time,
 		input.Now().Add(-sli.ObservationRetention), cadence)
-	rows, err := q.ListSloTimelineFacts(ctx, dbgen.ListSloTimelineFactsParams{SliID: row.SliID,
+	rows, err := authTx.q.ListSloTimelineFacts(ctx, dbgen.ListSloTimelineFactsParams{SliID: row.SliID,
 		MeasurementRevision: row.MeasurementRevision, IntervalStart: timestamp(start), IntervalEnd: timestamp(bounds.effectiveAt)})
 	if err != nil {
 		return api.SloOperationalDetail{}, err
@@ -69,7 +68,7 @@ func readOperationalDetailForTest(ctx context.Context, databaseURL string, input
 	if err != nil {
 		return api.SloOperationalDetail{}, err
 	}
-	if err := finishAgentRead(ctx, tx, input.Now, started, user, installation, session); err != nil {
+	if err := authTx.commit(ctx); err != nil {
 		return api.SloOperationalDetail{}, err
 	}
 	return value, nil

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/dsolsona/almanac/internal/processing"
 	"github.com/dsolsona/almanac/internal/sli"
 )
 
@@ -70,21 +71,14 @@ func (r *Runtime) startProcessing(ctx context.Context, logger *slog.Logger, aler
 	var workers sync.WaitGroup
 	run := func(kind string, interval time.Duration, turn func(context.Context, time.Time) error) {
 		workers.Go(func() {
-			timer := time.NewTicker(interval)
-			defer timer.Stop()
-			for life.Err() == nil {
+			processing.Every(life, interval, func(life context.Context) {
 				tick := clock().UTC().Truncate(time.Second)
 				if err := turn(life, tick); err != nil && life.Err() == nil {
 					// Calculation failures contain no credential payload. Preserve the
 					// bounded cause just as the existing derived workers do.
 					logger.WarnContext(life, "processing turn deferred", "component", kind, "error", derivedErrorDetail(err))
 				}
-				select {
-				case <-life.Done():
-					return
-				case <-timer.C:
-				}
-			}
+			})
 		})
 	}
 	run("authority", time.Second, func(ctx context.Context, tick time.Time) error {

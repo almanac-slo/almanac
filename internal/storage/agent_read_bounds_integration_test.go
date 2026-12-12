@@ -54,20 +54,19 @@ func TestIntegrationPooledAgentReadConfiguresBoundsOnce(t *testing.T) {
 				explicit = runtime
 			}
 			clock := func() time.Time { return f.base.Add(time.Minute) }
-			conn, _, tx, user, installation, session, started, err := beginPooledAgentRead(ctx, f.databaseURL, explicit, f.verifier, clock, pgx.TxOptions{}, "administrator")
+			authTx, err := beginPooledSessionTx(ctx, f.databaseURL, explicit, f.verifier, clock, pgx.TxOptions{}, "administrator")
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer closeInitialOwnerConnection(conn)
-			defer rollbackTransaction(tx)
+			defer authTx.close()
 			var lock, statement, jit string
-			if err := tx.QueryRow(ctx, "SELECT current_setting('lock_timeout'),current_setting('statement_timeout'),current_setting('jit')").Scan(&lock, &statement, &jit); err != nil {
+			if err := authTx.tx.QueryRow(ctx, "SELECT current_setting('lock_timeout'),current_setting('statement_timeout'),current_setting('jit')").Scan(&lock, &statement, &jit); err != nil {
 				t.Fatal(err)
 			}
 			if lock != "250ms" || statement != "2s" || jit != "off" {
 				t.Errorf("pooled bounds = %s/%s/%s, want 250ms/2s/off", lock, statement, jit)
 			}
-			if err := finishAgentRead(ctx, tx, clock, started, user, installation, session); err != nil {
+			if err := authTx.commit(ctx); err != nil {
 				t.Fatal(err)
 			}
 			if calls := counter.calls.Load(); calls != 1 {
