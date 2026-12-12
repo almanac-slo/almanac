@@ -1,42 +1,13 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AuthFailure, createAuthClient, type AuthContext } from './client.ts';
 import { ApplicationShell, Button, Panel, TextField, ThemeToggle } from '../components/ui/index.ts';
-import type { AgentCreateIntent, AgentLifecycleIntent, AgentSafeDraft, SessionRecheck } from '../agents/AgentsPage.tsx';
+import { useAgentRecovery, type SessionRecheck } from '../agents/useAgentRecovery.ts';
+import { useScreenLocation, loadAlertsPage, loadServicesPage, loadSettingsPage, LazyAccountLinkDialog, LazyActivationPage, LazyAgentsPage, loadDatasourcesPage, loadSlisPage, loadMaintenancePage, loadSlosPage, ScreenBoundary } from './screens.tsx';
 import './auth.css';
 import { useAlertCommands } from '../alerts/useAlertCommands.ts';
 import { journeyContentReady, routeName, telemetrySession } from '../telemetry/client.ts';
-import { ModuleView, preloadModule } from '../components/ModuleView.tsx';
+import { ModuleView } from '../components/ModuleView.tsx';
 import type { CommandResult, ManagedUser } from '../settings/client.ts';
-
-const loadAlertsPage=()=>import('../alerts/AlertsPage.tsx').then(module=>({default:module.AlertsPage}));
-const loadServicesPage=()=>import('../services/ServicesPage.tsx').then(module=>({default:module.ServicesPage}));
-const loadSettingsPage = () => import('../settings/SettingsPage.tsx').then(module => ({ default:module.SettingsPage }));
-const LazyAccountLinkDialog = lazy(() => import('../settings/SettingsPage.tsx').then(module => ({ default:module.AccountLinkDialog })));
-const LazyActivationPage = lazy(() => import('../settings/ActivationPage.tsx').then(module => ({ default:module.ActivationPage })));
-
-const LazyAgentsPage = lazy(() => import('../agents/AgentsPage.tsx').then((module) => ({ default: module.AgentsPage })));
-const loadDatasourcesPage = () => import('../datasources/DatasourcesPage.tsx').then((module) => ({ default: module.DatasourcesPage }));
-const loadSlisPage = () => import('../slis/SlisPage.tsx').then((module) => ({ default: module.SlisPage }));
-const loadMaintenancePage = () => import('../maintenance/MaintenancePage.tsx').then(module => ({ default: module.MaintenancePage }));
-const loadSlosPage = () => import('../slos/SlosPage.tsx').then((module) => ({ default: module.SlosPage }));
-
-// Fetch public route code while checking the session; protected data still waits
-// for authorization, and the screen boundary handles an actual module failure.
-if (location.pathname.startsWith('/alerts')) void preloadModule(loadAlertsPage).catch(()=>{});
-else if (location.pathname.startsWith('/slis')) void preloadModule(loadSlisPage).catch(() => {});
-else if(location.pathname.startsWith('/services'))void preloadModule(loadServicesPage).catch(()=>{});
-else if (location.pathname.startsWith('/maintenance')) void preloadModule(loadMaintenancePage).catch(() => {});
-else if (location.pathname.startsWith('/slos')) void preloadModule(loadSlosPage).catch(() => {});
-else if (location.pathname.startsWith('/datasources')) void preloadModule(loadDatasourcesPage).catch(() => {});
-else if (location.pathname.startsWith('/settings')) void preloadModule(loadSettingsPage).catch(() => {});
-const emptyAgentDraft: AgentSafeDraft = { name: '', displayName: '', lifetime: '' };
-
-class ScreenBoundary extends Component<{ screen: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(_error: Error, _info: ErrorInfo) { journeyContentReady(routeName(location.pathname), true); }
-  render() { return this.state.failed ? <Panel heading={`${this.props.screen} screen unavailable`}><p>{this.props.screen} could not be loaded.</p><Button variant="outline" onClick={() => location.reload()}>Reload page</Button></Panel> : this.props.children; }
-}
 
 type Client = ReturnType<typeof createAuthClient>;
 type FieldErrors = Record<string, string>;
@@ -76,10 +47,8 @@ function validContext(value: unknown): value is AuthContext {
 
 export function AuthPage({ client = defaultClient }: { client?: Client }) {
   const authClient = useRef(client).current;
-  const [pathname, setPathname] = useState(() => window.location.pathname);
   const [agentCrumb, setAgentCrumb] = useState<{ id: string; name: string } | null>(null);
   const [agentTitleSlot, setAgentTitleSlot] = useState<HTMLDivElement | null>(null);
-  const [agentDetailRoute, setAgentDetailRoute] = useState(() => Boolean(new URLSearchParams(window.location.search).get('agent')));
   const [context, setContextState] = useState<AuthContext | null>(null);
   const alertCommands=useAlertCommands(context);
   const [profile,setProfile] = useState<ManagedUser|null>(null);
@@ -94,32 +63,21 @@ export function AuthPage({ client = defaultClient }: { client?: Client }) {
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
-  const [agentDraft, setAgentDraft] = useState<AgentSafeDraft>(emptyAgentDraft);
-  const [agentIntent, setAgentIntent] = useState<AgentCreateIntent | null>(null);
-  const [agentLifecycleIntent, setAgentLifecycleIntent] = useState<AgentLifecycleIntent | null>(null);
+  const operational = !checking && !unavailable && Boolean(context?.session && !context.session.restricted);
+  const { pathname, agentDetailRoute } = useScreenLocation(operational);
+  const { agentDraft, setAgentDraft, agentIntent, setAgentIntent,
+    agentLifecycleIntent, setAgentLifecycleIntent, clearAgentRecovery } = useAgentRecovery(context);
   const controller = useRef<AbortController | null>(null);
   const live = useRef(false);
   const busy = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
-  const identityRef = useRef<string | null>(null);
   const requestGeneration = useRef(0);
 
   function setContext(value: AuthContext | null) {
     telemetrySession(value);
     setContextState(value);
   }
-
-  useEffect(() => {
-    const nextID = context?.session?.user_id ?? null;
-    if (nextID !== null && identityRef.current !== null && nextID !== identityRef.current) {
-      setAgentDraft(emptyAgentDraft);
-      setAgentIntent(null);
-    }
-    if (nextID !== null) identityRef.current = nextID;
-    if (agentIntent && nextID !== null && agentIntent.userID !== nextID) setAgentIntent(null);
-    if (nextID !== null && agentLifecycleIntent && agentLifecycleIntent.userID !== nextID) setAgentLifecycleIntent(null);
-  }, [context?.session?.user_id, context?.session?.restricted, context?.session?.role, agentIntent, agentLifecycleIntent]);
 
   useEffect(() => {
     live.current = true;
@@ -143,16 +101,9 @@ export function AuthPage({ client = defaultClient }: { client?: Client }) {
   }, [authClient]);
 
   useEffect(() => {
-    const changed = () => { setPathname(window.location.pathname); setAgentDetailRoute(Boolean(new URLSearchParams(window.location.search).get('agent'))); };
-    window.addEventListener('popstate', changed);
-    return () => window.removeEventListener('popstate', changed);
-  }, []);
-
-  useEffect(() => {
     heading.current?.focus();
   }, [context, unavailable, checking, pathname]);
 
-  const operational = !checking && !unavailable && Boolean(context?.session && !context.session.restricted);
   useEffect(() => {
     if (!operational || !context || !pathname.startsWith('/settings') || pathname === '/settings/account' || pathname === '/settings' || profile?.id === context.session?.user_id) return;
     const request = new AbortController();
@@ -164,14 +115,6 @@ export function AuthPage({ client = defaultClient }: { client?: Client }) {
       journeyContentReady(routeName(pathname), unavailable);
     }
   }, [checking, operational, pathname, context?.session?.role, unavailable]);
-  useEffect(() => {
-    if (!operational || pathname !== '/') return;
-    const next = `/agents${location.search}${location.hash}`;
-    history.replaceState({}, '', next);
-    setPathname('/agents');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, [operational, pathname]);
-
   useEffect(() => {
     if (notice?.kind === 'error' || notice?.kind === 'uncertain') noticeRef.current?.focus();
   }, [notice]);
@@ -342,10 +285,7 @@ export function AuthPage({ client = defaultClient }: { client?: Client }) {
     requestGeneration.current++;
     setNewPassword('');
     setConfirmation('');
-    setAgentDraft(emptyAgentDraft);
-    setAgentIntent(null);
-    setAgentLifecycleIntent(null);
-    requestGeneration.current++;
+    clearAgentRecovery();
     setErrors({});
     setNotice(null);
     setPending(true);
