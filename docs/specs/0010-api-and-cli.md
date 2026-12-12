@@ -253,5 +253,6 @@ For each returned datasource, `sli_usage.count` counts all current SLI definitio
 using it, including those awaiting activation. `names` contains the first three
 identifiers in SLI list order (creation time, then ID). An unused source returns
 zero and an empty array. Omission means unknown. Only the requested page is
-summarized. Ordinary reads and write receipts retain their existing shape.
+summarized. Settings, reassignment and usage in a response reflect a single
+database snapshot. Ordinary reads and write receipts retain their existing shape.
 Usage does not change the settings version or confer mutation authority.

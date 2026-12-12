@@ -278,7 +278,7 @@ func TestIntegrationAlertCatalogPolicyListConcurrentSessionTouch(t *testing.T) {
 	f := newAlertTestFixture(t)
 	id := f.policy(t, "Concurrent policy read")
 	input := ListAlertPoliciesInput{Runtime: f.runtime, Proof: alertManagementCommand(f, "policy-list").Proof, Now: f.clock, Limit: 2}
-	page, err := readDuringSessionTouch(t, f, input.Proof, func() (AlertPolicyPage, error) {
+	page, err := readDuringSessionTouch(t, f.selfHealFixture, input.Proof, func() (AlertPolicyPage, error) {
 		return ListAlertPolicies(t.Context(), f.f.databaseURL, input)
 	})
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Policy.ID != id {
@@ -292,7 +292,7 @@ func TestIntegrationAlertCatalogListConcurrentSessionTouch(t *testing.T) {
 	input := alertCatalogInput(f)
 	input.Filter.Scope = "all"
 	input.Filter.SLOID = f.sloID
-	page, err := readDuringSessionTouch(t, f, input.Proof, func() (AlertPage, error) {
+	page, err := readDuringSessionTouch(t, f.selfHealFixture, input.Proof, func() (AlertPage, error) {
 		return ListAlerts(t.Context(), f.f.databaseURL, input)
 	})
 	if err != nil || page.Total != 0 || page.Items == nil || page.Groups == nil {
@@ -300,7 +300,7 @@ func TestIntegrationAlertCatalogListConcurrentSessionTouch(t *testing.T) {
 	}
 }
 
-func readDuringSessionTouch[T any](t *testing.T, f alertTestFixture, proof DatasourceProof, read func() (T, error)) (T, error) {
+func readDuringSessionTouch[T any](t *testing.T, f *selfHealFixture, proof DatasourceProof, read func() (T, error)) (T, error) {
 	t.Helper()
 	touch, err := f.conn.Begin(t.Context())
 	if err != nil {

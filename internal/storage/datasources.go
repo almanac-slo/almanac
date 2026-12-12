@@ -324,36 +324,52 @@ func CreateDatasource(ctx context.Context, databaseURL string, secrets *sourcese
 	return record, nil
 }
 
+// A session touch can invalidate the snapshot. Retry the whole authorized read.
+func readDatasourceSnapshot[T any](ctx context.Context, databaseURL string, proof DatasourceProof, now func() time.Time, read func(*dbgen.Queries) (T, error)) (T, error) {
+	var result T
+	err := retryOperationalRead(ctx, func() error {
+		tx, err := beginSessionTxWithOptions(ctx, databaseURL, proof.SessionVerifier, now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
+		if err != nil {
+			return err
+		}
+		defer tx.close()
+		result, err = read(tx.q)
+		if err != nil {
+			return err
+		}
+		return tx.commit(ctx)
+	})
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return result, nil
+}
+
 func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof DatasourceProof, includeUsage bool, now func() time.Time) (DatasourceRecord, error) {
 	id, valid := canonicalUUID(datasourceID)
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourceRecord{}, ErrInvalidAgentInput
 	}
-	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
-	if err != nil {
-		return DatasourceRecord{}, err
-	}
-	defer authTx.close()
-	row, err := authTx.q.GetDatasource(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return DatasourceRecord{}, ErrDatasourceNotFound
-	}
-	if err != nil {
-		return DatasourceRecord{}, operationError(ctx, "storage: datasource read failed", err)
-	}
-	record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
-	if err != nil {
-		return DatasourceRecord{}, err
-	}
-	if includeUsage {
-		if err := loadDatasourceUsage(ctx, authTx.q, []*DatasourceRecord{&record}); err != nil {
+	return readDatasourceSnapshot(ctx, databaseURL, proof, now, func(q *dbgen.Queries) (DatasourceRecord, error) {
+		row, err := q.GetDatasource(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return DatasourceRecord{}, ErrDatasourceNotFound
+		}
+		if err != nil {
+			return DatasourceRecord{}, operationError(ctx, "storage: datasource read failed", err)
+		}
+		record, err := datasourceRecordWithReassignment(ctx, q, row)
+		if err != nil {
 			return DatasourceRecord{}, err
 		}
-	}
-	if err := authTx.commit(ctx); err != nil {
-		return DatasourceRecord{}, err
-	}
-	return record, nil
+		if includeUsage {
+			if err := loadDatasourceUsage(ctx, q, []*DatasourceRecord{&record}); err != nil {
+				return DatasourceRecord{}, err
+			}
+		}
+		return record, nil
+	})
 }
 
 type datasourceCreateReceipt struct {
@@ -387,46 +403,40 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 	if err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
-	if err != nil {
-		return DatasourcePage{}, err
-	}
-	defer authTx.close()
-	rows, err := authTx.q.ListDatasources(ctx, dbgen.ListDatasourcesParams{AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
-	if err != nil {
-		return DatasourcePage{}, operationError(ctx, "storage: datasource list failed", err)
-	}
-	page := DatasourcePage{Items: []DatasourceRecord{}}
-	for i, row := range rows {
-		if i == bounded {
-			break
-		}
-		record, err := datasourceRecordWithReassignment(ctx, authTx.q, row)
+	return readDatasourceSnapshot(ctx, databaseURL, proof, now, func(q *dbgen.Queries) (DatasourcePage, error) {
+		rows, err := q.ListDatasources(ctx, dbgen.ListDatasourcesParams{AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
 		if err != nil {
-			return DatasourcePage{}, err
+			return DatasourcePage{}, operationError(ctx, "storage: datasource list failed", err)
 		}
-		page.Items = append(page.Items, record)
-	}
-	if includeUsage && len(page.Items) > 0 {
-		records := make([]*DatasourceRecord, len(page.Items))
-		for i := range page.Items {
-			records[i] = &page.Items[i]
+		page := DatasourcePage{Items: []DatasourceRecord{}}
+		for i, row := range rows {
+			if i == bounded {
+				break
+			}
+			record, err := datasourceRecordWithReassignment(ctx, q, row)
+			if err != nil {
+				return DatasourcePage{}, err
+			}
+			page.Items = append(page.Items, record)
 		}
-		if err := loadDatasourceUsage(ctx, authTx.q, records); err != nil {
-			return DatasourcePage{}, err
+		if includeUsage && len(page.Items) > 0 {
+			records := make([]*DatasourceRecord, len(page.Items))
+			for i := range page.Items {
+				records[i] = &page.Items[i]
+			}
+			if err := loadDatasourceUsage(ctx, q, records); err != nil {
+				return DatasourcePage{}, err
+			}
 		}
-	}
-	if len(rows) > bounded {
-		last := page.Items[len(page.Items)-1]
-		page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "datasources", Time: last.CreatedAt, ID: last.ID})
-		if err != nil {
-			return DatasourcePage{}, err
+		if len(rows) > bounded {
+			last := page.Items[len(page.Items)-1]
+			page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "datasources", Time: last.CreatedAt, ID: last.ID})
+			if err != nil {
+				return DatasourcePage{}, err
+			}
 		}
-	}
-	if err := authTx.commit(ctx); err != nil {
-		return DatasourcePage{}, err
-	}
-	return page, nil
+		return page, nil
+	})
 }
 
 // Limit the aggregate to the authenticated page, excluding the lookahead row.

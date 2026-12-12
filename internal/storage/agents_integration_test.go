@@ -639,13 +639,18 @@ func waitForAgentLockWait(t *testing.T, observer *pgx.Conn) {
 
 func waitForAgentQueryWait(t *testing.T, observer *pgx.Conn, pattern string) {
 	t.Helper()
+	waitForQueryWaiters(t, observer, pattern, 1)
+}
+
+func waitForQueryWaiters(t *testing.T, observer *pgx.Conn, pattern string, want int) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var count int
 		if err := observer.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND wait_event_type='Lock' AND query ILIKE $1`, pattern).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
-		if count > 0 {
+		if count >= want {
 			return
 		}
 		select {
@@ -654,5 +659,5 @@ func waitForAgentQueryWait(t *testing.T, observer *pgx.Conn, pattern string) {
 			t.Fatalf("context ended observing agent lock: %v", t.Context().Err())
 		}
 	}
-	t.Fatal("CreateAgent did not reach the user lock")
+	t.Fatalf("expected %d blocked queries matching %q", want, pattern)
 }
