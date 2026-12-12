@@ -25,6 +25,7 @@ const (
 	MaxCapabilities                = 256
 	MaxMeasurements                = 10_000
 	MaxSLICollections              = 10_000
+	MaxDatasourceAssignments       = 256
 	MaxConfigurationBytes          = 1 << 20
 	MaxHeartbeatMillis             = 30_000
 	InitialGeneration              = "0"
@@ -536,7 +537,7 @@ func (s ConfigurationSnapshot) Validate() error {
 	if _, err := positiveDecimal(s.ConfigurationRevision, false); err != nil {
 		return invalidField("configuration_snapshot.configuration_revision")
 	}
-	if s.Assignments == nil || len(s.Assignments) > 256 {
+	if s.Assignments == nil || len(s.Assignments) > MaxDatasourceAssignments {
 		return invalidField("configuration_snapshot.assignments")
 	}
 	assignments := make(map[string]DatasourceAssignment, len(s.Assignments))
