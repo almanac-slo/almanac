@@ -136,3 +136,27 @@ it.each([
   vi.stubGlobal('fetch', vi.fn(async () => response({ items: [{ ...source(), sli_usage }], next_cursor: '' })));
   await expect(createDatasourceClient({ includeUsage: true }).list()).rejects.toMatchObject({ code: 'invalid_response' });
 });
+
+it('bounds usage metadata separately from a previously valid full datasource page', async () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    ...source(), id: id.slice(0, -2) + String(i).padStart(2, '0'), name: `metrics-${i}`,
+    tls: { insecure_skip_verify: false, ca_pem: '' },
+  }));
+  const page = { items, next_cursor: '' };
+  const remaining = 512 * 1024 - JSON.stringify(page).length;
+  for (const item of items) item.tls.ca_pem = 'a'.repeat(Math.floor(remaining / items.length));
+  const full = { ...page, items: items.map((item, i) => ({
+    ...item, sli_usage: { count: 1001, names: ['a', 'b', 'c'].map(letter => String(i).padStart(63, letter)) },
+  })) };
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(response(page))
+    .mockResolvedValueOnce(response(full))
+    .mockResolvedValueOnce(response(full))
+    .mockResolvedValueOnce(new Response(JSON.stringify(full) + ' '.repeat(1024))));
+  const plain = createDatasourceClient();
+  const usage = createDatasourceClient({ includeUsage: true });
+  expect((await plain.list(20)).items).toHaveLength(20);
+  await expect(plain.list(20)).rejects.toMatchObject({ code: 'invalid_response' });
+  expect((await usage.list(20)).items[0].sli_usage?.count).toBe(1001);
+  await expect(usage.list(20)).rejects.toMatchObject({ code: 'invalid_response' });
+});

@@ -1,3 +1,11 @@
+Datasource follow-up, 2026-12-12. Under [plan 0049](plans/0049-application-boundaries.md),
+[PR #174](https://github.com/dsolsona/almanac/pull/174) makes list and detail
+reads use one authenticated snapshot. A PostgreSQL regression reproduced mixed
+settings and usage on both paths before the fix. The browser now budgets for
+usage metadata per requested row and resets the Unused filter when usage is
+unknown. Focused tests cover oversized responses and an obsolete refresh
+completing after navigation and a newer read.
+
 Application boundaries, 2026-12-12. [Plan 0049](plans/0049-application-boundaries.md)
 implements [ADR-0056](adr/0056-application-responsibilities.md).
 [PR #169](https://github.com/dsolsona/almanac/pull/169) separates HTTP and CLI

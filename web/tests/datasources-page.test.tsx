@@ -305,19 +305,54 @@ describe('datasource page', () => {
 
   it('keeps usage from the newest datasource refresh without scanning SLI pages', async () => {
     history.replaceState({}, '', '/datasources');
-    let count = 0;
+    const user = userEvent.setup();
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    const page = (count: number) => response({
+      items: [{ ...source(), sli_usage: { count, names: ['first', 'second', 'third'].slice(0, count) } }],
+      next_cursor: '',
+    });
+    let reads = 0;
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(input)).toMatch(/^\/api\/v1\/datasources\?/);
       expect(new Headers(init?.headers).get('Prefer')).toBe('include-sli-usage');
-      const sli_usage = count++ ? { count: 1001, names: ['first', 'second', 'third'] } : { count: 0, names: [] };
-      return response({ items: [{ ...source(), sli_usage }], next_cursor: '' });
+      if (String(input).endsWith(sourceID)) return response(source(), 200, { ETag: `"datasource:${sourceID}:4"` });
+      expect(String(input)).toMatch(/^\/api\/v1\/datasources\?/);
+      reads++;
+      if (reads === 2) return delayed;
+      return page(reads === 1 ? 0 : 1001);
     });
     vi.stubGlobal('fetch', fetcher);
     render(<DatasourcesPage context={viewer} />);
     await screen.findByRole('cell', { name: '0' });
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh datasources' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh datasources' }));
+    await user.click(screen.getByRole('link', { name: 'Production metrics' }));
+    await screen.findByRole('heading', { name: 'Production metrics' });
+    await user.click(screen.getByRole('link', { name: 'Datasources' }));
     expect(await screen.findByRole('cell', { name: '1001' })).toBeVisible();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    // Resolve even though the old request was cancelled, as a cached response might.
+    await act(async () => finish(page(1)));
+    expect(screen.getByRole('cell', { name: '1001' })).toBeVisible();
+    expect(fetcher.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it('resets Unused when a refresh no longer reports usage', async () => {
+    history.replaceState({}, '', '/datasources');
+    const user = userEvent.setup();
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(response({ items: [{ ...source(), sli_usage: { count: 0, names: [] } }], next_cursor: '' }))
+      .mockResolvedValueOnce(response({ items: [source()], next_cursor: '' }))
+      .mockResolvedValueOnce(response({ items: [{ ...source(), sli_usage: { count: 1, names: ['first'] } }], next_cursor: '' })));
+    render(<DatasourcesPage context={viewer} />);
+    await user.click(await screen.findByRole('radio', { name: 'Unused 1' }));
+    expect(screen.getByRole('radio', { name: 'Unused 1' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Refresh datasources' }));
+    expect(screen.queryByRole('radio', { name: /Unused/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'All 1' })).toBeChecked();
+    expect(screen.getByRole('link', { name: 'Production metrics' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Refresh datasources' }));
+    expect(await screen.findByRole('cell', { name: '1' })).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'All 1' })).toBeChecked();
   });
 
   it('keeps refresh available when the first read fails or the list is empty', async () => {

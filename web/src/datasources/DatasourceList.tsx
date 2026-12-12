@@ -92,6 +92,8 @@ export function DatasourceList({ context, active }: { context: AuthContext; acti
     return { item, vocabulary: canPreview ? datasourceVocabulary(item, agents, usage === null ? null : usage.count > 0) : null, usage };
   });
   const attention = rows.filter((row) => row.vocabulary?.attention).length;
+  const usageAvailable = rows.length > 0 && rows.every(row => row.usage !== null);
+  if (!usageAvailable && healthFilter === 'unused') setHealthFilter('all');
   const unused = rows.filter((row) => row.usage?.count === 0).length;
   const columns: ResourceColumn<Datasource>[] = [
     {id: 'name', label: 'Datasource', value: item => item.display_name},
@@ -113,7 +115,7 @@ export function DatasourceList({ context, active }: { context: AuthContext; acti
     {currentItems.length === 0 && !table.active && error && !loaded.current ? <Toolbar><ToolbarSpacer />{refresh}</Toolbar> : currentItems.length === 0 && !table.active && !table.error ? <><Toolbar><ToolbarSpacer />{refresh}</Toolbar><Panel heading="No datasources yet"><p>{admin ? 'Add a datasource to connect an agent.' : 'No datasources are available to your account.'}</p></Panel></> : <>
       <Toolbar>
         <SearchField id="datasource-search" label="Filter datasources" placeholder="Filter by name, endpoint or agent" value={listSearch} onChange={(event) => {setListSearch(event.target.value); table.resetPage();}} />
-        <SegmentedControl label="Filter by health" value={healthFilter} onChange={value => {setHealthFilter(value); table.resetPage();}} options={[{ value: 'all', label: 'All', count: rows.length }, ...(admin ? [{ value: 'attention' as const, label: 'Needs attention', count: attention }] : []), ...(rows.every(row => row.usage !== null) ? [{ value: 'unused' as const, label: 'Unused', count: unused }] : [])]} />
+        <SegmentedControl label="Filter by health" value={healthFilter} onChange={value => {setHealthFilter(value); table.resetPage();}} options={[{ value: 'all', label: 'All', count: rows.length }, ...(admin ? [{ value: 'attention' as const, label: 'Needs attention', count: attention }] : []), ...(usageAvailable ? [{ value: 'unused' as const, label: 'Unused', count: unused }] : [])]} />
         <ToolbarSpacer />{refresh}
       </Toolbar>
       <ResourceTableMobileSort id="datasources-sort" columns={columns} sorting={table}/>
