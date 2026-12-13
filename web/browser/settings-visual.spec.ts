@@ -25,8 +25,8 @@ test(`settings matches the approved reference at ${width}px in ${theme} theme`,a
  const root=resolve('..');
  const server=createServer(async(request,response)=>{
   const path=new URL(request.url??'/', 'http://localhost').pathname;
-  if(!path.startsWith('/docs/design/mocks/')&&!path.startsWith('/web/public/fonts/')){response.writeHead(404).end();return;}
-  try{const asset=resolve(root,'.'+path+(path.endsWith('/')?'index.html':''));if(!asset.startsWith(root+'/'))throw Error();const body=await readFile(asset);response.setHeader('Content-Type',asset.endsWith('.css')?'text/css':asset.endsWith('.js')?'text/javascript':asset.endsWith('.ttf')?'font/ttf':'text/html');response.end(body);}catch{response.writeHead(404).end();}
+  if(path!=='/web/public/almanac.svg'&&!path.startsWith('/docs/design/mocks/')&&!path.startsWith('/web/public/fonts/')){response.writeHead(404).end();return;}
+  try{const asset=resolve(root,'.'+path+(path.endsWith('/')?'index.html':''));if(!asset.startsWith(root+'/'))throw Error();const body=await readFile(asset);response.setHeader('Content-Type',asset.endsWith('.css')?'text/css':asset.endsWith('.js')?'text/javascript':asset.endsWith('.svg')?'image/svg+xml':asset.endsWith('.ttf')?'font/ttf':'text/html');response.end(body);}catch{response.writeHead(404).end();}
  });
  await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));
  const address=server.address();if(!address||typeof address==='string')throw Error('reference unavailable');
@@ -49,6 +49,7 @@ test(`settings matches the approved reference at ${width}px in ${theme} theme`,a
    const reference=await context.newPage();
    for(const [name,route,hash] of [['account','account','account'],['users','users','users'],['sessions','sessions','sessions'],['new','users/new','users/new'],['edit',`users/${users[1].id}`,'users/sam'],['password','password','password'],['setup','/activate#alu_setup_visual','activate/pending'],['disable',`users/${users[1].id}`,'users/sam']]){
     await actual.goto(route.startsWith('/')?route:'/settings/'+route);await actual.getByRole('heading',{level:1}).waitFor();
+    if(name==='setup')await expect(actual.locator('.settings-page .wordmark')).toHaveText('Almanac');
     if(name==='users')await actual.locator('tbody tr').first().waitFor();
     else await actual.getByLabel(name==='sessions'?'Inactivity timeout (minutes)':name==='password'||name==='setup'?'Password':'Full name',{exact:true}).waitFor();
     await actual.evaluate(()=>document.fonts.ready);
