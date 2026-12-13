@@ -36,8 +36,8 @@ local checks only when a concrete shared-impact risk or explicit acceptance requ
 needs them, and explain that reason before execution. CI runs the broad PR gates; a
 focused local pass does not waive a required CI gate.
 
-Every PR and push to main runs `make check-workflows`. Require **CI gate**
-in the main ruleset after it has reported on both kinds of PR. It requires
+Every PR and push to main runs `make check-workflows`. The main ruleset requires
+**CI gate** from GitHub Actions (app ID 15368). The gate requires
 workflow checks, all four application suites and native AMD64 and ARM64
 `make check-runtimes` jobs for application changes. Runtime checks verify the
 configured user, CA bundle path and absence of local helpers. They launch both
@@ -73,6 +73,14 @@ including those without fixes. Database and scanner errors also fail the job.
 Review lower severities in the job logs before release. This rehearsal covers
 the two unsigned runtime images. It excludes the chart init image and browser
 dependency tree and grants no signing or publication access.
+
+For a manual rehearsal, select **Actions → Release rehearsal → Run workflow**
+on `main` after push CI finishes. A read-only job checks the active required
+check and the successful gate in the latest push CI run for that commit. It
+rejects other refs and a commit superseded before verification finishes.
+A separate runner checks out that SHA and runs `make check-release`. Review
+the verified SHA and CI run ID in the first job and the four scans and rendered
+image digests in the second. No packages are retained or published.
 
 Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
