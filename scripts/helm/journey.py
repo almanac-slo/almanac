@@ -1,6 +1,7 @@
 """Run inside the disposable client pod. Never print credentials or API bodies."""
 import http.cookiejar
 import json
+import os
 import secrets
 import socket
 import ssl
@@ -85,6 +86,7 @@ def collect():
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     stage = sys.argv[1]
     if stage == "deny":
         wait_for("blocked ingress from unselected client", denied, 30)

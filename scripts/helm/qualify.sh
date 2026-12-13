@@ -47,6 +47,9 @@ kubectl wait --for=condition=Ready node --all --timeout=90s
 docker exec "$node" cat /etc/rancher/k3s/k3s.yaml > "$dir/kubeconfig"
 kubectl create namespace almanac
 kubectl label namespace almanac pod-security.kubernetes.io/enforce=restricted
+for namespace in default almanac; do
+    kubectl -n "$namespace" wait --for=create serviceaccount/default --timeout=60s
+done
 
 # Use the same pinned fixture images and Go builder as the Compose journey.
 postgres=$(awk '/image: postgres:/ {print $2}' compose.yaml)
