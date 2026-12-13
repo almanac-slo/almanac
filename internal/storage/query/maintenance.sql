@@ -20,7 +20,24 @@ SELECT e.id,e.created_at,r.revision FROM public.almanac_maintenance_exclusions e
 JOIN public.almanac_maintenance_exclusion_revisions r ON r.exclusion_id = e.id AND r.revision = e.current_revision
 WHERE (e.created_at,e.id)>(sqlc.arg(after_time)::timestamptz,sqlc.arg(after_id)::uuid)
   AND (sqlc.arg(scoped)::boolean OR r.scope_kind = 'slos')
+  AND (sqlc.narg(day_start)::timestamptz IS NULL OR
+    (r.starts_at < sqlc.narg(day_start)::timestamptz + interval '24 hours' AND r.ends_at > sqlc.narg(day_start)::timestamptz))
+  AND (sqlc.arg(lifecycle)::text IN ('', 'all')
+    OR (sqlc.arg(lifecycle)::text = 'history') = (r.tombstone OR r.ends_at <= sqlc.arg(as_of)::timestamptz))
 ORDER BY e.created_at,e.id LIMIT sqlc.arg(page_limit);
+
+-- name: CountMaintenanceWeek :many
+WITH days AS (
+  SELECT sqlc.arg(monday)::timestamptz + generate_series(0,6) * interval '24 hours' AS day_start
+)
+SELECT d.day_start::timestamptz AS day_utc, count(r.exclusion_id) AS windows
+FROM days d
+LEFT JOIN (public.almanac_maintenance_exclusions e
+  JOIN public.almanac_maintenance_exclusion_revisions r ON r.exclusion_id = e.id AND r.revision = e.current_revision)
+  ON r.starts_at < d.day_start + interval '24 hours' AND r.ends_at > d.day_start
+  AND (sqlc.arg(lifecycle)::text IN ('', 'all')
+    OR (sqlc.arg(lifecycle)::text = 'history') = (r.tombstone OR r.ends_at <= sqlc.arg(as_of)::timestamptz))
+GROUP BY d.day_start ORDER BY d.day_start;
 -- name: ListMaintenanceGrids :many
 SELECT d.slo_id,d.revision,d.cadence_seconds,d.activated_at,d.evaluation_valid_from,m.effective_from,m.measurement_kind,m.component_mode
 FROM public.almanac_slo_definitions d JOIN public.almanac_sli_measurements m ON m.sli_id=d.sli_id AND m.revision=d.measurement_revision

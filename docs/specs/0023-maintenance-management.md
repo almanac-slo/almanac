@@ -86,6 +86,23 @@ When upgrading from versions that omitted some observation grid changes, preserv
 previously recorded coverage where the grid history is unavailable. Reject a new
 service-scoped historical declaration that needs that grid history to validate its bounds.
 
+### Agenda filters
+
+Approved 2026-12-13. The scoped list accepts optional `day` (UTC YYYY-MM-DD)
+and `lifecycle` (all, upcoming or history). A day matches any positive overlap
+with its half-open UTC interval. Upcoming includes in-progress windows.
+History includes tombstones and windows ending at or before server time.
+Apply both filters before cursor pagination and reject cursors for other filters.
+Preserve existing ordering and unfiltered responses for callers omitting both.
+
+When either filter is present return seven Monday-first counts for the selected
+UTC week (current week if no day is selected). Count each matching window
+once per overlapping day across all pages, using the lifecycle filter alone.
+The UI defaults to all windows and lets users jump to a date, select or clear
+a day and change lifecycle. Reset pagination when filters change.
+In Upcoming, refresh the current page and week counts once when a visible
+window ends according to the server clock. Keep the selected day and cursor.
+
 ### UI presentation
 
 Creation follows Context (title and reason), Scope, then Schedule. Fleet-scale selection and impact inspection follow AC-08.
@@ -184,6 +201,10 @@ its persistence/API design is a prerequisite rather than an assumed implementati
 
 - AC-08: Reuse shared Almanac pickers, calendar, form, list and chart patterns. Search service/owner or objective context across the full catalogue; bound suggestions and paginate affected-objective inspection. A 50-service fixture must not render 50 checkbox choices or expand the entire affected population into the form.
 
+- AC-09: For a UTC day with eleven matching windows and a ten-row page,
+  show eleven on the week strip. Changing lifecycle or day resets the cursor.
+  A window ending exactly at the day boundary is absent from that day.
+
 ## Implementation dependencies
 
 The next slice needs an exact API and CLI contract, a bounded bulk publication
@@ -197,3 +218,4 @@ See [plan 0046](../plans/0046-maintenance-management.md).
 - 2026-11-17: Drafted the initial direction.
 - 2026-11-18: Accepted the scope, prospective membership and in-Almanac suppression contract.
 - 2026-11-18: Defined upgrade behavior for missing observation grid history. Preserve recorded elapsed coverage and reject new service-scoped historical declarations that require an unavailable grid to validate their bounds.
+- 2026-12-13: Approved UTC week counts and lifecycle and day filters on the scoped maintenance list.

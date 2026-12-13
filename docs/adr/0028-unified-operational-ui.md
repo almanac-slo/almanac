@@ -5,7 +5,7 @@
 - Accepted: 2026-11-04
 - Approval: Crit session `9a46588aaaa4` approved with no comments, 2026-11-04; the mocks it references were approved in the same day's working conversation
 - Related specs: [SPEC-0012](../specs/0012-user-interface.md), [SPEC-0018](../specs/0018-agent-management-usability.md)
-- Supersedes / superseded by: supersedes the right-rail SLO detail composition and the slo-tracker screenshots as acceptance reference in [the visual reference](../design/slo-visual-reference.md); amends the native-select rule in [the design guide](../../web/DESIGN_SYSTEM.md); SLI vocabulary in decision 3 and right-aligned numerics in decision 1 amended by [ADR-0032](0032-centred-list-tables-and-data-state-vocabulary.md)
+- Supersedes / superseded by: supersedes the right-rail SLO detail composition and the slo-tracker screenshots as acceptance reference in [the visual reference](../design/slo-visual-reference.md); amends the native-select rule in [the design guide](../../web/DESIGN_SYSTEM.md); SLI vocabulary in decision 3 and right-aligned numerics in decision 1 amended by [ADR-0032](0032-centred-list-tables-and-data-state-vocabulary.md). Visual treatment superseded by [ADR-0060](0060-option-a.md).
 
 SLO detail composition is superseded by [ADR-0049](0049-slo-budget-in-context-detail.md).
 

@@ -4,14 +4,14 @@ test('catalogue foundations and shared controls work at this viewport and theme'
   await page.goto('/design-system');
   await expect(page.getByRole('heading', { name: 'Clear signals. Steady decisions.' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Catalogue sections' })).toBeVisible();
-  await expect(page.getByText('Paper', { exact: true })).toBeVisible();
+  await expect(page.getByText('Canvas', { exact: true })).toBeVisible();
   const theme = testInfo.project.name.includes('dark') ? 'dark' : 'light';
   await expect.poll(() => page.locator('html').evaluate((element) => getComputedStyle(element).colorScheme)).toBe(theme);
-  await expect.poll(() => page.evaluate(() => document.fonts.check('400 20px "Almanac Slab"'))).toBe(true);
+  await expect(page.locator('.catalogue-intro h1')).toHaveCSS('font-family', /system-ui/);
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
   const geometry = await page.evaluate(() => ({
-    buttonPadding: parseFloat(getComputedStyle(document.querySelector('.ui-button')!).paddingLeft),
+    buttonPadding: parseFloat(getComputedStyle(document.querySelector('#buttons .ui-button')!).paddingLeft),
     panelPadding: parseFloat(getComputedStyle(document.querySelector('.ui-panel')!).paddingLeft),
     navigationGap: parseFloat(getComputedStyle(document.querySelector('.catalogue-nav')!).columnGap),
     titleSize: parseFloat(getComputedStyle(document.querySelector('.catalogue-intro h1')!).fontSize),
@@ -20,6 +20,9 @@ test('catalogue foundations and shared controls work at this viewport and theme'
   expect(geometry.panelPadding).toBeGreaterThanOrEqual(16);
   expect(geometry.navigationGap).toBeGreaterThanOrEqual(12);
   expect(geometry.titleSize).toBeLessThanOrEqual(44);
+  await page.locator('#operational').getByRole('radio', { name: 'Custom…' }).first().click();
+  await page.getByRole('textbox', { name: 'Custom target' }).fill('101');
+  await expect(page.locator('.ui-chip--invalid')).toBeVisible();
   const contrast = await page.evaluate(() => {
     const luminance = (color: string) => {
       const rgb = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((value) => {
@@ -36,7 +39,7 @@ test('catalogue foundations and shared controls work at this viewport and theme'
       const values = [luminance(style.color), luminance(background)].sort((a, b) => b - a);
       return (values[0]! + 0.05) / (values[1]! + 0.05);
     };
-    return Object.fromEntries(['body', '.ui-button--primary', '.ui-status--healthy', '.ui-status--warning', '.ui-status--breached', '.ui-status--no-data', '.ui-status--stale', '.ui-mark--healthy', '.ui-mark--warning', '.ui-mark--breached', '.ui-mark--stale', '.ui-chip[aria-checked="true"]', '.ui-segmented__option[aria-checked="true"]'].map((selector) => [selector, ratio(selector)]));
+    return Object.fromEntries(['body', '.ui-button--primary', '.ui-status--healthy', '.ui-status--warning', '.ui-status--breached', '.ui-status--no-data', '.ui-status--stale', '.ui-mark--healthy', '.ui-mark--warning', '.ui-mark--breached', '.ui-mark--stale', '.ui-chip--invalid', '.ui-chip:not(.ui-chip--invalid)[aria-checked="true"]', '.ui-segmented__option[aria-checked="true"]'].map((selector) => [selector, ratio(selector)]));
   });
   for (const [selector, ratio] of Object.entries(contrast)) expect(ratio, `${selector} contrast`).toBeGreaterThanOrEqual(4.5);
   await page.screenshot({ path: testInfo.outputPath('catalogue.png'), fullPage: true });
@@ -62,6 +65,7 @@ test('application shell preview keeps navigation available at each viewport and 
   const navigation = preview.getByRole('navigation', { name: 'Primary navigation' });
   await expect(navigation.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
   expect(await navigation.locator('.app-navigation__group').first().getByRole('link').allTextContents()).toEqual(['SLOs','SLIs','Services']);
+  await expect(navigation.getByRole('link', { name: 'Maintenance' })).toHaveAttribute('href', '/maintenance');
   const slos = navigation.getByRole('link', { name: 'SLOs' });
   await expect(slos).toHaveAttribute('href', '/slos');
   await expect(slos).not.toHaveAttribute('aria-disabled', 'true');
@@ -91,6 +95,17 @@ test('application shell preview keeps navigation available at each viewport and 
     await expect(preview.locator('.app-sidebar.is-open')).toHaveCount(0);
     await expect(navigation.getByRole('link', { name: 'Agents' })).toBeFocused();
   } else {
+    const toggle = preview.getByRole('button', { name: 'Toggle sidebar' });
+    const sidebar = preview.locator('.app-sidebar');
+    const width = await sidebar.evaluate(node => node.clientWidth);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(await sidebar.evaluate(node => node.clientWidth)).toBeLessThan(width);
+    await expect(navigation.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+    await expect(navigation.getByRole('link')).toHaveCount(8);
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await preview.getByRole('button', { name: 'Sign out' }).focus();
     await page.keyboard.press('Tab');
     await expect(preview.getByRole('button', { name: 'Register agent' })).toBeFocused();
@@ -206,7 +221,7 @@ test('operational controls: picker, chips and segmented filter work by keyboard 
     inset: getComputedStyle(document.documentElement).getPropertyValue('--card-inset').trim(),
   }));
   expect(geometry.chip).toBeGreaterThanOrEqual(38);
-  expect(geometry.radius).toBe('3px');
+  expect(geometry.radius).toBe('7px');
   expect(geometry.shape).toBe(11);
   expect(geometry.inset).toBe(testInfo.project.name.startsWith('mobile') ? '14px' : '24px');
   await page.screenshot({ path: testInfo.outputPath(`operational-${testInfo.project.name}.png`), fullPage: true, animations: 'disabled' });

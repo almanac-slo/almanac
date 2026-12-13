@@ -72,6 +72,7 @@ type Querier interface {
 	CountMaintenanceImpactMembers(ctx context.Context, arg CountMaintenanceImpactMembersParams) (int64, error)
 	CountMaintenancePreviewMembers(ctx context.Context, arg CountMaintenancePreviewMembersParams) (int64, error)
 	CountMaintenancePreviewServices(ctx context.Context, arg CountMaintenancePreviewServicesParams) (int64, error)
+	CountMaintenanceWeek(ctx context.Context, arg CountMaintenanceWeekParams) ([]CountMaintenanceWeekRow, error)
 	CountManagedUsers(ctx context.Context, arg CountManagedUsersParams) (int64, error)
 	// Evaluate classification once per SLO, rather than once per count bucket.
 	CountSloOverviewGroups(ctx context.Context, arg CountSloOverviewGroupsParams) (CountSloOverviewGroupsRow, error)

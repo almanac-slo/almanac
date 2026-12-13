@@ -11,7 +11,7 @@ test('selected alert detail cards and exact keyboard inspection @matrix', async 
   const example = page.locator('#alert-detail'), detail = example.locator('.alert-occurrence-detail');
   await expect(detail.getByRole('heading', { level: 1 })).toHaveText('Checkout sustained burn');
   await expect(detail.getByRole('link', { name: 'Checkout availability' })).toHaveAttribute('href', '/design-system#alert-detail-slo');
-  await expect(detail.getByText('12.5×', { exact: true })).toHaveCSS('color', info.project.name.endsWith('dark') ? 'rgb(243, 157, 165)' : 'rgb(165, 43, 56)');
+  await expect(detail.getByText('12.5×', { exact: true })).toHaveCSS('color', info.project.name.endsWith('dark') ? 'rgb(255, 143, 163)' : 'rgb(189, 52, 80)');
   const chart = detail.getByRole('group', { name: /Inspect Burn rate/ });
   await expect(chart.locator('[data-chart-ready="true"]')).toBeVisible();
   await chart.scrollIntoViewIfNeeded();
@@ -26,7 +26,7 @@ test('selected alert detail cards and exact keyboard inspection @matrix', async 
   await page.keyboard.press('Escape'); await expect(chart.getByRole('tooltip')).toHaveCount(0);
   const geometry = await detail.evaluate(element => ({ width: document.documentElement.scrollWidth, viewport: innerWidth, title: element.querySelector('h1')!.getBoundingClientRect().toJSON() }));
   expect(geometry.width).toBe(geometry.viewport);
-  await expect(detail.getByRole('heading', { name: 'Burn rate', exact: true })).toHaveCSS('font-family', /Almanac Slab/);
+  await expect(detail.getByRole('heading', { name: 'Burn rate', exact: true })).toHaveCSS('font-family', /system-ui/);
   if (info.project.name === 'desktop-dark') await capture(page, detail, '../.local/alert-detail-keyboard-focus-dark.png');
   await detail.getByRole('heading', { level: 1 }).click();
   await capture(page, detail, `../.local/alert-detail-${info.project.name}.png`);

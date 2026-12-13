@@ -194,7 +194,7 @@ test('reopening charts across navigation and theme changes leaves the page error
     await charts.click();
     await expect(page.getByRole('heading', { name: 'Aligned charts and exact values' })).toBeVisible();
     if (cycle < 2) {
-      await page.locator('.masthead').getByRole('link', { name: 'ALMANAC' }).click();
+      await page.locator('.masthead').getByRole('link', { name: 'Almanac' }).click();
       await expect(page.getByRole('heading', { name: 'Unable to check your session' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
       await page.goBack();

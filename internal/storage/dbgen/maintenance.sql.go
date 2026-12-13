@@ -60,6 +60,51 @@ func (q *Queries) AdvanceMaintenanceState(ctx context.Context, arg AdvanceMainte
 	return revision, err
 }
 
+const countMaintenanceWeek = `-- name: CountMaintenanceWeek :many
+WITH days AS (
+  SELECT $3::timestamptz + generate_series(0,6) * interval '24 hours' AS day_start
+)
+SELECT d.day_start::timestamptz AS day_utc, count(r.exclusion_id) AS windows
+FROM days d
+LEFT JOIN (public.almanac_maintenance_exclusions e
+  JOIN public.almanac_maintenance_exclusion_revisions r ON r.exclusion_id = e.id AND r.revision = e.current_revision)
+  ON r.starts_at < d.day_start + interval '24 hours' AND r.ends_at > d.day_start
+  AND ($1::text IN ('', 'all')
+    OR ($1::text = 'history') = (r.tombstone OR r.ends_at <= $2::timestamptz))
+GROUP BY d.day_start ORDER BY d.day_start
+`
+
+type CountMaintenanceWeekParams struct {
+	Lifecycle string             `json:"lifecycle"`
+	AsOf      pgtype.Timestamptz `json:"as_of"`
+	Monday    pgtype.Timestamptz `json:"monday"`
+}
+
+type CountMaintenanceWeekRow struct {
+	DayUtc  pgtype.Timestamptz `json:"day_utc"`
+	Windows int64              `json:"windows"`
+}
+
+func (q *Queries) CountMaintenanceWeek(ctx context.Context, arg CountMaintenanceWeekParams) ([]CountMaintenanceWeekRow, error) {
+	rows, err := q.db.Query(ctx, countMaintenanceWeek, arg.Lifecycle, arg.AsOf, arg.Monday)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountMaintenanceWeekRow{}
+	for rows.Next() {
+		var i CountMaintenanceWeekRow
+		if err := rows.Scan(&i.DayUtc, &i.Windows); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const enqueueMaintenanceWork = `-- name: EnqueueMaintenanceWork :exec
 INSERT INTO public.almanac_slo_exclusion_work(slo_id,desired_revision,work_version,affected_start,affected_end,next_attempt_at) VALUES ($1,$2,1,$3,$4,$5)
 ON CONFLICT (slo_id) DO UPDATE SET desired_revision=excluded.desired_revision,work_version=almanac_slo_exclusion_work.work_version+1,
@@ -269,13 +314,20 @@ SELECT e.id,e.created_at,r.revision FROM public.almanac_maintenance_exclusions e
 JOIN public.almanac_maintenance_exclusion_revisions r ON r.exclusion_id = e.id AND r.revision = e.current_revision
 WHERE (e.created_at,e.id)>($1::timestamptz,$2::uuid)
   AND ($3::boolean OR r.scope_kind = 'slos')
-ORDER BY e.created_at,e.id LIMIT $4
+  AND ($4::timestamptz IS NULL OR
+    (r.starts_at < $4::timestamptz + interval '24 hours' AND r.ends_at > $4::timestamptz))
+  AND ($5::text IN ('', 'all')
+    OR ($5::text = 'history') = (r.tombstone OR r.ends_at <= $6::timestamptz))
+ORDER BY e.created_at,e.id LIMIT $7
 `
 
 type ListMaintenanceIdentitiesParams struct {
 	AfterTime pgtype.Timestamptz `json:"after_time"`
 	AfterID   pgtype.UUID        `json:"after_id"`
 	Scoped    bool               `json:"scoped"`
+	DayStart  pgtype.Timestamptz `json:"day_start"`
+	Lifecycle string             `json:"lifecycle"`
+	AsOf      pgtype.Timestamptz `json:"as_of"`
 	PageLimit int32              `json:"page_limit"`
 }
 
@@ -290,6 +342,9 @@ func (q *Queries) ListMaintenanceIdentities(ctx context.Context, arg ListMainten
 		arg.AfterTime,
 		arg.AfterID,
 		arg.Scoped,
+		arg.DayStart,
+		arg.Lifecycle,
+		arg.AsOf,
 		arg.PageLimit,
 	)
 	if err != nil {

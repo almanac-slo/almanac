@@ -85,3 +85,4 @@ well as benefits. Do not invent alternatives or measurements to justify a choice
 | [ADR-0057](0057-on-demand-performance.md) | Run performance benchmarks on demand | accepted |
 | [ADR-0058](0058-release-security.md) | Isolate verification from publication | accepted |
 | [ADR-0059](0059-helm-workloads.md) | Independent restricted Helm workloads | accepted |
+| [ADR-0060](0060-option-a.md) | Option A across Almanac | accepted |

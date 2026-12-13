@@ -101,14 +101,14 @@
     screen.innerHTML=`<article class="service-overview">`+
       heading(service.name,`${refresh()}${canWrite()?route('Edit service',`edit/${service.id}`,'btn primary'):'<span class="read-only">View only</span>'}`,`<span aria-current="page">${esc(service.name)}</span>`)+readNotice()+
       `<section class="panel service-info" aria-label="Service information"><div><h2>Description</h2><p class="service-description">${esc(service.description||'No description added.')}</p></div><div><h2>Owner</h2><strong class="service-owner">${esc(service.owner||'Unassigned')}</strong>${contact}</div><div><h2>Labels</h2>${service.labels.length?tags(service):'<p class="muted">No labels added.</p>'}</div><div><h2>Links</h2>${service.links.length?`<nav class="service-quick-links" aria-label="Service links">${service.links.map(([name,url])=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)} <span aria-hidden="true">↗</span></a>`).join('')}</nav>`:'<p class="muted">No links added.</p>'}</div></section>`+
+      `<section class="service-section service-dependencies"><header><h2>Dependencies</h2><a href="#map/a">Explore graph ↗</a></header>${serviceRelationships(service)}</section>`+
       `<section class="service-section service-objectives"><header><div><h2>SLOs</h2>${slos.length?`<div class="service-result-summary" aria-label="SLO results">${results}</div>`:''}</div>${canWrite()&&slos.length?route('Create SLO',`slo-component/${service.id}`,'btn'):''}</header><div class="panel service-slo-table">${sloTable(service)}</div></section>`+
-      `<section class="service-section service-dependencies"><header><h2>Dependencies</h2></header>${serviceRelationships(service)}</section>`+
       (canWrite()?`<section class="danger-zone"><div><h2>Delete service</h2><p>${count(service)?`${count(service)} SLOs reference this service.`:'No SLOs reference this service.'}</p></div>${btn('Delete service…','delete','danger-outline',`data-id="${service.id}"`)}</section>`:'')+'</article>';
   }
   function serviceRelationships(service) {
     const consumers=uses(service),providers=service.deps.map(get).filter(Boolean);
     if(!consumers.length&&!providers.length)return '<p class="dependency-empty">No dependencies recorded.</p>';
-    const branch=(label,records,direction)=>`<div class="dependency-branch ${direction}"><h3>${label}<span>${records.length}</span></h3><div class="dependency-node-stack">${records.length?`<ul class="dependency-nodes">${records.map(other=>`<li><a class="dependency-node" href="#service/${other.id}" aria-label="Open ${esc(other.name)}. ${esc(direction==='inbound'?`${other.name} depends on ${service.name}`:`${service.name} depends on ${other.name}`)}"><span class="dependency-node-icon" aria-hidden="true">${icons.service}</span><span><strong>${esc(other.name)}</strong>${other.owner?`<small>${esc(other.owner)}</small>`:''}</span><span class="dependency-open" aria-hidden="true">↗</span></a></li>`).join('')}</ul>`:`<p class="dependency-empty">${direction==='inbound'?'No services recorded.':'No dependencies recorded.'}</p>`}</div></div>`;
+    const branch=(label,records,direction)=>`<div class="dependency-branch ${direction}"><h3>${label}<span>${records.length}</span></h3><div class="dependency-node-stack">${records.length?`<ul class="dependency-nodes">${records.map(other=>`<li><a class="dependency-node" href="#service/${other.id}" aria-label="Open ${esc(other.name)}. ${esc(direction==='inbound'?`${other.name} depends on ${service.name}`:`${service.name} depends on ${other.name}`)}"><span class="dependency-node-icon" aria-hidden="true">${icons.service}</span><span><strong>${esc(other.name)}</strong>${other.owner?`<small>${esc(other.owner)}</small>`:''}</span></a></li>`).join('')}</ul>`:`<p class="dependency-empty">${direction==='inbound'?'No services recorded.':'No dependencies recorded.'}</p>`}</div></div>`;
     return `<div class="dependency-scene" data-presentation="${dependencyStyle}" data-has-consumers="${consumers.length>0}" data-has-providers="${providers.length>0}">${branch('Used by',consumers,'inbound')}<div class="dependency-current"><div class="dependency-current-node"><span class="dependency-node-icon" aria-hidden="true">${icons.service}</span><strong>${esc(service.name)}</strong><small>This service</small></div></div>${branch('Depends on',providers,'outbound')}</div>`;
   }
   function connectServiceDependencies() {
@@ -117,15 +117,15 @@
     scene.insertAdjacentHTML('afterbegin','<svg class="dependency-connections" aria-hidden="true"></svg>');
     const connections=scene.querySelector('.dependency-connections');
     function draw(){
-      const current=scene.querySelector('.dependency-current .dependency-node-icon').getBoundingClientRect();
+      const current=scene.querySelector('.dependency-current-node').getBoundingClientRect();
       if(!current.width){connections.innerHTML='';return;}
       const bounds=scene.getBoundingClientRect(),left=bounds.left+scene.clientLeft,top=bounds.top+scene.clientTop;
       connections.setAttribute('viewBox',`0 0 ${scene.clientWidth} ${scene.clientHeight}`);
       const paths=[...scene.querySelectorAll('.dependency-node')].map(node=>{
-        const other=node.querySelector('.dependency-node-icon').getBoundingClientRect(),inbound=!!node.closest('.inbound');
+        const other=node.getBoundingClientRect(),inbound=!!node.closest('.inbound');
         const from=inbound?other:current,to=inbound?current:other;
-        const sx=from.right-left+(inbound?8:10),sy=from.top-top+from.height/2;
-        const ex=to.left-left-(inbound?10:8),ey=to.top-top+to.height/2,bend=(sx+ex)/2;
+        const sx=from.right-left,sy=from.top-top+from.height/2;
+        const ex=to.left-left-3,ey=to.top-top+to.height/2,bend=(sx+ex)/2;
         return `<path class="map-edge active" d="M${sx},${sy} C${bend},${sy} ${bend},${ey} ${ex},${ey}" marker-end="url(#detail-dependency-arrow)"/>`;
       }).join('');
       connections.innerHTML=`<defs><marker id="detail-dependency-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--selection)" stroke-width="1.5"/></marker></defs>${paths}`;
