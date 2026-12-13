@@ -2930,6 +2930,27 @@ func (e GetAlertEvidenceParamsSelection) Valid() bool {
 	}
 }
 
+// Defines values for ListScopedMaintenanceParamsLifecycle.
+const (
+	ListScopedMaintenanceParamsLifecycleAll      ListScopedMaintenanceParamsLifecycle = "all"
+	ListScopedMaintenanceParamsLifecycleHistory  ListScopedMaintenanceParamsLifecycle = "history"
+	ListScopedMaintenanceParamsLifecycleUpcoming ListScopedMaintenanceParamsLifecycle = "upcoming"
+)
+
+// Valid indicates whether the value is a known member of the ListScopedMaintenanceParamsLifecycle enum.
+func (e ListScopedMaintenanceParamsLifecycle) Valid() bool {
+	switch e {
+	case ListScopedMaintenanceParamsLifecycleAll:
+		return true
+	case ListScopedMaintenanceParamsLifecycleHistory:
+		return true
+	case ListScopedMaintenanceParamsLifecycleUpcoming:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListServicesParamsCoverage.
 const (
 	ListServicesParamsCoverageAll     ListServicesParamsCoverage = "all"
@@ -4192,6 +4213,12 @@ type MaintenanceAllServicesScope struct {
 // MaintenanceAllServicesScopeKind defines model for MaintenanceAllServicesScope.Kind.
 type MaintenanceAllServicesScopeKind string
 
+// MaintenanceDayCount defines model for MaintenanceDayCount.
+type MaintenanceDayCount struct {
+	Count int64  `json:"count"`
+	Day   string `json:"day"`
+}
+
 // MaintenanceEnd defines model for MaintenanceEnd.
 type MaintenanceEnd struct {
 	// End Use a zero-offset UTC instant at whole-second precision aligned to the applicable observation grids.
@@ -4543,6 +4570,9 @@ type ScopedMaintenanceOverflow struct {
 type ScopedMaintenancePage struct {
 	Items      []ScopedMaintenanceWindow `json:"items"`
 	NextCursor *string                   `json:"next_cursor,omitempty"`
+
+	// Week Present for agenda queries. Monday through Sunday UTC counts across all pages for the selected lifecycle.
+	Week *[]MaintenanceDayCount `json:"week,omitempty"`
 }
 
 // ScopedMaintenanceTimelineInterval defines model for ScopedMaintenanceTimelineInterval.
@@ -5989,7 +6019,16 @@ type GetProvidersParams struct {
 type ListScopedMaintenanceParams struct {
 	Limit  *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
 	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Day Include windows overlapping this UTC date. Excludes windows ending at midnight at the start of the day.
+	Day *string `form:"day,omitempty" json:"day,omitempty"`
+
+	// Lifecycle Upcoming includes active windows. History includes ended, cancelled and withdrawn windows.
+	Lifecycle *ListScopedMaintenanceParamsLifecycle `form:"lifecycle,omitempty" json:"lifecycle,omitempty"`
 }
+
+// ListScopedMaintenanceParamsLifecycle defines parameters for ListScopedMaintenance.
+type ListScopedMaintenanceParamsLifecycle string
 
 // CreateScopedMaintenanceParams defines parameters for CreateScopedMaintenance.
 type CreateScopedMaintenanceParams struct {
@@ -13833,6 +13872,30 @@ func NewListScopedMaintenanceRequest(server string, params *ListScopedMaintenanc
 		if params.Cursor != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Day != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "day", *params.Day, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Lifecycle != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "lifecycle", *params.Lifecycle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -33532,6 +33595,32 @@ func (siw *ServerInterfaceWrapper) ListScopedMaintenance(w http.ResponseWriter, 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "day" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "day", r.URL.Query(), &params.Day, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "day"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "day", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "lifecycle" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lifecycle", r.URL.Query(), &params.Lifecycle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lifecycle"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lifecycle", Err: err})
 		}
 		return
 	}

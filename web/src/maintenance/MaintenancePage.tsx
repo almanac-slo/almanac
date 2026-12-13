@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AuthContext } from '../auth/client.ts';
-import { LoadingIndicator, PageHeader, Pager, RefreshButton, StatusChip, Toolbar, ToolbarSpacer, resourceRowClick } from '../components/ui/index.ts';
+import { Button, DatePicker, SegmentedControl, LoadingIndicator, PageHeader, Pager, RefreshButton, StatusChip, Toolbar, ToolbarSpacer, resourceRowClick } from '../components/ui/index.ts';
 import type { ServerClock } from '../slos/client.ts';
-import { maintenanceClient, type MaintenancePage as WindowPage, type MaintenanceWindow } from './client.ts';
+import { maintenanceClient, type Lifecycle, type MaintenancePage as WindowPage, type MaintenanceWindow } from './client.ts';
 import { MaintenanceTime, MaintenanceWindowImpact } from './MaintenanceImpact.tsx';
 import { scopeIDs, scopeLabels } from './ScopePicker.tsx';
 import { MaintenanceLifecycle } from './MaintenanceLifecycle.tsx';
@@ -11,9 +11,7 @@ import { ScheduleMaintenance } from './ScheduleMaintenance.tsx';
 import './maintenance.css';
 
 const root = '/maintenance';
-const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 const scheduleDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-const timeLabel = (time: string) => format.format(new Date(time));
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';
 
 function ScheduleTime({ value }: { value: string }) {
@@ -63,7 +61,14 @@ function ScheduleLink() {
   return <a href="/maintenance/new" data-app-route className="ui-button ui-button--primary">Schedule maintenance</a>;
 }
 
-function WindowList({ canWrite }: { canWrite: boolean }) {
+const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' });
+const month = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' });
+
+function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearchParams }) {
+  const filter = params.get('lifecycle');
+  const lifecycle: Lifecycle = filter === 'history' || filter === 'upcoming' ? filter : 'all';
+  const day = params.get('day') ?? '';
+  const [week, setWeek] = useState<WindowPage['week']>();
   const [size, setSize] = useState(10);
   const [cursors, setCursors] = useState(['']);
   const [page, setPage] = useState<WindowPage>();
@@ -73,14 +78,22 @@ function WindowList({ canWrite }: { canWrite: boolean }) {
   const [clock, setClock] = useState<ServerClock>();
   const now = useWindowClock(clock, page?.items ?? []);
   const cursor = cursors.at(-1) ?? '';
+  const selection = lifecycle + ':' + day;
+  const [previousSelection, setPreviousSelection] = useState(selection);
+  if (selection !== previousSelection) {
+    setPreviousSelection(selection);
+    setPage(undefined);
+    setCursors(['']);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
     setBusy(true);
     setError('');
-    maintenanceClient.list(size, cursor, controller.signal).then(result => {
+    maintenanceClient.list(size, cursor, controller.signal, lifecycle, day).then(result => {
       if (controller.signal.aborted) return;
       setPage(result.value);
+      setWeek(result.value.week);
       setClock(result.serverClock);
       setBusy(false);
     }).catch(error => {
@@ -89,7 +102,7 @@ function WindowList({ canWrite }: { canWrite: boolean }) {
       setBusy(false);
     });
     return () => controller.abort();
-  }, [size, cursor, refresh]);
+  }, [size, cursor, refresh, lifecycle, day]);
 
   function changePage(nextCursors: string[], nextSize = size) {
     setPage(undefined);
@@ -97,24 +110,55 @@ function WindowList({ canWrite }: { canWrite: boolean }) {
     setCursors(nextCursors);
   }
 
+  function choose(next: Lifecycle, date: string) {
+    const query = new URLSearchParams();
+    if (next !== 'all') query.set('lifecycle', next);
+    if (date) query.set('day', date);
+    if (next === lifecycle && date === day) return;
+    navigate(query.size ? root + '?' + query : root);
+  }
+
   return <>
     <PageHeader title="Maintenance" actions={canWrite && <ScheduleLink />} />
-    <Toolbar><ToolbarSpacer /><RefreshButton label="Refresh maintenance" busy={busy} onClick={() => setRefresh(value => value + 1)} /></Toolbar>
+    <Toolbar>
+      <SegmentedControl<Lifecycle> label="Maintenance lifecycle" value={lifecycle} onChange={value => choose(value, day)}
+        options={[{value:'all', label:'All'}, {value:'upcoming', label:'Upcoming'}, {value:'history', label:'History'}]} />
+      <ToolbarSpacer />
+      <RefreshButton label="Refresh maintenance" busy={busy} onClick={() => setRefresh(value => value + 1)} />
+    </Toolbar>
+    <section className="maintenance-agenda" aria-label="Maintenance calendar" aria-busy={busy}>
+      <div className="maintenance-jump">
+        <DatePicker label="Jump to date (UTC)" value={day} today={new Date(now).toISOString().slice(0,10)} onValueChange={value => choose(lifecycle, value)} />
+        <Button variant="outline" disabled={!day} onClick={() => choose(lifecycle, '')}>All dates</Button>
+      </div>
+      <div className="maintenance-week" role="group" aria-label="Week in UTC">
+        {week?.map(({day: date, count}) => {
+          const utc = new Date(date);
+          const selected = day === date;
+          return <Button key={date} variant={selected ? 'selected' : 'ghost'} aria-pressed={selected}
+            aria-label={date + (page && !error ? ` · ${count} ${count === 1 ? 'window' : 'windows'}` : '')}
+            onClick={() => choose(lifecycle, selected ? '' : date)}>
+            <span>{weekday.format(utc)}</span><strong>{date.slice(8)}</strong><span>{month.format(utc)}</span>
+            <span className="maintenance-day-count">{page && !error ? count : '…'}</span>
+          </Button>;
+        })}
+      </div>
+    </section>
     {error && <p role="alert" className="ui-error">{error}</p>}
     {busy && !page && <LoadingIndicator label="Loading maintenance" />}
     {page && <div className="ui-resource-panel" aria-busy={busy || undefined}>
       {page.items.length > 0
-        ? <table className="ui-list-table ui-resource-table">
+        ? <table className="ui-list-table ui-resource-table maintenance-list">
           <thead><tr><th scope="col">Maintenance</th><th scope="col">Status</th><th scope="col">Scope</th><th scope="col">Starts (UTC)</th><th scope="col">Ends (UTC)</th></tr></thead>
           <tbody>{page.items.map(window => <tr key={window.id} onClick={event => resourceRowClick(event, () => navigate(`${root}/${window.id}`))}>
             <td data-label="Maintenance"><a href={`${root}/${window.id}`} data-app-route>{window.title}</a></td>
             <td data-label="Status"><StatusChip {...windowStatus(window, now)} /></td>
             <td data-label="Scope">{scopeLabels[window.scope.kind]}{window.scope.kind !== 'all_services' && ` · ${scopeIDs(window.scope).length}`}</td>
-            <td data-label="Starts (UTC)"><time dateTime={window.start}>{timeLabel(window.start)}</time></td>
-            <td data-label="Ends (UTC)"><time dateTime={window.end}>{timeLabel(window.end)}</time></td>
+            <td data-label="Starts (UTC)"><ScheduleTime value={window.start} /></td>
+            <td data-label="Ends (UTC)"><ScheduleTime value={window.end} /></td>
           </tr>)}</tbody>
         </table>
-        : <div className="maintenance-empty"><h2>No maintenance windows</h2><p>Scheduled and past maintenance windows appear here.</p></div>}
+        : <div className="maintenance-empty"><h2>No maintenance windows</h2><p>{day || lifecycle !== 'all' ? 'Try another date or lifecycle filter.' : 'Scheduled and past maintenance windows appear here.'}</p></div>}
       <Pager id="maintenance-page-size" label="Maintenance pages" position={`Page ${cursors.length}`} pageSize={size} pageSizes={[10, 20]}
         onPageSizeChange={value => value !== size && changePage([''], value)}
         hasPrevious={cursors.length > 1} hasNext={Boolean(page.next_cursor)} busy={busy}
@@ -232,5 +276,5 @@ export function MaintenancePage({ context }: { context: AuthContext }) {
   return <div className="maintenance-page">{id === 'new'
     ? canWrite ? <ScheduleMaintenance context={context} /> : <><PageHeader title="Schedule maintenance" /><p role="alert">An editor or administrator can schedule maintenance.</p></>
     : id ? <WindowDetail key={route} id={id} context={context} revision={revision} editing={!revision && params.get('edit') === '1'} />
-      : <WindowList canWrite={canWrite} />}</div>;
+      : <WindowList canWrite={canWrite} params={params} />}</div>;
 }

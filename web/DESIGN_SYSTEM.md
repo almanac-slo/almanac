@@ -185,6 +185,14 @@ Operational controls (ADR-0028), demonstrated in the catalogue's Operational sec
   ticks and captions. `--card-inset` (24 px, 14 px at or below 860 px) governs
   card headers, bodies, first/last table cells, pagers and lane labels.
 
+## Maintenance agenda
+
+Use the shared segmented control for All, Upcoming and History. Keep the
+UTC date picker and All dates reset aligned along the bottom. Give each
+weekday its own pressable button with month, date and window count. Use
+the server counts across all pages. Keep the selected date visible when
+changing lifecycle. Display start and end as 24-hour UTC clocks above dates.
+
 ## Catalogue and scope
 
 Run `make setup` once to install locked dependencies and Chromium. `make preview`

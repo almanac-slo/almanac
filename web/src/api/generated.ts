@@ -3422,6 +3422,13 @@ export interface components {
         ScopedMaintenancePage: {
             items: components["schemas"]["ScopedMaintenanceWindow"][];
             next_cursor?: string;
+            /** @description Present for agenda queries. Monday through Sunday UTC counts across all pages for the selected lifecycle. */
+            week?: components["schemas"]["MaintenanceDayCount"][];
+        };
+        MaintenanceDayCount: {
+            day: string;
+            /** Format: int64 */
+            count: number;
         };
         MaintenanceScopePreview: {
             scope: components["schemas"]["MaintenanceScope"];
@@ -6367,6 +6374,10 @@ export interface operations {
             query?: {
                 limit?: components["parameters"]["PageLimit"];
                 cursor?: components["parameters"]["PageCursor"];
+                /** @description Include windows overlapping this UTC date. Excludes windows ending at midnight at the start of the day. */
+                day?: string;
+                /** @description Upcoming includes active windows. History includes ended, cancelled and withdrawn windows. */
+                lifecycle?: "all" | "upcoming" | "history";
             };
             header?: never;
             path?: never;

@@ -20,3 +20,20 @@ Use the [UI contract](../specs/0012-user-interface.md), the
 [design guide](../../web/DESIGN_SYSTEM.md) and [testing strategy](../testing.md).
 Review catalogue and deployed journeys on the combined branch before merging.
 Measure SLI and SLO navigation separately from the visual checks.
+
+## Verification
+
+Navigation is in [PR 201](https://github.com/almanac-slo/almanac/pull/201).
+The foundation branch at 8461248 includes the responsive SLO comparison,
+service graph and alert changes. Focused UI tests passed after correcting
+font, border and independent reference differences. Deployed smoke passed.
+On the 20-objective, 35-day fixture, the maximum of ten cold loads was
+300 ms for SLO list, 192 ms for SLO detail, 150 ms for SLI list and 162 ms
+for SLI detail. The first deployed selection passed 15 of 16 journeys.
+The Loki agent became unreachable with no observations. An isolated Loki
+journey passed with unchanged assertions. The cause remains unconfirmed.
+
+The dependent [maintenance agenda](../specs/0023-maintenance-management.md#agenda-filters)
+uses a single read snapshot for the week totals and the requested page.
+Exercise the end-exclusive midnight boundary, filtered cursor and a day
+with more windows than the page size. Keep full CI and local review pending.

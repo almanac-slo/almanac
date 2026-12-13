@@ -539,3 +539,43 @@ func TestIntegrationMaintenanceAuthorityUpgradeBackfillsFence(t *testing.T) {
 		t.Fatalf("existing SLO has no zero fence: %d %d %v", count, revision, err)
 	}
 }
+
+func TestIntegrationMaintenanceAgenda(t *testing.T) {
+	f := newMaintenanceFixture(t)
+	midnight := f.at.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	for i, key := range []string{"before", "across", "after"} {
+		input := f.input(key)
+		input.Start = midnight.Add(time.Duration(i-2) * time.Hour)
+		input.End = input.Start.Add(2 * time.Hour)
+		if _, err := CreateMaintenance(t.Context(), f.f.databaseURL, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := ListMaintenanceInput{Proof: f.proof, Scoped: true, Now: f.clock, Limit: 1, Day: midnight.Format(time.DateOnly), Lifecycle: "upcoming"}
+	list := func() MaintenancePage {
+		t.Helper()
+		result, err := ListMaintenance(t.Context(), f.f.databaseURL, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := list()
+	index := (int(midnight.Weekday()) + 6) % 7
+	if len(first.Items) != 1 || first.NextCursor == "" || len(first.Week) != 7 || first.Week[index] != (MaintenanceDayCount{Day: query.Day, Count: 2}) {
+		t.Fatalf("agenda: %+v", first)
+	}
+	query.Cursor = first.NextCursor
+	second := list()
+	if len(second.Items) != 1 || second.Items[0].ID == first.Items[0].ID || second.NextCursor != "" || !slices.Equal(first.Week, second.Week) {
+		t.Fatalf("next page: %+v", second)
+	}
+	query.Lifecycle = "history"
+	if _, err := ListMaintenance(t.Context(), f.f.databaseURL, query); !errors.Is(err, ErrMaintenanceInvalid) {
+		t.Fatalf("reused cursor: %v", err)
+	}
+	query.Cursor = ""
+	if page := list(); len(page.Items) != 0 || page.Week[index].Count != 0 {
+		t.Fatalf("history: %+v", page)
+	}
+}

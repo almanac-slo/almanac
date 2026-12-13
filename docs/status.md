@@ -1,4 +1,4 @@
-Option A, 2026-12-13. [Plan 0052](plans/0052-option-a.md) tracks the migration under [ADR-0060](adr/0060-option-a.md), starting with [navigation](https://github.com/almanac-slo/almanac/pull/201). Integrated acceptance pending.
+Option A, 2026-12-13. [Plan 0052](plans/0052-option-a.md) tracks the migration under [ADR-0060](adr/0060-option-a.md), starting with [navigation](https://github.com/almanac-slo/almanac/pull/201). The shared UI and maintenance agenda are on dependent branches. See the plan for local evidence and pending CI.
 
 Secure distribution, 2026-12-13.
 [Plan 0051](plans/0051-secure-distribution.md) starts with CI isolation and production runtimes. Public release and PostgreSQL grant qualification remain pending.

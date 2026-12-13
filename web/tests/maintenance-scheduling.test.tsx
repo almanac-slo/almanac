@@ -600,3 +600,22 @@ it.each(['services', 'slos'] as const)('finds more matching %s without clearing 
   expect(serviceMode ? services : slos).toHaveBeenLastCalledWith({ q: 'Fleet owner', limit: 10, cursor: 'next' }, expect.any(AbortSignal));
   expect(within(screen.getByRole('list', { name: label })).getAllByRole('listitem')).toHaveLength(2);
 });
+
+it('applies UTC week and lifecycle filters before paging and restores the day on Back', async () => {
+  const week = Array.from({length:7}, (_, i) => ({day: '2026-11-' + (16+i), count: i === 2 ? 14 : 0}));
+  const list = vi.spyOn(maintenanceClient, 'list').mockResolvedValue({
+    value: {items:[record], week, next_cursor:'later'}, etag:'', serverClock:{ time:Date.parse(now), receivedAt:performance.now() },
+  });
+  history.replaceState({}, '', '/maintenance');
+  render(<MaintenancePage context={context} />);
+  fireEvent.click(await screen.findByRole('button', {name:'2026-11-18 · 14 windows'}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'all', '2026-11-18'));
+  fireEvent.click(await screen.findByRole('button', {name:/Next/}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, 'later', expect.any(AbortSignal), 'all', '2026-11-18'));
+  fireEvent.click(screen.getByRole('radio', {name:'History'}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'history', '2026-11-18'));
+  fireEvent.click(screen.getByRole('button', {name:'All dates'}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'history', ''));
+  act(() => history.back());
+  await waitFor(() => expect(screen.getByRole('button', {name:'2026-11-18 · 14 windows'})).toHaveAttribute('aria-pressed','true'));
+});

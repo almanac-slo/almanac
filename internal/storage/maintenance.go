@@ -100,19 +100,25 @@ type ReadMaintenanceInput struct {
 	Now      func() time.Time
 }
 type ListMaintenanceInput struct {
-	Scoped bool
-	Proof  DatasourceProof
-	Limit  int
-	Cursor string
-	Now    func() time.Time
+	Day, Lifecycle string
+	Scoped         bool
+	Proof          DatasourceProof
+	Limit          int
+	Cursor         string
+	Now            func() time.Time
 }
 type MaintenancePage struct {
+	Week       []MaintenanceDayCount
 	Items      []MaintenanceRecord
 	NextCursor string
 	Overflow   *MaintenanceOverflow
 	Pending    bool
 }
 
+type MaintenanceDayCount struct {
+	Day   string
+	Count int64
+}
 type MaintenanceOverflow struct {
 	Start, End time.Time
 	Count      int64
@@ -615,41 +621,70 @@ func ListMaintenance(ctx context.Context, databaseURL string, input ListMaintena
 	if input.Scoped {
 		kind = "scoped-maintenance"
 	}
+	agenda := input.Day != "" || input.Lifecycle != ""
+	if agenda {
+		if !input.Scoped || !slices.Contains([]string{"", "all", "upcoming", "history"}, input.Lifecycle) {
+			return page, ErrMaintenanceInvalid
+		}
+		kind += ":" + input.Lifecycle + ":" + input.Day
+	}
+	var day pgtype.Timestamptz
+	if input.Day != "" {
+		date, err := time.Parse(time.DateOnly, input.Day)
+		if err != nil || date.Year() < 1 || date.After(time.Date(9999, 12, 26, 0, 0, 0, 0, time.UTC)) {
+			return page, ErrMaintenanceInvalid
+		}
+		day = timestamp(date)
+	}
 	limit, cursor, err := validateAgentPage(kind, "", input.Limit, input.Cursor)
 	if err != nil {
 		return page, ErrMaintenanceInvalid
 	}
-	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, input.Proof.SessionVerifier, input.Now, "administrator", "editor", "viewer")
-	if err != nil {
-		return page, err
-	}
-	defer authTx.close()
-	after := timestamp(cursor.Time)
-	if cursor.Time.IsZero() {
-		after = timestamp(time.Unix(0, 0))
-	}
-	rows, err := authTx.q.ListMaintenanceIdentities(ctx, dbgen.ListMaintenanceIdentitiesParams{AfterTime: after, AfterID: uuidOrZero(cursor.ID), PageLimit: int32(limit + 1), Scoped: input.Scoped})
-	if err != nil {
-		return page, err
-	}
-	if len(rows) > limit {
-		rows = rows[:limit]
-		last := rows[len(rows)-1]
-		page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: kind, Time: last.CreatedAt.Time.UTC(), ID: last.ID.String()})
+	// Counts and rows must reflect the same revisions even during an edit.
+	return readSessionSnapshot(ctx, databaseURL, nil, input.Proof, input.Now, func(authTx *sessionTx) (MaintenancePage, error) {
+		var page MaintenancePage
+		after := timestamp(cursor.Time)
+		if cursor.Time.IsZero() {
+			after = timestamp(time.Unix(0, 0))
+		}
+		asOf := timestamp(authTx.started)
+		if agenda {
+			anchor := asOf.Time.Truncate(24 * time.Hour)
+			if day.Valid {
+				anchor = day.Time
+			}
+			monday := anchor.AddDate(0, 0, -((int(anchor.Weekday()) + 6) % 7))
+			counts, err := authTx.q.CountMaintenanceWeek(ctx, dbgen.CountMaintenanceWeekParams{Monday: timestamp(monday), Lifecycle: input.Lifecycle, AsOf: asOf})
+			if err != nil {
+				return page, err
+			}
+			for _, count := range counts {
+				page.Week = append(page.Week, MaintenanceDayCount{Day: count.DayUtc.Time.UTC().Format(time.DateOnly), Count: count.Windows})
+			}
+		}
+		rows, err := authTx.q.ListMaintenanceIdentities(ctx, dbgen.ListMaintenanceIdentitiesParams{
+			AfterTime: after, AfterID: uuidOrZero(cursor.ID), PageLimit: int32(limit + 1), Scoped: input.Scoped,
+			DayStart: day, Lifecycle: input.Lifecycle, AsOf: asOf,
+		})
 		if err != nil {
 			return page, err
 		}
-	}
-	page.Items = make([]MaintenanceRecord, 0, len(rows))
-	for _, row := range rows {
-		record, err := readMaintenanceRecord(ctx, authTx.q, row.ID, row.Revision)
-		if err != nil {
-			return MaintenancePage{}, err
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[len(rows)-1]
+			page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: kind, Time: last.CreatedAt.Time.UTC(), ID: last.ID.String()})
+			if err != nil {
+				return page, err
+			}
 		}
-		page.Items = append(page.Items, record)
-	}
-	if err := authTx.commit(ctx); err != nil {
-		return MaintenancePage{}, err
-	}
-	return page, nil
+		page.Items = make([]MaintenanceRecord, 0, len(rows))
+		for _, row := range rows {
+			record, err := readMaintenanceRecord(ctx, authTx.q, row.ID, row.Revision)
+			if err != nil {
+				return MaintenancePage{}, err
+			}
+			page.Items = append(page.Items, record)
+		}
+		return page, nil
+	})
 }
