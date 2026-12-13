@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,15 +12,15 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/dsolsona/almanac/internal/httpwire"
 )
 
 func decodeBody(r *http.Request, target any) int {
-	values := r.Header.Values("Content-Type")
-	if len(values) != 1 {
+	if len(r.Header.Values("Content-Type")) != 1 {
 		return 400
 	}
-	media, params, err := mime.ParseMediaType(values[0])
-	if err != nil || media != "application/json" || len(r.Header.Values("Content-Encoding")) != 0 || !(len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8")) {
+	if len(r.Header.Values("Content-Encoding")) != 0 || !httpwire.JSONContent(r) {
 		return 415
 	}
 	if r.Body == nil {

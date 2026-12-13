@@ -13,7 +13,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -26,6 +25,7 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authentication"
 	"github.com/dsolsona/almanac/internal/identity"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 )
@@ -229,7 +229,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.problem(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content encoding is not supported", id, "", nil)
 		return
 	}
-	if !validContentType(r.Header.Values("Content-Type")) {
+	if !httpwire.JSONContent(r) {
 		h.problem(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json", id, "", nil)
 		return
 	}
@@ -307,18 +307,6 @@ func (h *Handler) requestSource(r *http.Request) (netip.Addr, bool) {
 func singleHeaderEquals(header http.Header, name, expected string) bool {
 	values := header.Values(name)
 	return len(values) == 1 && values[0] == expected
-}
-
-func validContentType(values []string) bool {
-	if len(values) != 1 {
-		return false
-	}
-	mediaType, params, err := mime.ParseMediaType(values[0])
-	if err != nil || mediaType != "application/json" || len(params) > 1 {
-		return false
-	}
-	charset, ok := params["charset"]
-	return len(params) == 0 || (ok && strings.EqualFold(charset, "utf-8"))
 }
 
 func (h *Handler) readBody(w http.ResponseWriter, r *http.Request) ([]byte, int) {

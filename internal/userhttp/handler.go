@@ -9,11 +9,11 @@ import (
 	"github.com/dsolsona/almanac/internal/authentication"
 	"github.com/dsolsona/almanac/internal/authhttp"
 	"github.com/dsolsona/almanac/internal/identity"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	"io"
 	"math"
-	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -293,12 +293,7 @@ func version(r *http.Request, userID string) string {
 }
 func etag(user storage.UserRecord) string { return `"user-` + user.ID + `-` + user.Version + `"` }
 func (h *Handler) decode(w http.ResponseWriter, r *http.Request, target any, id string) bool {
-	if len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("Content-Encoding")) != 0 {
-		h.problem(w, 415, "unsupported_media_type", id)
-		return false
-	}
-	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" || len(params) > 1 || (len(params) == 1 && !strings.EqualFold(params["charset"], "utf-8")) {
+	if len(r.Header.Values("Content-Encoding")) != 0 || !httpwire.JSONContent(r) {
 		h.problem(w, 415, "unsupported_media_type", id)
 		return false
 	}
