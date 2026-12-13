@@ -11,13 +11,13 @@ reject() {
         exit 1
     fi
 }
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+    -v "$PWD/deploy/charts:/apps:ro" -w /apps \
+    helmunittest/helm-unittest@sha256:417b0cd795f7448a0489d4434997b032074a8c89268abc35f37a334621dd224e \
+    --strict almanac almanac-agent
 for chart in almanac almanac-agent; do
     helm_check lint --strict "$chart" -f "$chart/ci.yaml"
     manifest=$(helm_check template "$chart" "$chart" -f "$chart/ci.yaml")
-    for expected in 'kind: NetworkPolicy' 'automountServiceAccountToken: false' 'type: Recreate' \
-        'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'drop: ["ALL"]' 'runAsNonRoot: true'; do
-        printf '%s\n' "$manifest" | grep -Fq "$expected"
-    done
     # Exercise the rendered init command with a simulated Secret projection.
     image=$(printf '%s\n' "$manifest" | awk '/image: docker.io\/library\/busybox@sha256:/ {print $2}')
     script=$(printf '%s\n' "$manifest" | sed -n '/^              umask 077$/,/^              done$/p')
@@ -37,12 +37,5 @@ for chart in almanac almanac-agent; do
     reject 'destinations[0].peer.ipBlock.cidr=0.0.0.0/0'
     if [ "$chart" = almanac-agent ]; then
         reject backendURL=http://example.org
-        if printf '%s\n' "$manifest" | grep -Eq '^kind: Service$|^  ingress:'; then exit 1; fi
     fi
 done
-migration=$(helm_check template upgrade almanac -f almanac/ci.yaml --set mode=migration)
-printf '%s\n' "$migration" | grep -q '^kind: Job$'
-if printf '%s\n' "$migration" | grep -Eq '^kind: (Deployment|Service)$|tls.key|keyset|initial-admin|^  ingress:'; then
-    echo 'Migration exposes server resources' >&2
-    exit 1
-fi

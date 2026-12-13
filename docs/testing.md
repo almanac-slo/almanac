@@ -42,8 +42,13 @@ workflow checks, all four application suites and native AMD64 and ARM64
 `make check-runtimes` jobs for application changes. Runtime checks verify the
 configured user, CA bundle path and absence of local helpers. They launch both
 commands without network, capabilities or a writable root. The agent must
-reject missing credentials. The same jobs run `make check-charts` for Helm lint, positive and negative
-renders and synthetic private-file staging. The AMD64 job also runs `make test-helm` on the same images.
+reject missing credentials. The same jobs run `make check-charts` for Helm lint,
+[helm-unittest](https://github.com/helm-unittest/helm-unittest) in strict mode,
+negative schema cases and synthetic private-file staging. Write chart assertions
+in each chart's `tests/*_test.yaml` using its non-secret `ci.yaml` fixture.
+The plugin expects a snapshot directory even for assertion-only tests, so
+keep the empty directory markers for read-only runs. Tests stay out of packaged
+charts through `.helmignore`. The AMD64 job also runs `make test-helm` on the same images.
 It starts a privileged K3s node on a disposable hosted runner with no host ports,
 deployment credentials or publishing access. K3s provides a network policy
 controller and Restricted admission. The job loads images into its private
