@@ -6,6 +6,7 @@ services:
     build:
       context: .
       dockerfile: deploy/app/Dockerfile
+      target: local
     user: "0:0"
     network_mode: none
     command: ["/bin/sh", "/usr/local/lib/almanac/init.sh"]
@@ -186,6 +187,7 @@ services:
     build:
       context: .
       dockerfile: deploy/agent/Dockerfile
+      target: local
     profiles: ["agent"]
     network_mode: service:app
     command: ["run", "--backend-url=https://localhost:8080", "--token-file=/run/almanac-agent/token", "--ca-file=/run/almanac-agent/ca.pem"]

@@ -1,4 +1,4 @@
-.PHONY: check-workflows loki vt tempo sources-start sources-stop setup shell stop-dev build _enter preview generate bootstrap run start stop logs credentials agent agent-seed seed-demo-sli images publish test test-integration test-browser test-e2e test-smoke test-perf check verify coverage _test _test_integration _test_browser _coverage _verify_sqlc_generated _verify_generated _report_sizes _ensure_web_assets _disk_check _disk_trim
+.PHONY: check-runtimes check-workflows loki vt tempo sources-start sources-stop setup shell stop-dev build _enter preview generate bootstrap run start stop logs credentials agent agent-seed seed-demo-sli images publish test test-integration test-browser test-e2e test-smoke test-perf check verify coverage _test _test_integration _test_browser _coverage _verify_sqlc_generated _verify_generated _report_sizes _ensure_web_assets _disk_check _disk_trim
 
 .DEFAULT_GOAL := setup
 
@@ -47,7 +47,8 @@ Build and generation (run inside make shell)
   preview               Start the Vite development server
 
 Container images
-  images                Build local app, agent and development images
+  images                Build production runtimes and development image
+  check-runtimes        Build and smoke-test restricted production containers
   publish               Build/push app and agent images to IMAGE_REGISTRY
 
 Optional Firecracker microVMs (Linux host; Docker runs inside each VM)
@@ -178,16 +179,19 @@ check-workflows:
 	$(WORKFLOW_CHECK) rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 $(wildcard .github/workflows/*.yaml .github/workflows/*.yml)
 	$(WORKFLOW_CHECK) ghcr.io/zizmorcore/zizmor@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 --offline .github
 
-images:
-	docker build --file deploy/app/Dockerfile --tag almanac:$(IMAGE_TAG) --tag almanac-local:dev .
-	docker build --file deploy/agent/Dockerfile --tag almanac-agent:$(IMAGE_TAG) --tag almanac-local-agent:dev .
+images: check-runtimes
 	docker build --file deploy/dev/Dockerfile --build-arg USER_ID=$$(id -u) --build-arg GROUP_ID=$$(id -g) --tag almanac-dev:$(IMAGE_TAG) --tag almanac-dev:latest .
+
+check-runtimes:
+	docker build --target runtime --file deploy/app/Dockerfile --tag almanac:$(IMAGE_TAG) .
+	docker build --target runtime --file deploy/agent/Dockerfile --tag almanac-agent:$(IMAGE_TAG) .
+	sh scripts/check-runtimes.sh "$(IMAGE_TAG)"
 
 publish:
 	@test -n "$${IMAGE_REGISTRY:-}" || { echo 'IMAGE_REGISTRY must name the registry prefix, for example ghcr.io/dsolsona' >&2; exit 2; }
 	python3 scripts/check-image-pins.py
-	docker buildx build --platform $(IMAGE_PLATFORMS) --file deploy/app/Dockerfile --tag "$(IMAGE_REGISTRY)/almanac:$(IMAGE_TAG)" --push .
-	docker buildx build --platform $(IMAGE_PLATFORMS) --file deploy/agent/Dockerfile --tag "$(IMAGE_REGISTRY)/almanac-agent:$(IMAGE_TAG)" --push .
+	docker buildx build --target runtime --platform $(IMAGE_PLATFORMS) --file deploy/app/Dockerfile --tag "$(IMAGE_REGISTRY)/almanac:$(IMAGE_TAG)" --push .
+	docker buildx build --target runtime --platform $(IMAGE_PLATFORMS) --file deploy/agent/Dockerfile --tag "$(IMAGE_REGISTRY)/almanac-agent:$(IMAGE_TAG)" --push .
 
 build:
 	cd web && npm run typecheck && npm run build

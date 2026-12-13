@@ -13,8 +13,8 @@ COPY internal/ ./internal/
 RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/almanac-agent ./cmd/almanac-agent
 
-# The agent only needs certificate roots: it dials the backend and the datasources it is assigned.
-FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS runtime
+# The local launcher and end-to-end fixtures use a shell to stage private files.
+FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS local
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
@@ -23,5 +23,11 @@ RUN apt-get update \
 COPY --from=build /out/almanac-agent /usr/local/bin/almanac-agent
 USER 10001:10001
 # The executable has one command: run --backend-url=… --token-file=… [--ca-file=…]; the token file is mounted privately.
+ENTRYPOINT ["/usr/local/bin/almanac-agent"]
+CMD ["run"]
+
+FROM cgr.dev/chainguard/static:latest@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80 AS runtime
+COPY --from=build /out/almanac-agent /usr/local/bin/almanac-agent
+USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/almanac-agent"]
 CMD ["run"]
