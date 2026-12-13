@@ -16,7 +16,8 @@ scanner=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7b
 restricted=(--rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges)
 offline=("${restricted[@]}" --network none)
 grype=anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
-db=(-e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_CACHE_DIR=/db -e HOME=/tmp)
+db=(--read-only --tmpfs /tmp:mode=1777,noexec,nosuid,nodev
+    -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_CACHE_DIR=/db -e HOME=/tmp)
 mkdir "$dir/db" "$dir/sbom"
 # Only the database update gets network access. It cannot see build inputs.
 docker run "${restricted[@]}" "${db[@]}" -v "$dir/db:/db" "$grype" db update
