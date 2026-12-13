@@ -34,6 +34,11 @@ test(`services match the approved reference at ${width}px in ${theme}`,async({br
     if(width>860){
       await scene.locator('.dependency-node').first().focus();
       await expect(scene.locator('.map-edge.highlighted')).toHaveCount(1);
+      const edges=scene.locator('.map-edge');
+      await scene.locator('.dependency-node').nth(1).hover();
+      await expect(edges.nth(1)).toHaveClass(/highlighted/);
+      await actual.mouse.move(0,0);
+      await expect(edges.first()).toHaveClass(/highlighted/);
       await actual.locator('h1').focus();
     }
    }

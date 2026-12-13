@@ -20,6 +20,9 @@ test('catalogue foundations and shared controls work at this viewport and theme'
   expect(geometry.panelPadding).toBeGreaterThanOrEqual(16);
   expect(geometry.navigationGap).toBeGreaterThanOrEqual(12);
   expect(geometry.titleSize).toBeLessThanOrEqual(44);
+  await page.locator('#operational').getByRole('radio', { name: 'Custom…' }).first().click();
+  await page.getByRole('textbox', { name: 'Custom target' }).fill('101');
+  await expect(page.locator('.ui-chip--invalid')).toBeVisible();
   const contrast = await page.evaluate(() => {
     const luminance = (color: string) => {
       const rgb = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((value) => {
@@ -36,7 +39,7 @@ test('catalogue foundations and shared controls work at this viewport and theme'
       const values = [luminance(style.color), luminance(background)].sort((a, b) => b - a);
       return (values[0]! + 0.05) / (values[1]! + 0.05);
     };
-    return Object.fromEntries(['body', '.ui-button--primary', '.ui-status--healthy', '.ui-status--warning', '.ui-status--breached', '.ui-status--no-data', '.ui-status--stale', '.ui-mark--healthy', '.ui-mark--warning', '.ui-mark--breached', '.ui-mark--stale', '.ui-chip[aria-checked="true"]', '.ui-segmented__option[aria-checked="true"]'].map((selector) => [selector, ratio(selector)]));
+    return Object.fromEntries(['body', '.ui-button--primary', '.ui-status--healthy', '.ui-status--warning', '.ui-status--breached', '.ui-status--no-data', '.ui-status--stale', '.ui-mark--healthy', '.ui-mark--warning', '.ui-mark--breached', '.ui-mark--stale', '.ui-chip--invalid', '.ui-chip:not(.ui-chip--invalid)[aria-checked="true"]', '.ui-segmented__option[aria-checked="true"]'].map((selector) => [selector, ratio(selector)]));
   });
   for (const [selector, ratio] of Object.entries(contrast)) expect(ratio, `${selector} contrast`).toBeGreaterThanOrEqual(4.5);
   await page.screenshot({ path: testInfo.outputPath('catalogue.png'), fullPage: true });

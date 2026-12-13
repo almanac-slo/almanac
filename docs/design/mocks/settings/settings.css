@@ -96,7 +96,8 @@ dialog .field { margin-top:20px; }
 body.public .sidebar, body.public .mobile-head, body.public .settings-nav { display:none; }
 body.public .shell { display:block; }
 body.public .main { max-width:600px; padding-top:48px; }
-.auth-wordmark { font:650 24px var(--almanac-heading); text-transform:uppercase; margin-bottom:32px; }
+.auth-wordmark { display:inline-flex; align-items:center; gap:8px; font:750 21px/30px var(--font-body); letter-spacing:-.9px; margin-bottom:32px; }
+.auth-wordmark::before { content:""; width:30px; height:30px; background:var(--accent); mask:url('../../../../web/public/almanac.svg') center / contain no-repeat; }
 #mobile-navigation nav { display:grid; gap:16px; }
 #mobile-navigation .current { color:var(--accent-ink); font-weight:650; }
 @media (min-width:861px) and (max-width:1200px) {
