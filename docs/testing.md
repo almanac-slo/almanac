@@ -36,9 +36,16 @@ local checks only when a concrete shared-impact risk or explicit acceptance requ
 needs them, and explain that reason before execution. CI runs the broad PR gates; a
 focused local pass does not waive a required CI gate.
 
-CI uses built-in path filters to skip application jobs
-when all changes are Markdown, `docs/`, `.agents/`, `.codex/` or the CI workflow itself.
-Mixed changes run the four application suites. Performance runs are on demand only
+Every PR and push to main runs `make check-workflows`. Require **CI gate**
+in the main ruleset after it has reported on both kinds of PR. It requires
+workflow checks and all four suites for application changes. Markdown, docs,
+agent guidance, workflow and Dependabot configuration alone skip application
+suites. Missing comparison history runs all suites. Manual profiles keep their
+own jobs. Checkout credentials are ephemeral. Keep raw end-to-end reports,
+traces and startup diagnostics local. CI uploads selected design screenshots
+and explicit benchmark results only.
+
+Performance runs are on demand only
 under [ADR-0057](adr/0057-on-demand-performance.md).
 For a smoke check on a hosted runner, open the **CI** workflow in GitHub Actions,
 select **Run workflow**, pick your branch, and choose the **smoke** profile. Its
