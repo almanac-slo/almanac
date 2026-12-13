@@ -38,7 +38,11 @@ focused local pass does not waive a required CI gate.
 
 Every PR and push to main runs `make check-workflows`. Require **CI gate**
 in the main ruleset after it has reported on both kinds of PR. It requires
-workflow checks and all four suites for application changes. Markdown, docs,
+workflow checks, all four application suites and native AMD64 and ARM64
+`make check-runtimes` jobs for application changes. Runtime checks verify the
+configured user, CA bundle path and absence of local helpers. They launch both
+commands without network, capabilities or a writable root. The agent must
+reject missing credentials. Full TLS and collection checks require a deployment. Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
 suites. Missing comparison history runs all suites. Manual profiles keep their
 own jobs. Checkout credentials are ephemeral. Keep raw end-to-end reports,

@@ -64,7 +64,7 @@ jobs:
 
   gate:
     name: CI gate
-    needs: [workflows, suite]
+    needs: [workflows, suite, runtimes]
     if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions: {}
@@ -74,12 +74,28 @@ jobs:
           WORKFLOWS: ${{ needs.workflows.result }}
           APPLICATION: ${{ needs.workflows.outputs.application }}
           SUITES: ${{ needs.suite.result }}
+          RUNTIMES: ${{ needs.runtimes.result }}
         run: |
           test "$WORKFLOWS" = success
-          case "$APPLICATION:$SUITES" in
-            true:success|false:skipped) exit 0 ;;
+          case "$APPLICATION:$SUITES:$RUNTIMES" in
+            true:success:success|false:skipped:skipped) exit 0 ;;
             *) exit 1 ;;
           esac
+
+  runtimes:
+    needs: workflows
+    if: needs.workflows.outputs.application == 'true' && (github.event_name != 'workflow_dispatch' || inputs.profile == 'standard')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make check-runtimes IMAGE_TAG=ci
 
   suite:
     name: ${{ matrix.suite }}

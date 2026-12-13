@@ -31,12 +31,19 @@ def main() -> int:
         if not path.is_file():
             problems.append(f"{relative}: missing")
             continue
+        stages: set[str] = set()
         for number, line in enumerate(path.read_text().splitlines(), 1):
             match = LINE.match(line)
             if not match:
                 continue
             ref = match.group("ref").strip()
-            if ref.startswith("${"):
+            if path.name == "Dockerfile":
+                local = ref in stages
+                if alias := re.fullmatch(r"\s+AS\s+([a-z0-9._-]+)\s*", line[match.end():], re.I):
+                    stages.add(alias[1])
+                if local:
+                    continue
+            elif ref.startswith("${"):
                 continue  # locally built images are named by the Compose project
             parsed = REFERENCE.fullmatch(ref)
             if not parsed or not parsed.group("digest"):
