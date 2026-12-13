@@ -76,7 +76,9 @@ func readAlertSnapshot[T any](ctx context.Context, databaseURL string, runtime *
 		var zero T
 		return zero, ErrAlertInvalid
 	}
-	result, err := readSessionSnapshot(ctx, databaseURL, runtime, proof, clock, read)
+	result, err := readSessionSnapshot(ctx, databaseURL, runtime, proof, clock, func(tx *sessionTx) (T, error) {
+		return read(tx.q, tx.user.ID.String())
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, ErrAlertNotFound
 	}

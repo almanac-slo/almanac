@@ -113,7 +113,7 @@ func (s *sessionTx) commit(ctx context.Context) error {
 }
 
 // A session touch can invalidate the snapshot. Retry the whole authorized read.
-func readSessionSnapshot[T any](ctx context.Context, databaseURL string, runtime *Runtime, proof DatasourceProof, now func() time.Time, read func(*dbgen.Queries, string) (T, error)) (T, error) {
+func readSessionSnapshot[T any](ctx context.Context, databaseURL string, runtime *Runtime, proof DatasourceProof, now func() time.Time, read func(*sessionTx) (T, error)) (T, error) {
 	var result T
 	err := retryOperationalRead(ctx, func() error {
 		tx, err := beginPooledSessionTx(ctx, databaseURL, runtime, proof.SessionVerifier, now, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, "administrator", "editor", "viewer")
@@ -121,7 +121,7 @@ func readSessionSnapshot[T any](ctx context.Context, databaseURL string, runtime
 			return err
 		}
 		defer tx.close()
-		result, err = read(tx.q, tx.user.ID.String())
+		result, err = read(tx)
 		if err != nil {
 			return err
 		}
