@@ -5,8 +5,14 @@ Secure distribution, 2026-12-13.
 CI gate, [Helm unit tests](https://github.com/almanac-slo/almanac/pull/215),
 [credential rotation and network recovery](https://github.com/almanac-slo/almanac/pull/218)
 and [multi-platform vulnerability scans](https://github.com/almanac-slo/almanac/pull/219).
-See [testing](testing.md) for the manual release rehearsal. Signing, public
-release and PostgreSQL grant qualification remain pending.
+The [manual rehearsal](https://github.com/almanac-slo/almanac/actions/runs/49164343874)
+verified protected main at `44dfe72` against [push CI](https://github.com/almanac-slo/almanac/actions/runs/49164211389).
+Both charts rendered the expected image digests. Grype reported no known
+vulnerabilities in the four Linux AMD64 and ARM64 runtime inventories at
+module granularity. No artifacts were retained. [ADR-0061](adr/0061-protected-release-jobs.md)
+keeps signing and publication in separate protected jobs in this repository.
+Implementing those jobs, verifying package permissions and qualifying PostgreSQL
+grants remain pending.
 
 Authenticated reads and application responsibilities, 2026-12-12.
 [Plan 0050](plans/0050-read-and-ui-boundaries.md) covers

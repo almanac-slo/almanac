@@ -86,3 +86,4 @@ well as benefits. Do not invent alternatives or measurements to justify a choice
 | [ADR-0058](0058-release-security.md) | Isolate verification from publication | accepted |
 | [ADR-0059](0059-helm-workloads.md) | Independent restricted Helm workloads | accepted |
 | [ADR-0060](0060-option-a.md) | Option A across Almanac | accepted |
+| [ADR-0061](0061-protected-release-jobs.md) | Separate protected release jobs in Almanac | accepted |
