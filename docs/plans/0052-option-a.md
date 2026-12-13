@@ -36,4 +36,8 @@ journey passed with unchanged assertions. The cause remains unconfirmed.
 The dependent [maintenance agenda](../specs/0023-maintenance-management.md#agenda-filters)
 uses a single read snapshot for the week totals and the requested page.
 Exercise the end-exclusive midnight boundary, filtered cursor and a day
-with more windows than the page size. Keep full CI and local review pending.
+with more windows than the page size. The expiry regression reproduced a
+stale Upcoming row. After the fix, all 28 scheduling tests passed in 2.29 s
+and three deployed checks passed in 22.4 s. The clock regression uses a
+simulated server clock. Check the latest CI results on
+[PR 212](https://github.com/almanac-slo/almanac/pull/212) before merging.

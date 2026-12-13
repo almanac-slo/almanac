@@ -77,6 +77,9 @@ function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearch
   const [refresh, setRefresh] = useState(0);
   const [clock, setClock] = useState<ServerClock>();
   const now = useWindowClock(clock, page?.items ?? []);
+  const latestExpiry = lifecycle === 'upcoming' && page
+    ? Math.max(0, ...page.items.map(item => Date.parse(item.end)).filter(end => end <= now))
+    : 0;
   const cursor = cursors.at(-1) ?? '';
   const selection = lifecycle + ':' + day;
   const [previousSelection, setPreviousSelection] = useState(selection);
@@ -103,6 +106,10 @@ function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearch
     });
     return () => controller.abort();
   }, [size, cursor, refresh, lifecycle, day]);
+
+  useEffect(() => {
+    if (latestExpiry) setRefresh(value => value + 1);
+  }, [latestExpiry]);
 
   function changePage(nextCursors: string[], nextSize = size) {
     setPage(undefined);

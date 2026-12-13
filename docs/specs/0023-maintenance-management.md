@@ -100,6 +100,8 @@ UTC week (current week if no day is selected). Count each matching window
 once per overlapping day across all pages, using the lifecycle filter alone.
 The UI defaults to all windows and lets users jump to a date, select or clear
 a day and change lifecycle. Reset pagination when filters change.
+In Upcoming, refresh the current page and week counts once when a visible
+window ends according to the server clock. Keep the selected day and cursor.
 
 ### UI presentation
 

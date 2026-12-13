@@ -197,6 +197,26 @@ it('updates the list and detail at the server-time window boundaries', async () 
   expect(detail.container).toBeInTheDocument();
 });
 
+it('refreshes Upcoming rows and counts once at expiry, not at the start', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const day = '2026-11-18';
+  const serverClock = { time: Date.parse(now), receivedAt: performance.now() };
+  const list = vi.spyOn(maintenanceClient, 'list')
+    .mockResolvedValueOnce({ value: { items: [record], week: [{ day, count: 1 }] }, etag: '', serverClock })
+    .mockResolvedValue({ value: { items: [], week: [{ day, count: 0 }] }, etag: '', serverClock });
+  history.replaceState({}, '', '/maintenance?lifecycle=upcoming&day=' + day);
+  render(<MaintenancePage context={context} />);
+  await act(async () => {});
+  expect(screen.getByRole('button', { name: day + ' · 1 window' })).toBeVisible();
+  act(() => vi.advanceTimersByTime(1000));
+  expect(list).toHaveBeenCalledTimes(1);
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'upcoming', day);
+  expect(screen.getByText('No maintenance windows')).toBeVisible();
+  expect(screen.getByRole('button', { name: day + ' · 0 windows' })).toBeVisible();
+});
+
 it('keeps the current route when a save completes after leaving the form', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(now));
