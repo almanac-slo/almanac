@@ -35,8 +35,8 @@ from the existing external-SLI contract. Backfill and repair remain in F4.
 
 > Accepted amendment, 2026-11-05 ([ADR-0033](../adr/0033-simple-test-suite.md)): the gates are
 > `make check` and `make test-e2e`, run in full on application pull requests by CI; passes are no longer
-> reused. Rendered journey timings of the four main pages come from `make test-perf`, which runs
-> nightly; traces in VictoriaTraces remain the tool for locating cost.
+> reused. Rendered journey timings of the four main pages come from `make test-perf`, now run
+> on demand under [ADR-0057](../adr/0057-on-demand-performance.md). Use VictoriaTraces to locate cost.
 
 > Accepted clarification, 2026-11-08: documentation, skills and CI-only changes use relevant
 > lightweight checks instead of application suites. The maintainer approved matching verification

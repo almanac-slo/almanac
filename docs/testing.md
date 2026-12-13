@@ -13,7 +13,7 @@ are in [commands](commands.md).
 | `make test-browser` | The UI catalogue in light, dark, intermediate and mobile setups; the production build | about two minutes | UI changes |
 | `make test-e2e` | The critical user journeys on a fresh Compose stack of the real images | a few minutes | affected user journeys or deployment changes |
 | `make test-smoke` | Exact SLO budgets and one browser navigation pass across the four SLI/SLO pages | depends on image cache and stack startup | local cross-layer SLI/SLO checks |
-| `make test-perf` | Page speed and exact values of the SLO list, SLO detail, SLI list and SLI detail on a seeded fleet | depends on fleet preparation and runner | nightly, fleet-scale acceptance and performance investigations |
+| `make test-perf` | Page speed and exact values of the SLO list, SLO detail, SLI list and SLI detail on a seeded fleet | depends on fleet preparation and runner | on demand for fleet-scale acceptance and performance investigations |
 
 `make check` runs the first three. Local verification starts with the smallest selection
 that covers the changed behavior. Documentation, skills, CI configuration and development
@@ -38,7 +38,8 @@ focused local pass does not waive a required CI gate.
 
 CI uses built-in path filters to skip application jobs
 when all changes are Markdown, `docs/`, `.agents/`, `.codex/` or the CI workflow itself.
-Mixed changes run the existing four application suites; nightly/manual performance runs remain.
+Mixed changes run the four application suites. Performance runs are on demand only
+under [ADR-0057](adr/0057-on-demand-performance.md).
 For a smoke check on a hosted runner, open the **CI** workflow in GitHub Actions,
 select **Run workflow**, pick your branch, and choose the **smoke** profile. Its
 separate concurrency group lets regular CI for the same branch continue.
