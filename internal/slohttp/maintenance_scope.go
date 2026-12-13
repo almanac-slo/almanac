@@ -150,6 +150,13 @@ func writeScopedMaintenancePage(w http.ResponseWriter, page storage.MaintenanceP
 	for _, record := range page.Items {
 		out.Items = append(out.Items, scopedMaintenanceDTO(record))
 	}
+	if len(page.Week) > 0 {
+		week := make([]api.MaintenanceDayCount, len(page.Week))
+		for i, day := range page.Week {
+			week[i] = api.MaintenanceDayCount{Day: day.Day, Count: day.Count}
+		}
+		out.Week = &week
+	}
 	if page.NextCursor != "" {
 		out.NextCursor = new(page.NextCursor)
 	}

@@ -1,3 +1,5 @@
+> [ADR-0060](../adr/0060-option-a.md) adopts Option A across Almanac. Earlier screenshots and visual instructions are historical. Retain the interaction and data requirements.
+
 > SLO detail update, 2026-11-12: [ADR-0049](../adr/0049-slo-budget-in-context-detail.md) adopts the refined [B reference](mocks/slo-detail-options/index.html#b).
 
 # SLI and SLO visual reference

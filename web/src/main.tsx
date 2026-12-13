@@ -9,7 +9,7 @@ initializeTheme();
 function NotFound() {
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
-    <header className="masthead"><p className="wordmark">ALMANAC</p></header>
+    <header className="masthead"><p className="wordmark">Almanac</p></header>
     <main id="main" className="not-found"><p className="mono">404</p><h1>Page not found</h1><p>This address does not match a page in Almanac.</p></main>
   </>;
 }

@@ -1072,6 +1072,14 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/PageLimit'}
         - {$ref: '#/components/parameters/PageCursor'}
+        - name: day
+          in: query
+          description: Include windows overlapping this UTC date. Excludes windows ending at midnight at the start of the day.
+          schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'}
+        - name: lifecycle
+          in: query
+          description: Upcoming includes active windows. History includes ended, cancelled and withdrawn windows.
+          schema: {type: string, enum: [all, upcoming, history]}
       responses:
         '200':
           description: List maintenance windows
@@ -3611,6 +3619,19 @@ components:
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/ScopedMaintenanceWindow'}}
         next_cursor: {type: string}
+        week:
+          description: Present for agenda queries. Monday through Sunday UTC counts across all pages for the selected lifecycle.
+          type: array
+          minItems: 7
+          maxItems: 7
+          items: {$ref: '#/components/schemas/MaintenanceDayCount'}
+    MaintenanceDayCount:
+      type: object
+      additionalProperties: false
+      required: [day, count]
+      properties:
+        day: {type: string}
+        count: {type: integer, format: int64, minimum: 0}
     MaintenanceScopePreview:
       type: object
       additionalProperties: false

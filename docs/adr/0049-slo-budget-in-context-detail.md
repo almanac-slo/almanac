@@ -5,7 +5,7 @@
 - Accepted: 2026-11-12
 - Approval: maintainer selected and refined B in the working conversation, then requested pixel-perfect implementation, PR publication and CodeRabbit monitoring.
 - Related specs: [SPEC-0012](../specs/0012-user-interface.md), [SPEC-0006](../specs/0006-slo-calculation-and-reporting.md)
-- Supersedes / superseded by: supersedes the SLO detail composition in [ADR-0028](0028-unified-operational-ui.md); calculation, urgency and other screens remain unchanged.
+- Supersedes / superseded by: supersedes the SLO detail composition in [ADR-0028](0028-unified-operational-ui.md); calculation, urgency and other screens remain unchanged. Visual treatment superseded by [ADR-0060](0060-option-a.md).
 
 ## Context
 

@@ -5,7 +5,7 @@
 - Accepted: 2026-11-07
 - Approval: The maintainer approved the service catalog mocks and requested pixel-by-pixel implementation on a new worktree from main.
 - Related specs: [SPEC-0005](../specs/0005-openslo-and-resource-model.md), [SPEC-0010](../specs/0010-api-and-cli.md), [SPEC-0012](../specs/0012-user-interface.md)
-- Supersedes / superseded by: amends service-name immutability in SPEC-0005 and SPEC-0010; other resource import keys remain unchanged
+- Supersedes / superseded by: amends service-name immutability in SPEC-0005 and SPEC-0010; other resource import keys remain unchanged. Visual treatment superseded by [ADR-0060](0060-option-a.md).
 
 ## Context
 

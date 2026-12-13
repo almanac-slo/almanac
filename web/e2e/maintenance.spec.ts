@@ -4,7 +4,7 @@ import { startAgent, stopAgent } from './support/stack.ts';
 
 async function captureMaintenanceDesign(page: Page, info: TestInfo, name: string) {
   const path = `../.local/e2e/maintenance-design/${name}.png`;
-  await page.screenshot({ path, fullPage: true });
+  await page.screenshot({ path, fullPage: true, animations: 'disabled' });
   await info.attach(name, { path, contentType: 'image/png' });
 }
 
@@ -188,6 +188,34 @@ test('schedule and inspect explicit SLO and service maintenance in the deployed 
     await page.getByRole('combobox', { name: 'Per page', exact: true }).selectOption('20');
     await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(11);
     await expect.poll(() => rows.count()).toBeLessThanOrEqual(20);
+
+    const day = saved.body.start.slice(0, 10);
+    const query = `/api/v1/scoped-maintenance?day=${day}&lifecycle=upcoming&limit=10`;
+    const agenda = await expectOk(api(page, 'GET', query));
+    expect(agenda.body.items).toHaveLength(10);
+    const count = agenda.body.week.find((item: {day:string}) => item.day === day).count;
+    expect(count).toBeGreaterThanOrEqual(11);
+    for (const invalid of ['day=2026-02-30', 'day=', 'lifecycle=unknown', 'lifecycle=history&lifecycle=upcoming',
+      'lifecycle=history&cursor=' + encodeURIComponent(agenda.body.next_cursor)]) {
+      expect((await api(page, 'GET', '/api/v1/scoped-maintenance?' + invalid)).status).toBe(400);
+    }
+    await page.getByRole('radio', {name:'Upcoming'}).click();
+    await page.getByRole('button', {name:/Jump to date/}).press('Enter');
+    await chooseCalendarDay(page.getByRole('dialog', {name:/Choose Jump to date/}), new Date(saved.body.start));
+    const dayButton = page.getByRole('button', {name:`${day} · ${count} windows`});
+    await expect(dayButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(scheduledLink).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await captureMaintenanceDesign(page, testInfo, 'agenda-dark-mobile');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+    await captureMaintenanceDesign(page, testInfo, 'agenda-light-desktop');
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await page.getByRole('radio', {name:'History'}).click();
+    await expect(page.getByRole('button', {name:new RegExp('^'+day+' · [0-9]+ window')})).toBeVisible();
+    await expect(scheduledLink).toHaveCount(0);
+    await page.getByRole('button', {name:'All dates'}).click();
+    await expect(page).toHaveURL(/maintenance\?lifecycle=history$/);
 
     const historicalStart = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 60 * 60_000);
     const historicalEnd = new Date(historicalStart.getTime() + 2 * 60 * 60_000);
