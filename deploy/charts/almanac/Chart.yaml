@@ -1,0 +1,5 @@
+apiVersion: v2
+name: almanac
+description: Almanac server with embedded UI and alert evaluation
+type: application
+version: 0.1.0-dev.1

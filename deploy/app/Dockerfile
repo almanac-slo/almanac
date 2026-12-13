@@ -11,7 +11,7 @@ COPY web/ ./
 RUN npm run build
 
 # Compile Almanac and embed the production UI.
-FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS build
+FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS source
 WORKDIR /src
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY go.mod go.sum ./
@@ -20,6 +20,8 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/assets.go ./web/assets.go
 COPY --from=web /src/web/dist ./web/dist
+
+FROM source AS local-build
 ARG ALERT_ACCEPTANCE=false
 # Keep compiled dependencies on the builder when Go source or embedded assets change.
 RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
@@ -30,15 +32,26 @@ RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
     esac
 
 # Small runtime with TLS, certificate validation, and volume locking tools.
-FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS runtime
+FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS local
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl curl util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 almanac \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin almanac
-COPY --from=build /out/almanac /usr/local/bin/almanac
+COPY --from=local-build /out/almanac /usr/local/bin/almanac
 COPY deploy/local/init.sh /usr/local/lib/almanac/init.sh
 COPY deploy/local/init-test.sh /usr/local/lib/almanac/init-test.sh
+USER 10001:10001
+ENTRYPOINT []
+CMD ["/usr/local/bin/almanac", "version"]
+
+# Production builds cannot select the acceptance-only build tag.
+FROM source AS build
+RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/almanac ./cmd/almanac
+
+FROM cgr.dev/chainguard/static:latest@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80 AS runtime
+COPY --from=build /out/almanac /usr/local/bin/almanac
 USER 10001:10001
 ENTRYPOINT []
 CMD ["/usr/local/bin/almanac", "version"]

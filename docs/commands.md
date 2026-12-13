@@ -125,6 +125,9 @@ make generate GENERATE_MODE=sqlc           # database query code
 make generate GENERATE_MODE=format         # gofmt
 make shell CMD='make generate GENERATE_MODE=go-guidelines'  # Modern Go guidance from the host
 make build                                 # web assets and binaries
+make check-workflows                       # offline workflow checks in pinned containers
+make check-charts                          # lint, render and exercise secret staging
+make check-runtimes                        # native restricted runtime checks (Docker, tar, grep)
 make images                                # app, agent and dev images
 make publish IMAGE_REGISTRY=<prefix>       # multi-architecture images; only when the maintainer names a registry
 

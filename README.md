@@ -72,7 +72,10 @@ Three Dockerfiles build three images ([ADR-0029](docs/adr/0029-platform-agnostic
 `deploy/dev/Dockerfile` for the development image that carries every toolchain
 and is never published. Base images are pinned by multi-architecture index
 digests, so each host builds and runs its native platform. `make images` builds
-all three locally; `make publish IMAGE_REGISTRY=ghcr.io/example` builds and
+all three locally. The two production targets run as UID 10001 on Chainguard
+Static. Compose selects separate `local` stages for shell-based initialization
+and fixtures. Use `make check-runtimes` to test only the production targets.
+With authorization, `make publish IMAGE_REGISTRY=ghcr.io/example` builds and
 pushes the two published images for `linux/amd64` and `linux/arm64`.
 `make test` starts by checking that every file pins each image to one digest.
 

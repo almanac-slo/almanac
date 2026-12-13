@@ -1,0 +1,19 @@
+bootstrap: true
+# Render-only fixture. The placeholder digest cannot run.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+existingSecret: fixture
+publicOrigin: https://almanac.example.org
+keysetID: "00000000-0000-4000-8000-000000000001"
+clients:
+  - namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: gateway
+    podSelector:
+      matchLabels:
+        app: proxy
+destinations:
+  - peer:
+      ipBlock:
+        cidr: 192.0.2.4/32
+    port: 5432

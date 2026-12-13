@@ -1,3 +1,6 @@
+Secure distribution, 2026-12-13.
+[Plan 0051](plans/0051-secure-distribution.md) starts with CI isolation and production runtimes. Public release and PostgreSQL grant qualification remain pending.
+
 Authenticated reads and application responsibilities, 2026-12-12.
 [Plan 0050](plans/0050-read-and-ui-boundaries.md) covers
 [alert snapshot retries](https://github.com/dsolsona/almanac/pull/177),
