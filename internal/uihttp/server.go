@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/config"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/config"
 )
 
 var ErrServerClosed = http.ErrServerClosed

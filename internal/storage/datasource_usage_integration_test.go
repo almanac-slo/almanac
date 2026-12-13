@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 func TestIntegrationDatasourceUsage(t *testing.T) {

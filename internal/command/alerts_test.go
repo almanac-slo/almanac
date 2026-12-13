@@ -2,7 +2,7 @@ package command
 
 import (
 	"bytes"
-	"github.com/dsolsona/almanac/internal/datasourceclient"
+	"github.com/almanac-slo/almanac/internal/datasourceclient"
 	"strings"
 	"testing"
 )

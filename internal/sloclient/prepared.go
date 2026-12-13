@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 

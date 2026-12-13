@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
 )
 
 func TestAuthCommandsPersistOnlySessionAndRequireExplicitLogout(t *testing.T) {

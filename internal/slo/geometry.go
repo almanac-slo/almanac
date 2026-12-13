@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 const WindowBatchLimit = 960

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/config"
-	webassets "github.com/dsolsona/almanac/web"
+	"github.com/almanac-slo/almanac/internal/config"
+	webassets "github.com/almanac-slo/almanac/web"
 )
 
 var testHTTPClient = &http.Client{Timeout: 2 * time.Second}

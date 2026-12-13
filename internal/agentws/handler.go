@@ -13,12 +13,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/almanac-slo/almanac/internal/agentaccess"
+	"github.com/almanac-slo/almanac/internal/agentownership"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentruntime"
+	"github.com/almanac-slo/almanac/internal/authhttp"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentaccess"
-	"github.com/dsolsona/almanac/internal/agentownership"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/agentruntime"
-	"github.com/dsolsona/almanac/internal/authhttp"
 )
 
 const (

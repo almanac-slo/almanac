@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/dsolsona/almanac/internal/agentcmd"
+	"github.com/almanac-slo/almanac/internal/agentcmd"
 )
 
 func main() {

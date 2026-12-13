@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
 )
 
 // Each invocation starts a separate compiled CLI process against the existing

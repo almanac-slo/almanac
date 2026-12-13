@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/slo"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 // Reconcile all source-ready candidates together, before rendering releases the

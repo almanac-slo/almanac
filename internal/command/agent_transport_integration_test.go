@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/testpostgres"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/testpostgres"
 )
 
 func assertIncompatibleAgentAttempt(t *testing.T, baseURL, token, databaseURL, agentID string, tlsClient *http.Client, generation string, proofByte byte, wantReason string, wantReachability api.AgentRuntimeStatusReachability) {

@@ -9,10 +9,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 )
 
 var (

@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/prometheus"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/prometheus"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 func (c *client) runBackfill(ctx context.Context, generation string) {

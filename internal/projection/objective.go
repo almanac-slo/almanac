@@ -3,7 +3,7 @@ package projection
 import (
 	"strconv"
 
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/slo"
 	"github.com/google/uuid"
 )
 

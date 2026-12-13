@@ -3,7 +3,7 @@
 - Status: accepted
 - Created: 2026-11-17
 - Accepted: 2026-11-18
-- Approval: Maintainer approved [PR #137](https://github.com/dsolsona/almanac/pull/137) on 2026-11-18.
+- Approval: Maintainer approved [PR #137](https://github.com/almanac-slo/almanac/pull/137) on 2026-11-18.
 - Implementation: in progress
 - Related ADRs: [ADR-0053](../adr/0053-service-maintenance-workflow.md), [ADR-0014](../adr/0014-maintenance-exclusion-semantics.md), [ADR-0052](../adr/0052-compiled-maintenance-populations.md)
 - Plan: [0046](../plans/0046-maintenance-management.md)

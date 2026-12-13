@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/httpwire"
+	"github.com/almanac-slo/almanac/internal/httpwire"
 )
 
 func decodeBody(r *http.Request, target any) int {

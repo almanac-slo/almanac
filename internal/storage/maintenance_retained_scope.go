@@ -1,8 +1,8 @@
 package storage
 
 import (
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 // Row authority authenticates private replay inputs against their persisted

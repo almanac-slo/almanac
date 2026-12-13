@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/backfill"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/backfill"
+	"github.com/almanac-slo/almanac/internal/sli"
 	"github.com/jackc/pgx/v5"
 )
 

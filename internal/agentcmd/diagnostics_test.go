@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 )
 
 func TestDiagnosticRunnerExecutesPrometheusPreviewAndDeduplicates(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.opentelemetry.io/otel/attribute"

@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/maintenance"
+	"github.com/almanac-slo/almanac/internal/maintenance"
 )
 
 // AlertAcceptanceConfig belongs only to the opt-in acceptance binary. The

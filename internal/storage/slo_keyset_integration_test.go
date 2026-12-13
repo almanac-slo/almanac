@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/projection"
 )
 
 func TestIntegrationOverviewKeysetPagesLiveRows(t *testing.T) {

@@ -1,6 +1,6 @@
 # Security
 
-Please [report a vulnerability privately](https://github.com/dsolsona/almanac/security/advisories/new).
+Please [report a vulnerability privately](https://github.com/almanac-slo/almanac/security/advisories/new).
 Include the affected commit or image digest, deployment type, expected behavior,
 observed impact and the smallest reproduction using synthetic data.
 

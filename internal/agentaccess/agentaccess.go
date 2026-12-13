@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/sourcesecret"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sourcesecret"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 var (

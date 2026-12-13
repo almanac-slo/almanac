@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/dsolsona/almanac/internal/sourcesecret"
+	"github.com/almanac-slo/almanac/internal/sourcesecret"
 )
 
 type sourceKeysetResult struct {

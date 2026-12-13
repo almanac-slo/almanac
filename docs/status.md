@@ -3,19 +3,19 @@ Secure distribution, 2026-12-13.
 
 Authenticated reads and application responsibilities, 2026-12-12.
 [Plan 0050](plans/0050-read-and-ui-boundaries.md) covers
-[alert snapshot retries](https://github.com/dsolsona/almanac/pull/177),
-[batched reassignment reads](https://github.com/dsolsona/almanac/pull/178),
-[configuration and credential binding](https://github.com/dsolsona/almanac/pull/179),
-[agent client responsibilities](https://github.com/dsolsona/almanac/pull/180),
-[SLI screens](https://github.com/dsolsona/almanac/pull/181) and
-[agent recovery and navigation](https://github.com/dsolsona/almanac/pull/182).
+[alert snapshot retries](https://github.com/almanac-slo/almanac/pull/177),
+[batched reassignment reads](https://github.com/almanac-slo/almanac/pull/178),
+[configuration and credential binding](https://github.com/almanac-slo/almanac/pull/179),
+[agent client responsibilities](https://github.com/almanac-slo/almanac/pull/180),
+[SLI screens](https://github.com/almanac-slo/almanac/pull/181) and
+[agent recovery and navigation](https://github.com/almanac-slo/almanac/pull/182).
 Focused PostgreSQL checks reproduced the concurrent session failure before
 the fix and verified one reassignment query per page. The package boundary
 check now covers the agent client. A navigation regression checks that leaving
 SLI details cancels pending history and restores list filters and sorting.
 
 Datasource follow-up, 2026-12-12. Under [plan 0049](plans/0049-application-boundaries.md),
-[PR #174](https://github.com/dsolsona/almanac/pull/174) makes list and detail
+[PR #174](https://github.com/almanac-slo/almanac/pull/174) makes list and detail
 reads use one authenticated snapshot. A PostgreSQL regression reproduced mixed
 settings and usage on both paths before the fix. The browser now budgets for
 usage metadata per requested row and resets the Unused filter when usage is
@@ -24,10 +24,10 @@ completing after navigation and a newer read.
 
 Application boundaries, 2026-12-12. [Plan 0049](plans/0049-application-boundaries.md)
 implements [ADR-0056](adr/0056-application-responsibilities.md).
-[PR #169](https://github.com/dsolsona/almanac/pull/169) separates HTTP and CLI
-responsibilities. [PR #170](https://github.com/dsolsona/almanac/pull/170)
+[PR #169](https://github.com/almanac-slo/almanac/pull/169) separates HTTP and CLI
+responsibilities. [PR #170](https://github.com/almanac-slo/almanac/pull/170)
 isolates agent scheduling, buffering, lease transitions and message decoding.
-[PR #171](https://github.com/dsolsona/almanac/pull/171) returns exact datasource
+[PR #171](https://github.com/almanac-slo/almanac/pull/171) returns exact datasource
 usage and guards refresh order. The final change separates list navigation,
 editing and diagnostics and extends the package import checks. Focused tests
 cover PostgreSQL visibility, refresh races, paging across navigation, late
@@ -36,11 +36,11 @@ saves and preview readiness.
 Storage reliability, 2026-12-12. [Plan 0048](plans/0048-storage.md) merged
 under [ADR-0054](adr/0054-storage-responsibilities.md) and
 [ADR-0055](adr/0055-storage-and-application-boundaries.md).
-[PR #163](https://github.com/dsolsona/almanac/pull/163) covers integrity,
-replay and visibility. [PR #164](https://github.com/dsolsona/almanac/pull/164)
+[PR #163](https://github.com/almanac-slo/almanac/pull/163) covers integrity,
+replay and visibility. [PR #164](https://github.com/almanac-slo/almanac/pull/164)
 separates scheduling, transaction cleanup and calculation policy.
-[PR #165](https://github.com/dsolsona/almanac/pull/165) isolates projections.
-[PR #166](https://github.com/dsolsona/almanac/pull/166) extracts recovery,
+[PR #165](https://github.com/almanac-slo/almanac/pull/165) isolates projections.
+[PR #166](https://github.com/almanac-slo/almanac/pull/166) extracts recovery,
 alert processing, maintenance and derived scheduling. The final change
 standardizes runtime arguments and checks package imports. Focused tests
 verified the JSON contract, PostgreSQL recovery, publication fences,
@@ -53,7 +53,7 @@ definition. The chart preserves the selected span, and provider rate-limit delay
 apply to historical work across the datasource. Focused verification and browser
 screenshots are recorded in the task.
 
-Single-SLI history, 2026-11-21. [PR #160](https://github.com/dsolsona/almanac/pull/160)
+Single-SLI history, 2026-11-21. [PR #160](https://github.com/almanac-slo/almanac/pull/160)
 includes the local demo fixture and the Prometheus backfill and repair workflow.
 [F4-T64](tasks/F4-T64.md) records the isolated browser evidence, restart recovery,
 and exact linked SLO results. [Plan 0047](plans/0047-sli-history-and-recovery.md)
@@ -66,7 +66,7 @@ maintenance observations, and maintenance suppresses new in-Almanac alert
 occurrences for the affected SLOs. [F4-T62](tasks/F4-T62.md) records verification
 and links the design evidence from CI.
 
-Alert review correction, 2026-11-17: [PR #129](https://github.com/dsolsona/almanac/pull/129)
+Alert review correction, 2026-11-17: [PR #129](https://github.com/almanac-slo/almanac/pull/129)
 has one valid CodeRabbit finding: identical successive success notices can inherit
 the previous dismissal deadline. Both consumers now assign a fresh notification
 ID, preserving the mounted live region and reading-time guards. Five focused unit
@@ -75,7 +75,7 @@ cases and seven browser cases pass, including exact repeated-message timing.
 All four application CI gates pass on prior `cae4991`; the correction receives
 fresh CI/review after publication.
 
-Alert UI refinement, 2026-11-17: [PR #129](https://github.com/dsolsona/almanac/pull/129)
+Alert UI refinement, 2026-11-17: [PR #129](https://github.com/almanac-slo/almanac/pull/129)
 now has a compact status/duration line, shared save toast, one-click supporting
 evidence and a quieter chart-led detail hierarchy. Nineteen focused unit cases,
 the route/design and detail browser selections, and both rebuilt normal Docker
@@ -95,7 +95,7 @@ reference and the deployed save flow. Independent review's same-URL refresh and 
 are corrected. The candidate is ready for PR review; broad CI remains pending. This UI correction
 does not certify deferred capacity/performance acceptance.
 
-Alert review closeout, 2026-11-17: [PR #127](https://github.com/dsolsona/almanac/pull/127)
+Alert review closeout, 2026-11-17: [PR #127](https://github.com/almanac-slo/almanac/pull/127)
 is the only open alert implementation PR. All five inline CodeRabbit threads are
 resolved. The additional review-summary proof-window finding is confirmed and
 corrected in both clients for explicit current/burn windows; its outside-diff
@@ -110,7 +110,7 @@ records the dispositions and commands.
 
 Ordinary alert runtime completion, 2026-11-16: the maintainer explicitly requests
 ordinary startup/configuration and enabled local deployment in
-[PR #127](https://github.com/dsolsona/almanac/pull/127), with capacity checks
+[PR #127](https://github.com/almanac-slo/almanac/pull/127), with capacity checks
 deferred. The existing component configuration now supports backend/UI/alerts,
 using one shared processor lifecycle in ordinary and tagged binaries. Focused
 component, HTTP-constructor, ownership/shutdown and disabled-evaluator checks
@@ -124,7 +124,7 @@ with no unresolved review threads. No capacity or performance suite is running.
 [F4-T51](tasks/F4-T51.md) records
 the amended scope, implementation and verification.
 
-Alerting implementation, 2026-11-16: [PR #127](https://github.com/dsolsona/almanac/pull/127)
+Alerting implementation, 2026-11-16: [PR #127](https://github.com/almanac-slo/almanac/pull/127)
 contains shared maintenance-aware SLO consumers and the bounded authority
 consumer. The isolated deployed engine creates and globally acknowledges 100
 independent policies, passes initial raw evidence/continuity checks, and survives
@@ -150,7 +150,7 @@ internally. Real changed-history recovery returns the independently expected
 Current/source publication races reject stale outputs. Review corrections make
 terminal dependencies explicit failed gaps and remove no-eligible provenance that
 could fail client validation. Combined checks pass 90 integration groups / 165 cases; all eleven deployed
-collection/SLO/alert-management journeys pass. Ready [PR #127](https://github.com/dsolsona/almanac/pull/127)
+collection/SLO/alert-management journeys pass. Ready [PR #127](https://github.com/almanac-slo/almanac/pull/127)
 is open. Its initial integration CI exposes one stale migration-count fixture,
 corrected in focused verification. All four application CI checks now pass on `4d52185`. Ordinary page-performance
 seeding exposed tmpfs OOM and missing host-to-container fixture controls. Their
@@ -163,7 +163,7 @@ profiles, preparation/alert runtime registration and live-load/cold-browser rele
 gates remain open; these focused checks do not claim capacity or activation.
 
 Maintenance adoption, 2026-11-15: the maintainer approved merging
-[PR #126](https://github.com/dsolsona/almanac/pull/126) at verified `9afc3b8`.
+[PR #126](https://github.com/almanac-slo/almanac/pull/126) at verified `9afc3b8`.
 All four application CI checks passed; it is merged as `90e9af7` and main is
 pulled. The maintainer also accepted SPEC-0020’s scoped current/history/report
 adoption and additive wire contract for implementation. [F4-T51](tasks/F4-T51.md)
@@ -196,8 +196,8 @@ current/history calculator adoption and the 100/200-policy release gates remain
 outstanding. This is not production activation or capacity acceptance.
 
 Alert integration, 2026-11-15: the maintainer approved merging verified
-[PR #123](https://github.com/dsolsona/almanac/pull/123) (`1dbdf38`) and
-[PR #124](https://github.com/dsolsona/almanac/pull/124) (`a69dbb3`). All four
+[PR #123](https://github.com/almanac-slo/almanac/pull/123) (`1dbdf38`) and
+[PR #124](https://github.com/almanac-slo/almanac/pull/124) (`a69dbb3`). All four
 application CI checks pass on both heads. GitHub rejected merge commits under
 its linear-history rule; the authorized native stack then merged by squash as
 `58a5bac` and `c78d668`, without rule bypass. Main is pulled. The assembled
@@ -219,7 +219,7 @@ shared coverage and adjusted-population work continue with production adoption,
 engine activation and 100/200-policy release checks still gated.
 
 Alert continuation, 2026-11-15: the maintainer authorized and the primary merged
-[PR #122](https://github.com/dsolsona/almanac/pull/122) at verified `43d64d1`,
+[PR #122](https://github.com/almanac-slo/almanac/pull/122) at verified `43d64d1`,
 producing main `a6360be`; main is pulled fast-forward. All four application CI
 checks passed (3m20s/7m37s/5m19s/9m54s). The maintainer also explicitly accepted
 [ADR-0052](adr/0052-compiled-maintenance-populations.md) for implementation;
@@ -231,7 +231,7 @@ Alert activation safeguard, 2026-11-15: [F4-T40](tasks/F4-T40.md) records
 pre-activation canonical cutoffs as explicit scheduled work and advances them
 without numerical evidence or failure charges. Independent review finds no defect;
 primary activation/upgrade checks pass in 4.987 s and client checks in 1.030 s.
-The processor remains unwired. [PR #122](https://github.com/dsolsona/almanac/pull/122)
+The processor remains unwired. [PR #122](https://github.com/almanac-slo/almanac/pull/122)
 is fully green on `43d64d1`; merge authorization is pending. The next calculator
 architecture is concrete and reviewed in proposed [ADR-0052](adr/0052-compiled-maintenance-populations.md),
 with implementation/adoption approval still distinct from release gates.
@@ -250,7 +250,7 @@ Production evaluation is still gated by source/archive integration, shared
 maintenance-calculation adoption and the 100/200-policy release checks.
 
 Alert management continuation, 2026-11-15: the maintainer authorized merging
-[PR #121](https://github.com/dsolsona/almanac/pull/121) and continuing work. It is
+[PR #121](https://github.com/almanac-slo/almanac/pull/121) and continuing work. It is
 merged as `920b591`; main is pulled fast-forward. All four application CI gates
 pass on final `40c7680` (4m38s/5m06s/9m19s/9m25s), and CodeRabbit reports no new
 actionable comments with every thread resolved. [F4-T38](tasks/F4-T38.md) connects
@@ -258,7 +258,7 @@ policy management and occurrence reads/actions to API/CLI. Public profile and
 architecture acceptance remain distinct from implementation authorization;
 calculator/maintenance/capacity gates still precede production activation.
 
-Foundation PR, 2026-11-14: ready [PR #121](https://github.com/dsolsona/almanac/pull/121)
+Foundation PR, 2026-11-14: ready [PR #121](https://github.com/almanac-slo/almanac/pull/121)
 publishes the unwired foundations as one candidate. All four application CI gates
 pass on `6f89bdf`: unit 3m32s, browser 7m58s, end-to-end 9m09s and integration
 9m44s. Initial CodeRabbit review completes with three valid findings; corrections
@@ -408,7 +408,7 @@ completes all 800 calculations, 1,400 backfill batches, 80 browser journeys and
 cold-list p95 1.531 s and ingestion p95 87–92 ms versus 17 ms alone. The same SQL
 backfill now finishes faster, increasing offered write pressure; further attribution
 and production-admission evidence remain necessary. The preceding
-[PR #111](https://github.com/dsolsona/almanac/pull/111) passes all four CI gates.
+[PR #111](https://github.com/almanac-slo/almanac/pull/111) passes all four CI gates.
 No merge or alert-calculation adoption is authorized.
 
 Overview query correction, 2026-11-13: [F4-T17](tasks/F4-T17.md) reduces redundant
@@ -446,7 +446,7 @@ PostgreSQL consumes about one CPU during ingestion-only activity, with two due
 queries totaling 58.7 s elapsed in a 62.1-s phase; physical-plan attribution follows.
 The database observer's multiline-JSON failure is preserved and corrected separately;
 resource samples/traces remain usable, but no wait samples cover the measured phases.
-Draft [PR #108](https://github.com/dsolsona/almanac/pull/108) contains the verified
+Draft [PR #108](https://github.com/almanac-slo/almanac/pull/108) contains the verified
 session correction and diagnostics above #107; calculation adoption remains open.
 
 Earlier investigation, 2026-11-13: [F4-T14](tasks/F4-T14.md) prioritizes the
@@ -530,7 +530,7 @@ fresh-observation counts below did not account for settling/dispatch allowances
 and must not be read as evidence of missed collection deadlines.
 
 Alerting calculation experiment, 2026-11-13: [F4-T02](tasks/F4-T02.md), published in
-[draft PR #95](https://github.com/dsolsona/almanac/pull/95) above #94 in native
+[draft PR #95](https://github.com/almanac-slo/almanac/pull/95) above #94 in native
 stack 96, has
 [reviewable evidence](evidence/alert-calculation/README.md), with no production
 adoption. Focused exact-calculation checks pass (3.323 s); 800 paired contention
@@ -565,13 +565,13 @@ remain ordered; unsuccessful fallback retains durable pending work.
 The five-minute closed-hour target belongs to chart history, not source aggregate
 readiness. F4-T02 records the subsequent experiment; no fallback adoption or
 end-to-end target is claimed.
-[Draft PR #94](https://github.com/dsolsona/almanac/pull/94) includes the contracts,
+[Draft PR #94](https://github.com/almanac-slo/almanac/pull/94) includes the contracts,
 interactive mocks and selected renders. Local mock checks passed 288 assertions;
 staged-only documentation validation passed. No engine implementation, benchmark
 or merge is claimed.
 
 SLO detail redesign, 2026-11-12: [F6-T11](tasks/F6-T11.md) is published in
-[PR #91](https://github.com/dsolsona/almanac/pull/91) under
+[PR #91](https://github.com/almanac-slo/almanac/pull/91) under
 [ADR-0049](adr/0049-slo-budget-in-context-detail.md). Refined B integrates the
 budget summary with its graph, adds exact hover/keyboard/touch inspection,
 completed-day blocks and structured disclosures. All three graphs have zero
@@ -584,7 +584,7 @@ in the PR. [Evidence](evidence/slo-detail-redesign/README.md) includes screensho
 and the exact measured checkpoint. No merge is authorized.
 
 Trace/log datasources, 2026-11-11: [F2-T34](tasks/F2-T34.md) is in review in
-[PR #88](https://github.com/dsolsona/almanac/pull/88), rebased onto main `fba7dfe`
+[PR #88](https://github.com/almanac-slo/almanac/pull/88), rebased onto main `fba7dfe`
 under [ADR-0047](adr/0047-trace-and-log-event-count-datasources.md). VictoriaTraces
 native LogsQL, Tempo TraceQL metrics and Loki LogQL use the existing event-count SLO
 model. Optional persistent sources, provider-aware admission and language-aware
@@ -610,7 +610,7 @@ tests, Go checks, 88 browser checks and all 18 isolated E2E journeys; a focused
 follow-up verifies actual light/dark themes at 1440/1024/360 px and keyboard links.
 Seeded first visits take 441/477/231 ms and global sorting 109/75/79 ms for
 agents/datasources/SLIs. Full failure history, command durations and large-fleet
-sorting limitations are in the task. [PR #86](https://github.com/dsolsona/almanac/pull/86) is published; CodeRabbit/maintainer
+sorting limitations are in the task. [PR #86](https://github.com/almanac-slo/almanac/pull/86) is published; CodeRabbit/maintainer
 follow-up is authorized. All review threads and CodeRabbit are resolved on `cbf3042`;
 current main integration and renewed verification are recorded in the task. Merge
 of the PR is not authorized.
@@ -627,7 +627,7 @@ reference with zero pixel differences in both themes at 360/1024/1440 px.
 performance suite passes six cases (6.9 min): SLI detail cold/in-app p95 is
 250/71 ms, with all four main pages below 1,000 ms. SLO list cold p95 is 528 ms,
 above the preferred 500 ms target. Application `45b84d3` is published in
-[PR #87](https://github.com/dsolsona/almanac/pull/87), with all four required
+[PR #87](https://github.com/almanac-slo/almanac/pull/87), with all four required
 CI suites passing in run `43038165943` (466 frontend cases, 89 browser cases,
 18 E2E journeys and real PostgreSQL integration). CodeRabbit's one actionable
 mock disclosure-focus finding is reproduced and corrected; all 89 browser checks
@@ -664,7 +664,7 @@ do not imply those checks pass. Operator deployment/data remain unchanged, and
 larger/year-long acceptance gaps in earlier tasks remain open. No merge is authorized.
 
 Settings first-visit CI correction, 2026-11-10: application `557a5ef` fixes the
-reported PR [#73](https://github.com/dsolsona/almanac/pull/73) failure. Public
+reported PR [#73](https://github.com/almanac-slo/almanac/pull/73) failure. Public
 route assets load from HTML preloads, prefetched modules render immediately,
 and authorized initial reads start without an extra timer. The unchanged UI
 readiness assertions run concurrently. CI run `42825825089` passes all four
@@ -679,10 +679,10 @@ shared-renderer benchmark and remaining descendant CI are tracked separately;
 no PR merge is authorized.
 
 CodeRabbit follow-up, 2026-11-10: all nine open lean-SLO PRs
-[#72](https://github.com/dsolsona/almanac/pull/72),
-[#73](https://github.com/dsolsona/almanac/pull/73),
-[#75](https://github.com/dsolsona/almanac/pull/75) through
-[#81](https://github.com/dsolsona/almanac/pull/81) were inspected, including
+[#72](https://github.com/almanac-slo/almanac/pull/72),
+[#73](https://github.com/almanac-slo/almanac/pull/73),
+[#75](https://github.com/almanac-slo/almanac/pull/75) through
+[#81](https://github.com/almanac-slo/almanac/pull/81) were inspected, including
 outside-diff review comments. Valid findings cover retry/lease fencing,
 first-day preparation bounds, retained daily and eviction comparisons,
 sparkline readiness, original receipt identities/digests during migration,
@@ -738,7 +738,7 @@ passes in an observed 261 seconds, including storage integration in 100.760 seco
 15 isolated container journeys in 3.7 minutes (observed command duration 278 seconds).
 See [F9-T02](tasks/F9-T02.md). Merge remains unauthorized.
 
-Lean SLO implementation, 2026-11-09: the maintainer selected PR [#72](https://github.com/dsolsona/almanac/pull/72)
+Lean SLO implementation, 2026-11-09: the maintainer selected PR [#72](https://github.com/almanac-slo/almanac/pull/72)
 commit `b7d8a5c` as authoritative, accepted its design and requested all tasks with
 stacked PR delivery. ADR-0040/0041/0042 and SPEC-0020 acceptance is recorded without
 changing their selected scope. [F9-T01](tasks/F9-T01.md) is verified and in review in
@@ -749,7 +749,7 @@ Commits, push and PR publication are authorized; merge is not. No measured
 savings are claimed yet. F9-T01 passed `make check` (241 s), the final
 `make test-integration` (79 s) and all 15 `make test-e2e` journeys (4.6 min).
 
-[F9-T02](tasks/F9-T02.md) is published as draft [PR #75](https://github.com/dsolsona/almanac/pull/75)
+[F9-T02](tasks/F9-T02.md) is published as draft [PR #75](https://github.com/almanac-slo/almanac/pull/75)
 from `.worktrees/lean-slo-extrema`, branch `feat/lean-slo-extrema`, with checkpoints `c82b2a4` and `bae6456` above
 F9-T01's verified `484647d`. The extrema worker, detail reader, pinned values,
 diagnostics, retry and cleanup are implemented. The old current/list pipeline
@@ -765,7 +765,7 @@ pass, with storage integration taking 160.925 seconds. Full 20-SLO 35/365-day
 equivalence and savings
 are not claimed; F9-T02 remains in progress and the PR remains draft.
 
-[F9-T03](tasks/F9-T03.md) is published as draft [PR #76](https://github.com/dsolsona/almanac/pull/76)
+[F9-T03](tasks/F9-T03.md) is published as draft [PR #76](https://github.com/almanac-slo/almanac/pull/76)
 from `.worktrees/lean-slo-switch` on
 `feat/lean-slo-switch`, based on `bc718bf`. Current refresh now uses hourly extrema
 for list sparklines; the old workers and queries are removed, migration 0046 drops
@@ -799,9 +799,9 @@ cases), and all 15 container journeys pass in 4.3 minutes. The integrated 35-day
 performance run remains pending, so the task remains in progress.
 
 Final lean-SLO 35-day verification, 2026-11-09: observation storage is published
-in [PR #77](https://github.com/dsolsona/almanac/pull/77), keyset pagination in
-[PR #78](https://github.com/dsolsona/almanac/pull/78), and the measured SLI-list
-ordering correction in [PR #79](https://github.com/dsolsona/almanac/pull/79).
+in [PR #77](https://github.com/almanac-slo/almanac/pull/77), keyset pagination in
+[PR #78](https://github.com/almanac-slo/almanac/pull/78), and the measured SLI-list
+ordering correction in [PR #79](https://github.com/almanac-slo/almanac/pull/79).
 All four CI checks are green on those application checkpoints. The final
 `make test-perf PERF_DAYS=35` passes six checks in 7.5 minutes on `2484b92`:
 cold p95 is 427/279 ms for SLO list/detail and 200/215 ms for SLI list/detail;
@@ -823,7 +823,7 @@ on `feat/firecracker-multi`. Offline checks pass; real base creation and concurr
 clone boot remain unverified because host sudo authentication was unavailable.
 The maintainer authorized commits, push and PR publication; merging into main remains unauthorized.
 
-PR [#71](https://github.com/dsolsona/almanac/pull/71) CI follow-up, 2026-11-09:
+PR [#71](https://github.com/almanac-slo/almanac/pull/71) CI follow-up, 2026-11-09:
 the end-to-end settings first-visit check recorded 1,041 ms against the 1,000 ms
 budget. The datasource recovery journey passed. A failing production browser
 regression confirmed Settings code waited for session validation; the existing
@@ -888,10 +888,10 @@ observation tables with explicit marking; [ADR-0042](adr/0042-keyset-overview-pa
 is keyset list pagination. [Plan 0030](plans/0030-lean-slo-derived-data.md) and
 tasks F9-T01 to F9-T06 are written; F9-T01 and the F9-T06 baseline are ready inside
 accepted contracts, the rest wait for acceptance. Nothing is implemented. Published
-as PR [#72](https://github.com/dsolsona/almanac/pull/72) on `design/lean-slo-derived-data`,
+as PR [#72](https://github.com/almanac-slo/almanac/pull/72) on `design/lean-slo-derived-data`,
 base `ea501bc`; merge is not authorized.
 
-PR [#68](https://github.com/dsolsona/almanac/pull/68) Greptile follow-up, 2026-11-08:
+PR [#68](https://github.com/almanac-slo/almanac/pull/68) Greptile follow-up, 2026-11-08:
 six current findings are corrected with failing-then-passing regressions: remote
 dependency matches, discarded form composers, definite create-rejection recovery,
 SLO pagination races, graph deep links across pages and actual pager offsets.
@@ -906,9 +906,9 @@ and manual screen-reader testing remain unrun. Merge is not authorized.
 
 Previous catalog checkpoint:
 
-Service catalog candidate, 2026-11-08: [F8-T01](tasks/F8-T01.md) is published in [PR #68](https://github.com/dsolsona/almanac/pull/68) on `feat/service-catalog`, based on `61a5e5c`, under [ADR-0036](adr/0036-service-catalog.md) and [plan 0028](plans/0028-service-catalog.md). Service focus and Owner groups use stable network placement with muted direct dependency context. Opening or filtering the graph selects nothing; selection can be cleared, and status chips are exclusive toggles. The shared owner type-ahead and all five sortable table columns compose with filtered pagination; API/CLI ordering applies before page limits. Navigation is SLOs, SLIs, Services. Final `make check` passes 419 frontend tests, all Go unit/integration suites and 75 browser cases, including all 36 exact reference comparisons, in 3m20s. Sequential `make test-e2e` passes all 14 real journeys in 3m29s wall time (Playwright: 2.7 minutes). Authorized `make run` verified host HTTPS readiness and the demo agent is running again. Before/after counts remain 50 services, 146 dependencies and 36 SLOs (24 original plus 12 separately authorized demos). No catalog or measurement records changed in this refinement. Larger catalogs, nightly fleet performance and manual screen-reader testing were not run; failures and their diagnoses remain in the task. Live changes can move sorted records between pages; refresh restarts traversal. Commit, push, PR updates and local deployment are authorized; merge is not.
+Service catalog candidate, 2026-11-08: [F8-T01](tasks/F8-T01.md) is published in [PR #68](https://github.com/almanac-slo/almanac/pull/68) on `feat/service-catalog`, based on `61a5e5c`, under [ADR-0036](adr/0036-service-catalog.md) and [plan 0028](plans/0028-service-catalog.md). Service focus and Owner groups use stable network placement with muted direct dependency context. Opening or filtering the graph selects nothing; selection can be cleared, and status chips are exclusive toggles. The shared owner type-ahead and all five sortable table columns compose with filtered pagination; API/CLI ordering applies before page limits. Navigation is SLOs, SLIs, Services. Final `make check` passes 419 frontend tests, all Go unit/integration suites and 75 browser cases, including all 36 exact reference comparisons, in 3m20s. Sequential `make test-e2e` passes all 14 real journeys in 3m29s wall time (Playwright: 2.7 minutes). Authorized `make run` verified host HTTPS readiness and the demo agent is running again. Before/after counts remain 50 services, 146 dependencies and 36 SLOs (24 original plus 12 separately authorized demos). No catalog or measurement records changed in this refinement. Larger catalogs, nightly fleet performance and manual screen-reader testing were not run; failures and their diagnoses remain in the task. Live changes can move sorted records between pages; refresh restarts traversal. Commit, push, PR updates and local deployment are authorized; merge is not.
 
-PR [#67](https://github.com/dsolsona/almanac/pull/67) review follow-up, 2026-11-06:
+PR [#67](https://github.com/almanac-slo/almanac/pull/67) review follow-up, 2026-11-06:
 two Greptile findings were reproduced and corrected in settings. Final `make check`
 passed with 394 frontend and 51 browser tests; all 28 reference comparisons passed
 in four viewport/theme cases with unchanged limits. Full `make test-e2e` passed all
@@ -972,7 +972,7 @@ The maintainer reviewed the SLI, SLO, datasource and agent screens and approved
 replacement [mocks](design/mocks/README.md). [ADR-0028](adr/0028-unified-operational-ui.md)
 and the [UI unification plan](plans/0025-ui-unification.md) were accepted in
 Crit session `9a46588aaaa4` with no comments, published as
-[PR #54](https://github.com/dsolsona/almanac/pull/54) from `design/ui-unification`; the first round is UI-only and
+[PR #54](https://github.com/almanac-slo/almanac/pull/54) from `design/ui-unification`; the first round is UI-only and
 backend-dependent mock elements are deferred. [F6-T01](tasks/F6-T01.md), the
 design-system foundation, is implemented and in review: new shared controls,
 catalogue section and design-guide update; 7 new unit cases, 48/48 catalogue
@@ -1185,7 +1185,7 @@ PostgreSQL gate passes in 39.181 seconds; the full fast gate passes in 32.016
 seconds. These corrections are not full capacity acceptance.
 No capacity result has passed. T08 stays open until its
 accuracy, storage, freshness, trace and latency requirements are demonstrated.
-[PR #53](https://github.com/dsolsona/almanac/pull/53) is open; its three existing
+[PR #53](https://github.com/almanac-slo/almanac/pull/53) is open; its three existing
 Greptile threads are resolved. The maintainer-requested SSH push succeeded and
 GitHub confirmed the retained-read corrections at `42df1f1`. Operator schema 0034, preview,
 stopped imports and parked demo source work remain unchanged; schemas 0035/0036
@@ -1275,7 +1275,7 @@ passed the fixed `slo-integration` check in 15.77 seconds (receipt
 `20261029T193436Z-bdb454bac61344758fb2028dbbea9ff8`). The earlier shutdown
 investigation remains unresolved; full Linux acceptance is still outstanding.
 The current work is published
-in [PR #47](https://github.com/dsolsona/almanac/pull/47). The maintainer requested
+in [PR #47](https://github.com/almanac-slo/almanac/pull/47). The maintainer requested
 continued implementation.
 
 Persistent test-time accounting is published in the verification tooling. Every
@@ -1579,7 +1579,7 @@ release acceptance. [F1-T19](tasks/F1-T19.md) adds the explicitly requested loca
 Compose follow-up: `make bootstrap`, `make run` and `make stop`, with container-only
 build/setup, persistent volumes and real browser restart/onboarding evidence.
 The follow-up implementation `b50c4d5` is published as
-[PR #16](https://github.com/dsolsona/almanac/pull/16), with task and whole-branch
+[PR #16](https://github.com/almanac-slo/almanac/pull/16), with task and whole-branch
 review approval. Its real Compose gate includes occupied-port recovery and
 unchanged PostgreSQL container identity across app recreation.
 PR review corrections also pass expired-certificate renewal and active-command
@@ -1814,7 +1814,7 @@ and product-journey acceptance remain outstanding.
   Product `fd82f8a`, fixture/catalogue correction `75eb742`: 72 web/102 Go tests,
   race 95, real PostgreSQL 18.6 integration 66 (command 26.864 s), catalogue 96 (51.2 s).
   Task and final whole-branch reviews approve. Published as
-  [PR #14](https://github.com/dsolsona/almanac/pull/14), stacked on the combined runtime. Actual
+  [PR #14](https://github.com/almanac-slo/almanac/pull/14), stacked on the combined runtime. Actual
   Chromium 156.0.8078.4 screens were inspected at 360/1024/1440 px in both themes.
   Lost responses are exercised after real commits, without automatic replay.
   The PR review correction clears abandoned setup passwords immediately on logout,

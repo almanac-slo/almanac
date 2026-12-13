@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 func sliObservationPayloadDigest(item sli.ObservationItem) ([32]byte, error) {

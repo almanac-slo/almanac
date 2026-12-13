@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 // AgentRegistrationSessionInput authorizes registration from the current administrator session.

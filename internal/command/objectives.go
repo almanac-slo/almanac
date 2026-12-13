@@ -14,12 +14,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/cliprofile"
-	"github.com/dsolsona/almanac/internal/httpwire"
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/setupclient"
-	"github.com/dsolsona/almanac/internal/sloclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/httpwire"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/sloclient"
 )
 
 func objectivesCommand(parent context.Context, kind string, args []string, stdout, stderr io.Writer) int {

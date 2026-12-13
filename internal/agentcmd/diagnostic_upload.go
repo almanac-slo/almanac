@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 )
 
 const diagnosticUploadWorkers = maxActiveDiagnostics

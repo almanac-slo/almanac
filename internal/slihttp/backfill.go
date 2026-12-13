@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/httpwire"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/httpwire"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func (h *Handler) backfillJobs(w http.ResponseWriter, r *http.Request, requestID string, proof storage.DatasourceProof, parts []string) {

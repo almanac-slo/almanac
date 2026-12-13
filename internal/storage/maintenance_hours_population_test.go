@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 // ADR0052 bounds the calculator at one-second cadence. Public datasource

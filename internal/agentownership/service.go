@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 type Service struct {

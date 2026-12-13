@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 type Observation struct {

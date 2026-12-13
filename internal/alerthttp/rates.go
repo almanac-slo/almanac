@@ -1,10 +1,10 @@
 package alerthttp
 
 import (
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 // Enrich immutable evidence for display through the same SLO mathematics used

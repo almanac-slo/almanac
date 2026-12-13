@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 func TestCompareHistoryFindsGapsAfterNewerSchemaRows(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 func TestIntegrationAlertSeriesReducerNormalizedEvidence(t *testing.T) {

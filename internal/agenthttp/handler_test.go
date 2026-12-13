@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentmanagement"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/authhttp"
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/agentmanagement"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func TestAgentRouteGrammar(t *testing.T) {

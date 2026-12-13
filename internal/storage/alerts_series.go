@@ -9,9 +9,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/slo"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 type ReadAlertSeriesInput struct {

@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/telemetry"
 )
 
 func (c *client) reconcile(ctx context.Context, conn *websocket.Conn) error {

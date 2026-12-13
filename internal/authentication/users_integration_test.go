@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func TestIntegrationUserAdministrationLifecycle(t *testing.T) {

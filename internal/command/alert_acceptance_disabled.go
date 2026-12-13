@@ -6,7 +6,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 // Ordinary binaries start the shared processors without fixture controls.

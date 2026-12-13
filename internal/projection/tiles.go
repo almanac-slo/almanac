@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 const SeriesLimit = 1500

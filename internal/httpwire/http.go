@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 )
 
 func ReadJSON(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, int) {

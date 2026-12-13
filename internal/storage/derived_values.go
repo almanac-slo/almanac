@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/projection"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 )
 

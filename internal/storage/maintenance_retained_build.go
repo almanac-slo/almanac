@@ -4,8 +4,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/projection"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 // Attach replay inputs only after a reducer selected this actual endpoint.

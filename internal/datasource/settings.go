@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/prometheus"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/prometheus"
 )
 
 const (

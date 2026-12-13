@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/authentication"
 )
 
 func TestManagementInputsExcludeSessionAndPasswordAndMalformedReadsFailAuthentication(t *testing.T) {

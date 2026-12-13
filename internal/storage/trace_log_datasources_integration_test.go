@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/datasource"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/datasource"
 )
 
 // TestIntegrationDatasourceProviderAdmissionAndImmutability exercises provider capability isolation, persisted settings and immutable provider identity against PostgreSQL.

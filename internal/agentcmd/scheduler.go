@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 func (r *collectionRunner) schedule(ctx context.Context) {

@@ -6,7 +6,7 @@
 - Created: 2026-10-31
 - Priority: replaces the current execution order; unrelated feature delivery stays paused
 - Owner: primary agent; delegation permitted only for test execution
-- Existing work: [PR #48](https://github.com/dsolsona/almanac/pull/48), branch `perf/backend-stabilization`
+- Existing work: [PR #48](https://github.com/almanac-slo/almanac/pull/48), branch `perf/backend-stabilization`
 - Governing records to amend: [SPEC-0019](../specs/0019-backend-performance-and-derived-data.md), [ADR-0024](../adr/0024-precomputed-operational-reads.md), [previous plan](0022-backend-stabilization.md)
 
 ## Required outcome
@@ -345,10 +345,10 @@ These are findings to validate and resolve, not claims that fixes exist:
 
 | Greptile thread | Required disposition and evidence |
 | --- | --- |
-| [Queue limits can overflow](https://github.com/dsolsona/almanac/pull/48#discussion_r4431250180) | Enforce retained background admission atomically with a fresh counter/serialization contract. One focused concurrent database case must prove both caps. Removing foreground queueing alone does not fix retained background admission. |
-| [Blocked objectives stop healthy ones](https://github.com/dsolsona/almanac/pull/48#discussion_r4431250183) | Persist fair next-attempt scheduling for blocked dependencies. Prove healthy work progresses past a batch of >= 100 blocked objectives. |
-| [Failed work looks pending](https://github.com/dsolsona/almanac/pull/48#discussion_r4431250185) | Return an honest failed/unavailable state, isolate it to the affected objective and keep unrelated rows usable. Verify the actual list and status behavior. |
-| [Dropped collection can pass](https://github.com/dsolsona/almanac/pull/48#discussion_r4431250187) | Prevent missing intervals/failed attempts from producing an isolation pass. Deterministic healthy-source acceptance requires no unexplained losses; report per-agent completeness and baseline/load separately. |
+| [Queue limits can overflow](https://github.com/almanac-slo/almanac/pull/48#discussion_r4431250180) | Enforce retained background admission atomically with a fresh counter/serialization contract. One focused concurrent database case must prove both caps. Removing foreground queueing alone does not fix retained background admission. |
+| [Blocked objectives stop healthy ones](https://github.com/almanac-slo/almanac/pull/48#discussion_r4431250183) | Persist fair next-attempt scheduling for blocked dependencies. Prove healthy work progresses past a batch of >= 100 blocked objectives. |
+| [Failed work looks pending](https://github.com/almanac-slo/almanac/pull/48#discussion_r4431250185) | Return an honest failed/unavailable state, isolate it to the affected objective and keep unrelated rows usable. Verify the actual list and status behavior. |
+| [Dropped collection can pass](https://github.com/almanac-slo/almanac/pull/48#discussion_r4431250187) | Prevent missing intervals/failed attempts from producing an isolation pass. Deterministic healthy-source acceptance requires no unexplained losses; report per-agent completeness and baseline/load separately. |
 
 Reply in each review thread with the validated fix/evidence, or explain a finding
 that no longer applies and link its replacement behavior. Update the existing PR,

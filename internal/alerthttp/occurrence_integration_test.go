@@ -13,13 +13,13 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/authhttp"
-	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
-	"github.com/dsolsona/almanac/internal/testpostgres"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/testpostgres"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 )
 
 func TestDiagnosticHTTPSUploadRetries(t *testing.T) {

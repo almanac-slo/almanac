@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
 )
 
 // Mirrors c6b8674: established readRaw treats every close as unavailable;

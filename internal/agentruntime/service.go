@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentownership"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/agentownership"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 const HeartbeatInterval = 10 * time.Second

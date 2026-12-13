@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/identity"
 )
 
 func TestUserClientProtectsOneTimeLinkOriginAndUnknownOutcomes(t *testing.T) {

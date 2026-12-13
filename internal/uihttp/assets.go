@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dsolsona/almanac/internal/httpgzip"
-	webassets "github.com/dsolsona/almanac/web"
+	"github.com/almanac-slo/almanac/internal/httpgzip"
+	webassets "github.com/almanac-slo/almanac/web"
 )
 
 var fingerprintedAsset = regexp.MustCompile(`-[A-Za-z0-9_-]{8,}\.`)

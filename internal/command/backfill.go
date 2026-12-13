@@ -10,10 +10,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/cliprofile"
-	"github.com/dsolsona/almanac/internal/datasourceclient"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/datasourceclient"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 func backfillCommand(parent context.Context, args []string, stdout, stderr io.Writer) int {

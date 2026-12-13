@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 type countingHasher struct {

@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 )
 
 func sameSeriesSnapshot(a, b api.AlertSnapshotIdentity) bool {

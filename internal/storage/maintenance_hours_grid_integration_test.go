@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/slo"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 func hourGridFixture(t *testing.T, cadence time.Duration) (maintenanceFixture, maintenanceHourInput, []slo.ExclusionInterval) {

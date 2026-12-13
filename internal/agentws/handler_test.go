@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almanac-slo/almanac/internal/agentaccess"
+	"github.com/almanac-slo/almanac/internal/agentownership"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentruntime"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentaccess"
-	"github.com/dsolsona/almanac/internal/agentownership"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/agentruntime"
 )
 
 func TestEnqueueBoundsMessagesIncludingInFlight(t *testing.T) {

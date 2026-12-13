@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/identity"
 	"github.com/jackc/pgx/v5"
 )
 

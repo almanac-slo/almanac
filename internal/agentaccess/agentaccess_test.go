@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/identity"
 )
 
 func TestAuthenticateRejectsMalformedTokenWithoutLeakingInput(t *testing.T) {

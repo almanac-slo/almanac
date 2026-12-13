@@ -16,14 +16,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/authhttp"
-	"github.com/dsolsona/almanac/internal/backendhttp"
-	"github.com/dsolsona/almanac/internal/config"
-	"github.com/dsolsona/almanac/internal/processing"
-	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/telemetry"
-	"github.com/dsolsona/almanac/internal/uihttp"
+	"github.com/almanac-slo/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/backendhttp"
+	"github.com/almanac-slo/almanac/internal/config"
+	"github.com/almanac-slo/almanac/internal/processing"
+	"github.com/almanac-slo/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/uihttp"
 	"go.opentelemetry.io/otel/trace"
 )
 

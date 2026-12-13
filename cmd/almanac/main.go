@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/dsolsona/almanac/internal/command"
+	"github.com/almanac-slo/almanac/internal/command"
 )
 
 var (

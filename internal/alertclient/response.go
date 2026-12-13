@@ -3,7 +3,7 @@ package alertclient
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 	"math/big"
 )
 

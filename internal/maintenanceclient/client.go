@@ -13,8 +13,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/datasourceclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/datasourceclient"
 	openapi "github.com/oapi-codegen/runtime/types"
 )
 

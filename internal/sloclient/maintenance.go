@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 )
 
 func maintenanceRevision(value string) (int64, bool) {

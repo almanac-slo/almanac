@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/authhttp"
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 )
 
 type browserAllowance struct {

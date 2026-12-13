@@ -5,7 +5,7 @@ import (
 	json "encoding/json/v2"
 	"net/http"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 )
 
 func (c *Client) Delete(ctx context.Context, id api.AgentId, etag, key string) ([]byte, error) {

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/projection"
 )
 
 func TestUnavailableOverviewRowNeverInventsCurrentSuccessOrSourceGaps(t *testing.T) {

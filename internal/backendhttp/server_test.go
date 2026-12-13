@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/config"
+	"github.com/almanac-slo/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/config"
 )
 
 func TestNewRejectsUnsupportedComponentsAndAssetMismatches(t *testing.T) {

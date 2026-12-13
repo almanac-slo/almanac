@@ -192,7 +192,7 @@ check-runtimes:
 	sh scripts/check-runtimes.sh "$(IMAGE_TAG)"
 
 publish:
-	@test -n "$${IMAGE_REGISTRY:-}" || { echo 'IMAGE_REGISTRY must name the registry prefix, for example ghcr.io/dsolsona' >&2; exit 2; }
+	@test -n "$${IMAGE_REGISTRY:-}" || { echo 'IMAGE_REGISTRY must name the registry prefix, for example ghcr.io/almanac-slo' >&2; exit 2; }
 	python3 scripts/check-image-pins.py
 	docker buildx build --target runtime --platform $(IMAGE_PLATFORMS) --file deploy/app/Dockerfile --tag "$(IMAGE_REGISTRY)/almanac:$(IMAGE_TAG)" --push .
 	docker buildx build --target runtime --platform $(IMAGE_PLATFORMS) --file deploy/agent/Dockerfile --tag "$(IMAGE_REGISTRY)/almanac-agent:$(IMAGE_TAG)" --push .

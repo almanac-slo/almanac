@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/cliprofile"
-	"github.com/dsolsona/almanac/internal/maintenanceclient"
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/maintenanceclient"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 func maintenanceCommand(parent context.Context, args []string, stdout, stderr io.Writer) int {

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dsolsona/almanac/internal/httpgzip"
+	"github.com/almanac-slo/almanac/internal/httpgzip"
 )
 
 // Only operational reads without resource ETags are compressed. Authentication,

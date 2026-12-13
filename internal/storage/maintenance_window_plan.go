@@ -1,8 +1,8 @@
 package storage
 
 import (
-	"github.com/dsolsona/almanac/internal/maintenance"
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/maintenance"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 type maintenanceWindowRange = slo.WindowRange

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/datasourceclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/datasourceclient"
 )
 
 func waitForDatasourceDiagnosticResult(parent context.Context, diagnostic api.Diagnostic, deadline time.Time, cancelOnTimeout bool,

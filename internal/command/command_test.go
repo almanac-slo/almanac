@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/config"
-	"github.com/dsolsona/almanac/internal/uihttp"
+	"github.com/almanac-slo/almanac/internal/config"
+	"github.com/almanac-slo/almanac/internal/uihttp"
 )
 
 func TestVersionJSONIsOneDocumentAndDiagnosticsStayOnStderr(t *testing.T) {
