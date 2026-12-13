@@ -24,8 +24,8 @@ import (
 
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/httpwire"
+	"github.com/dsolsona/almanac/internal/identity"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 )
