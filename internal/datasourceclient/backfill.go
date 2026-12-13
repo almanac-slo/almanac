@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 	"github.com/oapi-codegen/runtime/types"
 )
 

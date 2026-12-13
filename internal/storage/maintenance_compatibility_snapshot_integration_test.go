@@ -4,7 +4,7 @@ package storage
 
 import (
 	"errors"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 	"strings"
 	"testing"
 	"time"

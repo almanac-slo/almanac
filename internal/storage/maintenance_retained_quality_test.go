@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/slo"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 

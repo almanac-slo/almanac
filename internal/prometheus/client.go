@@ -18,7 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 )
 
 const (

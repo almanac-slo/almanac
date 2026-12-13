@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 // Select exact extrema before attaching replay inputs. Indices identify one

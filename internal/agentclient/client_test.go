@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 func TestAgentContextRejectsExpiredAndCancelledSessions(t *testing.T) {

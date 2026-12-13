@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 )
 
 func writeCollectionHTTPResponse(t *testing.T, w http.ResponseWriter, r *http.Request) {

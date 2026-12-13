@@ -12,11 +12,11 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/authhttp"
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 type Options struct {

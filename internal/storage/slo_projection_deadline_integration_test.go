@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/projection"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 func TestIntegrationOverviewInvalidDeadlinePreservesOtherRows(t *testing.T) {

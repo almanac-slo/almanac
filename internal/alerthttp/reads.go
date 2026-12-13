@@ -9,8 +9,8 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func validID(value string) bool {

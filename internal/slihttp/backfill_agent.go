@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/dsolsona/almanac/internal/httpwire"
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/httpwire"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func (h *Handler) backfillAgent(w http.ResponseWriter, r *http.Request, requestID string, claim bool) {

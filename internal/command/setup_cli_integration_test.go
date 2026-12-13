@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/testpostgres"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/testpostgres"
 )
 
 func TestIntegrationExecutableSetupCLICompletesPersistsAndRefusesReplay(t *testing.T) {

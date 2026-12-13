@@ -30,10 +30,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/testpostgres"
-	webassets "github.com/dsolsona/almanac/web"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/testpostgres"
+	webassets "github.com/almanac-slo/almanac/web"
 )
 
 func TestIntegrationExecutableBackendTLSOwnerLifecycleAndRotation(t *testing.T) {

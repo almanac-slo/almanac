@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	webassets "github.com/dsolsona/almanac/web"
+	webassets "github.com/almanac-slo/almanac/web"
 )
 
 func TestColdNavigationPreloadsOnlyItsPublicRouteDependencies(t *testing.T) {

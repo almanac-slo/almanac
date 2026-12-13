@@ -26,7 +26,7 @@ network side effects; cleanup errors hiding the actual setup outcome.
 - [x] Run integrated checks, review actual diffs, correct findings and record acceptance.
 - [x] Publish the verified increment stacked on the backend runtime PR.
 
-Published as [PR #12](https://github.com/dsolsona/almanac/pull/12), based on the
+Published as [PR #12](https://github.com/almanac-slo/almanac/pull/12), based on the
 backend runtime PR. Product candidate and evidence are recorded in F1-T15.
 
 Preserve preview5198 and serialize the existing PostgreSQL fixture. General CLI login,

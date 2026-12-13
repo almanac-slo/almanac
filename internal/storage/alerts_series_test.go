@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/alert"
 )
 
 func TestAlertSeriesWindowNormalizationRejectsOtherChanges(t *testing.T) {

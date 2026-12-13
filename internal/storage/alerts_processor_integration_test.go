@@ -9,7 +9,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/alert"
 	"github.com/jackc/pgx/v5"
 )
 

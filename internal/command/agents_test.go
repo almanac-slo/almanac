@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/agentclient"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/agentclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 type agentCLICreateDocument struct {

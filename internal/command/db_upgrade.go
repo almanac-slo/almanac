@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 const maxDatabaseURLBytes = 16 << 10

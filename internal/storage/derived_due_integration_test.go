@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/processing"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/processing"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 

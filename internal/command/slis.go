@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/datasourceclient"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/datasourceclient"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 func (o datasourceOptions) performSLI(parent context.Context, client *datasourceclient.SLIClient, identity *api.SafeIdentity, input []byte) ([]byte, error) {

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/sli"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

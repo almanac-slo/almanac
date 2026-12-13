@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/datasource"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/datasource"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 

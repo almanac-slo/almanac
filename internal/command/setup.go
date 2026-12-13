@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 type setupDocument struct {

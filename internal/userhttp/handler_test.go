@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/authentication"
-	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/authentication"
+	"github.com/almanac-slo/almanac/internal/authhttp"
 )
 
 func TestAccountTransportBoundaryRejectsBeforeDatabaseAccess(t *testing.T) {

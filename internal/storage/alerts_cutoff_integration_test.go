@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 	"github.com/jackc/pgx/v5"
 )
 

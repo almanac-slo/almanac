@@ -56,8 +56,8 @@ credentials. Existing catalogue and unknown paths remain separate.
 - [x] Complete whole-branch review and publish the browser increment stacked on
   the combined-runtime PR.
 
-Published as [PR #14](https://github.com/dsolsona/almanac/pull/14), based on
-[PR #13](https://github.com/dsolsona/almanac/pull/13). Independent whole-branch and
+Published as [PR #14](https://github.com/almanac-slo/almanac/pull/14), based on
+[PR #13](https://github.com/almanac-slo/almanac/pull/13). Independent whole-branch and
 scoped editorial reviews approve the delivered increment.
 
 Google SSO, recovery, user management, ordinary account settings, persisted CLI

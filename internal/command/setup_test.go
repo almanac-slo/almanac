@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 const setupTestCookie = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"

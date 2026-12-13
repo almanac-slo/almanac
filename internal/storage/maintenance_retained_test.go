@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 func retainedMaintenanceFixture(t *testing.T) (extremaMark, slo.WindowInput, slo.WindowResult) {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/agentaccess"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/agentaccess"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/authhttp"
 )
 
 type ConfigurationHandler struct {

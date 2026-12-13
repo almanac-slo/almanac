@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/slo"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 

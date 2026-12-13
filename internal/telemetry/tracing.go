@@ -34,12 +34,12 @@ func ExportFailures() uint64 { return exportFailures.Load() }
 
 type suppressTracing struct{}
 
-var unrecordedTracer = noop.NewTracerProvider().Tracer("github.com/dsolsona/almanac")
+var unrecordedTracer = noop.NewTracerProvider().Tracer("github.com/almanac-slo/almanac")
 
 // Tracer keeps exporter intake work out of the application's own traces. The
 // request still runs normally with its values, deadlines and cancellation intact.
 func Tracer() trace.Tracer {
-	return scopedTracer{Tracer: otel.Tracer("github.com/dsolsona/almanac")}
+	return scopedTracer{Tracer: otel.Tracer("github.com/almanac-slo/almanac")}
 }
 
 type scopedTracer struct{ trace.Tracer }

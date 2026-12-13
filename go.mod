@@ -1,4 +1,4 @@
-module github.com/dsolsona/almanac
+module github.com/almanac-slo/almanac
 
 go 1.27.3
 

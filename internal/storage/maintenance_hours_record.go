@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 func readStoredMaintenanceHour(ctx context.Context, q *dbgen.Queries, k maintenanceHourKey, revision int64) (maintenanceHourRecord, error) {

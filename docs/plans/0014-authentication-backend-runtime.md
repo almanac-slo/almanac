@@ -29,7 +29,7 @@ Use only known approved commands, preserve preview5198 and serialize fixture acc
 - [x] Independently review actual diff and evidence, correct findings and record acceptance.
 - [x] Publish the verified increment as a stacked PR; keep review artifacts locally.
 
-Published as [PR #11](https://github.com/dsolsona/almanac/pull/11), stacked on the
+Published as [PR #11](https://github.com/almanac-slo/almanac/pull/11), stacked on the
 authentication HTTP increment. No merge performed.
 
 Combined/UI-only authentication integration, onboarding screens and setup CLI follow

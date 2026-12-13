@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func TestAlertWirePreservesExactEvidenceAndAbsence(t *testing.T) {

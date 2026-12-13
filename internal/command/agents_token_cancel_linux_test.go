@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 func TestCancelledTokenCompletionWarnsThatIssuedTokenWasLost(t *testing.T) {

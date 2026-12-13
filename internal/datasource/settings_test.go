@@ -4,7 +4,7 @@ import (
 	"crypto/tls"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 )
 
 func TestDefaultSettingsUsePrometheusCadenceAndSettlingDelay(t *testing.T) {

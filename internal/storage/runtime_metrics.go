@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
-	"github.com/dsolsona/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/telemetry"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/attribute"

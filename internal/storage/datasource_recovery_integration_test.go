@@ -9,9 +9,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/datasource"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/datasource"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 func TestIntegrationDatasourceRecoveryDoesNotWaitForSource(t *testing.T) {

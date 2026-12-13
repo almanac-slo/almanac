@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/maintenance"
-	"github.com/dsolsona/almanac/internal/processing"
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/maintenance"
+	"github.com/almanac-slo/almanac/internal/processing"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 // StartProcessing owns the shared maintenance/calculation processors and, when

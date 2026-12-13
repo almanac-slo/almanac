@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/processing"
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/processing"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 // DerivedWork tracks metrics deadlines across source and current calculation turns.

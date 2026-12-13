@@ -5,7 +5,7 @@ package storage
 import (
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/storage/dbgen"
+	"github.com/almanac-slo/almanac/internal/storage/dbgen"
 )
 
 func TestIntegrationServiceSummaryRejectsIncompletePerformance(t *testing.T) {

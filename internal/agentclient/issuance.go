@@ -6,7 +6,7 @@ import (
 	json "encoding/json/v2"
 	"net/http"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 )
 
 func (c *Client) Create(ctx context.Context, body api.CreateAgentRequest, key string) ([]byte, string, bool, error) {

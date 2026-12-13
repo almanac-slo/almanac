@@ -12,12 +12,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/authhttp"
-	"github.com/dsolsona/almanac/internal/httpwire"
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/projection"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/authhttp"
+	"github.com/almanac-slo/almanac/internal/httpwire"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/storage"
 	"github.com/google/uuid"
 )
 

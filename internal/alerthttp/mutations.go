@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alert"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 var policyLimits = alert.Limits{MaxConditions: 8, MaxDecimalBytes: 96}

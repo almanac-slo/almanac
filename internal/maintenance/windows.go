@@ -6,9 +6,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/datasource"
-	"github.com/dsolsona/almanac/internal/sli"
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/datasource"
+	"github.com/almanac-slo/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 // Budgets are supplied by the admitted caller, never inferred from queue depth.

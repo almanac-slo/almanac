@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func TestResolveDatabaseURLUsesExplicitFileThenEnvironmentPrecedence(t *testing.T) {

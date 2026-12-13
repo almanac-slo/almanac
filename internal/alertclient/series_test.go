@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 )
 
 const objectiveJSON = `{"target":"0.999","cadence_seconds":60,"definition_valid_from":"2026-10-01T00:00:00Z","measurement_valid_from":"2026-10-01T00:00:00Z","retention_start":"2025-11-15T12:00:00Z"}`

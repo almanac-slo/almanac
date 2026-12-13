@@ -40,7 +40,7 @@ Exact files/interfaces and acceptance cases: [F1-T16](../tasks/F1-T16.md).
 - [x] Coordinator runs full/race/PostgreSQL/docs checks and independent reviews.
 - [x] Record verified evidence and publish stacked on the setup CLI PR.
 
-Published as [PR #13](https://github.com/dsolsona/almanac/pull/13), stacked on the
+Published as [PR #13](https://github.com/almanac-slo/almanac/pull/13), stacked on the
 setup CLI PR. Candidate and acceptance evidence are recorded in F1-T16.
 
 This increment does not complete combined alerts, secure remote UI authentication,

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sli"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )

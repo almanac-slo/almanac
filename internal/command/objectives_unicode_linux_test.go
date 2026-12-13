@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
 )
 
 func TestOperationalOverviewCommandSendsMultibyteQueryThroughClient(t *testing.T) {

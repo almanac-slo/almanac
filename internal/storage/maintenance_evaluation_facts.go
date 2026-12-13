@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/slo"
+	"github.com/almanac-slo/almanac/internal/slo"
 )
 
 // A retained mark may outlive this batch or be selected independently of another

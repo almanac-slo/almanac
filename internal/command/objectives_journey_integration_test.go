@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/cliprofile"
-	"github.com/dsolsona/almanac/internal/storage"
-	"github.com/dsolsona/almanac/internal/telemetry"
-	"github.com/dsolsona/almanac/internal/testpostgres"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/telemetry"
+	"github.com/almanac-slo/almanac/internal/testpostgres"
 )
 
 type objectiveJourneyFixture struct {

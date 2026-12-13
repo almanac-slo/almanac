@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/backfill"
+	"github.com/almanac-slo/almanac/internal/backfill"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )

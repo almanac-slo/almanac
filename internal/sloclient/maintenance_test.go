@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/api"
 )
 
 func TestMaintenanceProofCoversValueWindow(t *testing.T) {

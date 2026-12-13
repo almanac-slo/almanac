@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
 )
 
 func TestAccountCommandsPreserveExactProtectedPasswordBytes(t *testing.T) {

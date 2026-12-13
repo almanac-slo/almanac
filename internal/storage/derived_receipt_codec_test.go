@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/projection"
 )
 
 func TestReceiptMetadataContainers(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/projection"
 )
 
 const receiptMetadataVersion = 2

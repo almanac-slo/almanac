@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
 )
 
 const testAgentID = "00000000-0000-4000-8000-000000000001"

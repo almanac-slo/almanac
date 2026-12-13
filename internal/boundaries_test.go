@@ -44,7 +44,7 @@ func forbiddenImport(pkg, dep string) bool {
 	if dep == "database/sql" || strings.HasPrefix(dep, "github.com/jackc/pgx/") {
 		return pkg != "storage"
 	}
-	name, internal := strings.CutPrefix(dep, "github.com/dsolsona/almanac/internal/")
+	name, internal := strings.CutPrefix(dep, "github.com/almanac-slo/almanac/internal/")
 	if !internal {
 		return false
 	}

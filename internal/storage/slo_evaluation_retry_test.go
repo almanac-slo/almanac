@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/dsolsona/almanac/internal/projection"
+	"github.com/almanac-slo/almanac/internal/projection"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 

@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func startBackendProcessing(ctx context.Context, runtime *storage.Runtime, logger *slog.Logger, alerts bool) (func(), error) {

@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/alertclient"
-	"github.com/dsolsona/almanac/internal/api"
-	"github.com/dsolsona/almanac/internal/cliprofile"
-	"github.com/dsolsona/almanac/internal/datasourceclient"
-	"github.com/dsolsona/almanac/internal/secretfile"
-	"github.com/dsolsona/almanac/internal/setupclient"
+	"github.com/almanac-slo/almanac/internal/alertclient"
+	"github.com/almanac-slo/almanac/internal/api"
+	"github.com/almanac-slo/almanac/internal/cliprofile"
+	"github.com/almanac-slo/almanac/internal/datasourceclient"
+	"github.com/almanac-slo/almanac/internal/secretfile"
+	"github.com/almanac-slo/almanac/internal/setupclient"
 )
 
 // Preserve alert-specific API codes while retaining the existing CLI conflict

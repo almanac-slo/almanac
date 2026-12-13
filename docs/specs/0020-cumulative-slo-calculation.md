@@ -512,9 +512,9 @@ rebuilt makes windows that contain it pending or failed, never successful.
 ## Verification evidence
 
 The application is implemented through keyset pagination at `87965aa`
-([PR #78](https://github.com/dsolsona/almanac/pull/78)), with the SLI-history
+([PR #78](https://github.com/almanac-slo/almanac/pull/78)), with the SLI-history
 ordering correction at `2484b92`
-([PR #79](https://github.com/dsolsona/almanac/pull/79)). The first integrated
+([PR #79](https://github.com/almanac-slo/almanac/pull/79)). The first integrated
 35-day run exposed that missing index despite passing the 1,000-ms gate; its
 query-plan regression failed at 200,002 visits and now stays under 256.
 This does not establish the unrun acceptance cases below or authorize merge.

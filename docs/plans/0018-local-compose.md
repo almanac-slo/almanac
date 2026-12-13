@@ -38,4 +38,4 @@ Read [F1-T19](../tasks/F1-T19.md) for exact interfaces and scope.
 - [x] Independently review, document actual commands/results and publish.
 
 Task and whole-branch reviews approve the verified implementation at `b50c4d5`.
-Published as [PR #16](https://github.com/dsolsona/almanac/pull/16).
+Published as [PR #16](https://github.com/almanac-slo/almanac/pull/16).

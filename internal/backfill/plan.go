@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/sli"
+	"github.com/almanac-slo/almanac/internal/sli"
 )
 
 var (

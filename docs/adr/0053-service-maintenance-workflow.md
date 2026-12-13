@@ -3,7 +3,7 @@
 - Status: accepted
 - Created: 2026-11-17
 - Accepted: 2026-11-18
-- Approval: Maintainer approved [PR #137](https://github.com/dsolsona/almanac/pull/137) on 2026-11-18.
+- Approval: Maintainer approved [PR #137](https://github.com/almanac-slo/almanac/pull/137) on 2026-11-18.
 - Related specs: [SPEC-0023](../specs/0023-maintenance-management.md), [SPEC-0016](../specs/0016-maintenance-exclusions.md), [SPEC-0017](../specs/0017-slo-timeline-annotations.md)
 - Supersedes / superseded by: supersedes ADR-0014 for the scope selector and automatic suppression in this workflow. Retains exclusion arithmetic and immutable provenance
 

@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/alert"
 )
 
 var decimalThreshold = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?$`)

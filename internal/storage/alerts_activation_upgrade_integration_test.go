@@ -7,7 +7,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/dsolsona/almanac/internal/alert"
+	"github.com/almanac-slo/almanac/internal/alert"
 )
 
 func TestIntegrationAlertActivationPopulatedUpgrade(t *testing.T) {

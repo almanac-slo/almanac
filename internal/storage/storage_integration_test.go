@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsolsona/almanac/internal/testpostgres"
+	"github.com/almanac-slo/almanac/internal/testpostgres"
 	"github.com/jackc/pgx/v5"
 )
 

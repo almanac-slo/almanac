@@ -9,9 +9,9 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/almanac-slo/almanac/internal/agentprotocol"
+	"github.com/almanac-slo/almanac/internal/agentruntime"
 	"github.com/coder/websocket"
-	"github.com/dsolsona/almanac/internal/agentprotocol"
-	"github.com/dsolsona/almanac/internal/agentruntime"
 )
 
 // Registry owns upgraded sessions because net/http does not drain hijacked

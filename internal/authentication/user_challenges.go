@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"net/netip"
 
-	"github.com/dsolsona/almanac/internal/identity"
-	"github.com/dsolsona/almanac/internal/storage"
+	"github.com/almanac-slo/almanac/internal/identity"
+	"github.com/almanac-slo/almanac/internal/storage"
 )
 
 func (s *Service) RedeemUserChallenge(ctx context.Context, token, password string, source netip.Addr, requestID string) error {
