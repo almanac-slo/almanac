@@ -37,7 +37,7 @@ function chart(kind,compact=false) {
   const data=samples(kind), label=kind==='budget'?'Rolling budget remaining':kind==='burn'?`Burn rate · ${burnWindow}`:'Interval attainment';
   const ticks=kind==='budget'?[100,50,0,-25]:kind==='burn'?[6,4,2,0]:[100,99.8,99.6,99.4];
   const direction=location.hash.slice(1);
-  let available=innerWidth-(innerWidth>860?264:0)-(innerWidth>700?104:44);
+  let available=innerWidth-(innerWidth>860?216:0)-(innerWidth>700?104:44);
   if(innerWidth>700&&(direction==='c'||direction==='d'&&kind!=='burn'||direction==='e'&&kind!=='budget'))available=(available-40)/2;
   if(innerWidth>1100&&direction==='f')available-=310;
   const h=compact?160:225, w=Math.max(280,available), left=65,right=w-20, top=16,bottom=h-28;

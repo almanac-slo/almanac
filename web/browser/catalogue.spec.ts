@@ -11,7 +11,7 @@ test('catalogue foundations and shared controls work at this viewport and theme'
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
   const geometry = await page.evaluate(() => ({
-    buttonPadding: parseFloat(getComputedStyle(document.querySelector('.ui-button')!).paddingLeft),
+    buttonPadding: parseFloat(getComputedStyle(document.querySelector('#buttons .ui-button')!).paddingLeft),
     panelPadding: parseFloat(getComputedStyle(document.querySelector('.ui-panel')!).paddingLeft),
     navigationGap: parseFloat(getComputedStyle(document.querySelector('.catalogue-nav')!).columnGap),
     titleSize: parseFloat(getComputedStyle(document.querySelector('.catalogue-intro h1')!).fontSize),

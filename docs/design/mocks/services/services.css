@@ -390,3 +390,4 @@ dialog::backdrop { background:rgb(12 24 25 / 42%); }
 
 .service-mobile-sort .p-filter { height:38px; min-height:38px; padding:0 9px; border:1px solid var(--border-strong); }
 .service-mobile-sort .p-filter select { min-height:0; max-width:160px; padding:0; border:0; background:transparent; color:var(--text-2); font:13px var(--mono); }
+.form .field textarea { display:block; }

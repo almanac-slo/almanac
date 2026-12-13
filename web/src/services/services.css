@@ -93,7 +93,7 @@
 .services-page .service-form .ui-form-section__title { font-size:24px; }
 .services-page .service-form .ui-form-section__step { border:1px solid var(--border); width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font:11px var(--mono); letter-spacing:.06em; }
 .services-page .service-form .ui-control { height:38px; min-height:38px; padding:0 10px; font:14px var(--mono); }
-.services-page .service-form .ui-textarea { height:auto; padding:8px 10px; font-family:var(--font-body); line-height:normal; }
+.services-page .service-form .ui-textarea { display:block; height:auto; padding:8px 10px; font-family:var(--font-body); line-height:normal; }
 .services-page .service-form .ui-form-actions { margin-top:44px; }
 .services-page .service-form .ui-label { font-size:14px; margin-bottom:6px; font-weight:600; display:block; }
 .services-page .service-form .ui-field { display:block; }

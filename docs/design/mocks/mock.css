@@ -31,7 +31,7 @@ button, input, select, textarea { font:inherit; color:inherit; }
 h1,h2,h3 { margin:0; font-weight:400; }
 
 /* ---- shell (copied composition) ---- */
-.shell { display:grid; grid-template-columns:264px minmax(0,1fr); min-height:100vh; }
+.shell { display:grid; grid-template-columns:216px minmax(0,1fr); min-height:100vh; }
 .shell > div { min-width:0; }
 .sidebar { border-right:1px solid var(--border); background:var(--surface); padding:28px 20px; display:flex; flex-direction:column; gap:8px; position:sticky; top:0; height:100vh; }
 .wordmark { font:28px/1 var(--almanac-heading); letter-spacing:.02em; text-transform:uppercase; }
