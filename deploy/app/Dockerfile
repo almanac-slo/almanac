@@ -3,7 +3,7 @@
 # every Dockerfile and Compose file on the same digest for a given image.
 
 # Build the browser assets with the pinned Node toolchain.
-FROM --platform=$BUILDPLATFORM node:26.8.1-bookworm-slim@sha256:367679cf9792759492a486e4aa4b421764d71a9546a6dae8aab81a99eb797b3e AS web
+FROM --platform=$BUILDPLATFORM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -11,7 +11,7 @@ COPY web/ ./
 RUN npm run build
 
 # Compile Almanac and embed the production UI.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS source
+FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS source
 WORKDIR /src
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY go.mod go.sum ./
@@ -34,7 +34,7 @@ RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
     esac
 
 # Small runtime with TLS, certificate validation, and volume locking tools.
-FROM debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 AS local
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS local
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl curl util-linux \
     && rm -rf /var/lib/apt/lists/* \
