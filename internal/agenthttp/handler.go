@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -24,6 +23,7 @@ import (
 	"github.com/dsolsona/almanac/internal/api"
 	"github.com/dsolsona/almanac/internal/authentication"
 	"github.com/dsolsona/almanac/internal/authhttp"
+	"github.com/dsolsona/almanac/internal/httpwire"
 	"github.com/dsolsona/almanac/internal/storage"
 	"github.com/dsolsona/almanac/internal/telemetry"
 	googleuuid "github.com/google/uuid"
@@ -327,15 +327,7 @@ func parseETag(values []string, id string) (int64, bool) {
 func agentETag(id string, version int64) string { return fmt.Sprintf("\"agent:%s:%d\"", id, version) }
 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, int) {
-	if len(r.Header.Values("Content-Encoding")) != 0 {
-		return nil, 415
-	}
-	values := r.Header.Values("Content-Type")
-	if len(values) != 1 {
-		return nil, 415
-	}
-	media, params, err := mime.ParseMediaType(values[0])
-	if err != nil || media != "application/json" || len(params) > 1 || (len(params) == 1 && !strings.EqualFold(params["charset"], "utf-8")) {
+	if len(r.Header.Values("Content-Encoding")) != 0 || !httpwire.JSONContent(r) {
 		return nil, 415
 	}
 	controller := http.NewResponseController(w)
