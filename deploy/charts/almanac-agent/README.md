@@ -9,6 +9,11 @@ is planned. The source tree's ci.yaml is a render-only fixture.
 The Secret must contain `token`. Set `privateCA: true` to also mount `ca.pem`.
 Keep credentials out of Helm values. The init container stages one Secret
 generation in memory. Replace the pod after rotating the Secret.
+For the release below, update the existing Secret, then run
+`kubectl rollout restart deployment/collector` in the release namespace.
+Check for a fresh successful collection before retiring the previous credential
+if using an overlap window. Helm rollback restores chart settings only. Keep
+the current valid credential available under the restored Secret name.
 
 Use a dedicated namespace enforcing Restricted admission and NetworkPolicy.
 Allow the backend and only assigned datasources via `destinations`, each

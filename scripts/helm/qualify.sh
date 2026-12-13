@@ -133,9 +133,23 @@ kubectl label pod client run=client --overwrite
 kubectl -n almanac patch secret server --type=json -p='[{"op":"remove","path":"/data/initial-admin-password"}]'
 helm upgrade almanac almanac "${server[@]}" --set bootstrap=false --wait
 kubectl -n almanac rollout status deployment/almanac --timeout=120s
-kubectl exec client -- cat /tmp/token | docker exec -i "$node" sh -ec 'umask 077; cat >/tmp/token'
-kubectl -n almanac create secret generic collector --from-file=token=/tmp/token --from-file=ca.pem=/tmp/tls.crt
-destinations='[{"port":8080,"peer":{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"almanac"}},"podSelector":{"matchLabels":{"app.kubernetes.io/instance":"almanac"}}}},{"port":8428,"peer":{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"default"}},"podSelector":{"matchLabels":{"run":"metrics"}}}}]'
+stage_token() {
+    kubectl exec client -- cat /tmp/token | docker exec -i "$node" sh -ec 'umask 077; cat >/tmp/token'
+    kubectl -n almanac create secret generic collector --from-file=token=/tmp/token --from-file=ca.pem=/tmp/tls.crt \
+        --dry-run=client -o yaml | kubectl -n almanac apply --server-side -f -
+}
+stage_token
+backend='{"port":8080,"peer":{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"almanac"}},"podSelector":{"matchLabels":{"app.kubernetes.io/instance":"almanac"}}}}'
+datasource='{"port":8428,"peer":{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"default"}},"podSelector":{"matchLabels":{"run":"metrics"}}}}'
 helm install collector almanac-agent --set image.repository=localhost/almanac-agent,image.digest="$agent_digest" \
-    --set existingSecret=collector,backendURL=https://almanac.almanac.svc,privateCA=true --set-json "destinations=$destinations" --wait
+    --set existingSecret=collector,backendURL=https://almanac.almanac.svc,privateCA=true --set-json "destinations=[$backend,$datasource]" --wait
 client collect
+
+# The old token is now retired. Restart to stage its replacement and drop open connections.
+stage_token
+helm upgrade collector almanac-agent --reuse-values --set-json "destinations=[$backend]" --wait
+kubectl -n almanac rollout restart deployment/collector
+kubectl -n almanac rollout status deployment/collector --timeout=120s
+client blocked
+helm rollback collector 1 --wait
+client recovered
