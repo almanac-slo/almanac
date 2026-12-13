@@ -7,6 +7,8 @@
 - Related specs: [SPEC-0014](../specs/0014-delivery-and-verification.md), [SPEC-0019](../specs/0019-backend-performance-and-derived-data.md)
 - Supersedes / superseded by: supersedes decisions 4, 6 and 7 of [ADR-0029](0029-platform-agnostic-development-and-verification.md) (`make verify MODE=…`, the Compose verification mode and `scripts/verify.py` with its receipts, selection and timing ledger) and decision 2 of [ADR-0030](0030-browser-tracing-overhead-is-not-an-acceptance-check.md) (the Compose performance stage); implements the acceptance measurement of [ADR-0025](0025-fast-operational-journeys-and-tracing.md) as an automated test. ADR-0029's Docker-only runtime, images and fixtures stand.
 
+> [ADR-0057](0057-on-demand-performance.md) supersedes the nightly schedule only.
+
 ## Context
 
 Verification selection was clarified by the maintainer on 2026-11-08:
