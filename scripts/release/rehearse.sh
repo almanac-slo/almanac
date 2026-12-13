@@ -65,6 +65,10 @@ for name in almanac almanac-agent; do
         echo "Checking $name linux/$arch for known vulnerabilities"
         docker run "${offline[@]}" "${db[@]}" -e GRYPE_DB_AUTO_UPDATE=false \
             -v "$dir/db:/db:ro" -v "$dir/sbom:/sbom:ro" "$grype" "sbom:/sbom/$arch.json" --fail-on high
+        # A compromised builder could omit packages from its own inventory.
+        docker run "${offline[@]}" "${db[@]}" -e GRYPE_DB_AUTO_UPDATE=false \
+            -v "$dir/db:/db:ro" -v "$out:/out:ro" "$grype" "oci-archive:/out/$name.tar" \
+            --platform "linux/$arch" --fail-on high
         rm "$dir/sbom/$arch.json"
     done
 
@@ -95,7 +99,7 @@ for arch in amd64 arm64; do
     docker run "${restricted[@]}" -v "$dir/$arch:/layout" "$oras" \
         cp --platform "linux/$arch" "$init" --to-oci-layout /layout:init
     docker run "${offline[@]}" "${db[@]}" -e GRYPE_DB_AUTO_UPDATE=false \
-        -v "$dir/db:/db:ro" -v "$dir/$arch:/layout:ro" "$grype" oci-dir:/layout --fail-on high
+        -v "$dir/db:/db:ro" -v "$dir/$arch:/layout:ro" "$grype" oci-dir:/layout --platform "linux/$arch" --fail-on high
 done
 docker run "${offline[@]}" -i -v "$dir:/work:ro" -w /work "$python_image" \
     python - "$revision" "$version" "$init" "${GITHUB_RUN_ID:-local}" "${GITHUB_RUN_ATTEMPT:-1}" > "$out/release.json" <<'PY'

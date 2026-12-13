@@ -68,6 +68,7 @@ if mode == "chart":
     print(json.dumps(chart()))
     sys.exit()
 files = set()
+platforms = {}
 index = json.loads(Path("metadata.json").read_text())["containerimage.digest"]
 root = blob(index)
 if root["mediaType"] != "application/vnd.oci.image.index.v1+json":
@@ -78,6 +79,7 @@ if len(manifests) != 4:
 for arch in ("amd64", "arm64"):
     image, = [m for m in manifests if m["platform"]["os"] == "linux" and m["platform"]["architecture"] == arch]
     digest = image["digest"]
+    platforms[arch] = digest
     manifest = blob(digest)
     if not manifest["layers"]:
         raise ValueError("empty runtime")
@@ -114,4 +116,6 @@ for arch in ("amd64", "arm64"):
         "https://slsa.dev/provenance/v0.2", "https://slsa.dev/provenance/v1",
     }):
         raise ValueError(f"missing SBOM or provenance for {arch}")
-print(json.dumps(pack(name, index, root["mediaType"], {d: verified(d) for d in files})))
+result = pack(name, index, root["mediaType"], {d: verified(d) for d in files})
+result["platforms"] = platforms
+print(json.dumps(result))
