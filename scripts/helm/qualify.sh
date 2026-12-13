@@ -22,6 +22,7 @@ trap 'cleanup $?' EXIT
 kubectl() { docker exec -i "$node" /bin/kubectl "$@"; }
 helm() {
     docker run --rm --network "container:$node" --cap-drop ALL --security-opt no-new-privileges \
+        --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v "$dir/kubeconfig:/config:ro" -v "$PWD/deploy/charts:/charts:ro" -w /charts \
         alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
         --kubeconfig /config --namespace almanac "$@"
