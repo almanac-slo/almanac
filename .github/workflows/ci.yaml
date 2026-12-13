@@ -97,6 +97,9 @@ jobs:
           persist-credentials: false
       - run: make check-runtimes IMAGE_TAG=ci
       - run: make check-charts
+      - name: Qualify both charts on a disposable Kubernetes cluster
+        if: matrix.runner == 'ubuntu-24.04'
+        run: make test-helm
 
   suite:
     name: ${{ matrix.suite }}

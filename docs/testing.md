@@ -43,8 +43,15 @@ workflow checks, all four application suites and native AMD64 and ARM64
 configured user, CA bundle path and absence of local helpers. They launch both
 commands without network, capabilities or a writable root. The agent must
 reject missing credentials. The same jobs run `make check-charts` for Helm lint, positive and negative
-renders and synthetic private-file staging. Full TLS, admission, network
-enforcement and collection checks require a deployment. Markdown, docs,
+renders and synthetic private-file staging. The AMD64 job also runs `make test-helm` on the same images.
+It starts a privileged K3s node on a disposable hosted runner with no host ports,
+deployment credentials or publishing access. K3s provides a network policy
+controller and Restricted admission. The job loads images into its private
+containerd and uses synthetic PostgreSQL and VictoriaMetrics fixtures. It
+requires migration, HTTPS onboarding, denial after removing the client label,
+server upgrade without the bootstrap credential, authenticated agent connection
+and a measured 99/100 observation. It never targets a configured cluster.
+This exercises ingress enforcement, not every CNI or outbound destination. Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
 suites. Missing comparison history runs all suites. Manual profiles keep their
 own jobs. Checkout credentials are ephemeral. Keep raw end-to-end reports,
