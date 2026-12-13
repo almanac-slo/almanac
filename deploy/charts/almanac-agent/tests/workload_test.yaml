@@ -1,0 +1,58 @@
+suite: single outbound collector
+templates:
+  - templates/workload.yaml
+values:
+  - ../ci.yaml
+tests:
+  - it: creates only a service account and deployment
+    asserts:
+      - hasDocuments: {count: 2}
+  - it: runs one non-overlapping identity with a private CA
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal: {path: spec.replicas, value: 1}
+      - equal: {path: spec.strategy.type, value: Recreate}
+      - notExists: {path: "spec.template.spec.containers[0].ports"}
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [run, --backend-url=https://almanac.example.org, --token-file=/private/token, --ca-file=/private/ca.pem]
+      - equal:
+          path: spec.template.spec.volumes[0].secret.items
+          value: [{key: token, path: token}, {key: ca.pem, path: ca.pem}]
+  - it: does not require a mounted CA when using system roots
+    set: {privateCA: false}
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].secret.items
+          value: [{key: token, path: token}]
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [run, --backend-url=https://almanac.example.org, --token-file=/private/token]
+  - it: isolates private files and disables Kubernetes credentials
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault}
+      - equal: {path: "spec.template.spec.volumes[1].emptyDir.medium", value: Memory}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value: [{name: private, mountPath: /private, readOnly: true}]
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value: &lockedDown
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value: *lockedDown
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: ^ghcr[.]io/almanac-slo/almanac-agent@sha256:[a-f0-9]{64}$
+  - it: does not grant API credentials through the service account
+    documentSelector: {path: kind, value: ServiceAccount}
+    asserts:
+      - equal: {path: automountServiceAccountToken, value: false}

@@ -1,0 +1,89 @@
+suite: server and database-only upgrades
+templates:
+  - templates/workload.yaml
+values:
+  - ../ci.yaml
+tests:
+  - it: limits the bootstrap credential to explicit provisioning
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes[0].secret.items
+          content: {key: initial-admin-password, path: initial-admin-password}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: ALMANAC_INITIAL_ADMIN_PASSWORD_FILE, value: /private/initial-admin-password}
+  - it: drops both bootstrap settings and the password projection after onboarding
+    set: {bootstrap: false}
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes[0].secret.items
+          content: {key: initial-admin-password}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: ALMANAC_INITIAL_ADMIN_PASSWORD_FILE}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: ALMANAC_INITIAL_ADMIN_LOGIN}
+          any: true
+      - equal: {path: spec.strategy.type, value: Recreate}
+      - equal: {path: spec.replicas, value: 1}
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.scheme", value: HTTPS}
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /readyz}
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.httpGet.path", value: /livez}
+  - it: exposes only an internal HTTPS service
+    documentSelector: {path: kind, value: Service}
+    asserts:
+      - equal: {path: spec.type, value: ClusterIP}
+      - equal: {path: spec.ports, value: [{name: https, port: 443, targetPort: https}]}
+  - it: gives the migration job only the selected database credential even with bootstrap enabled
+    set: {mode: migration, existingSecret: migrations}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: spec.backoffLimit, value: 0}
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: "spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem", value: true}
+      - equal: {path: spec.template.spec.restartPolicy, value: Never}
+      - equal: {path: "spec.template.spec.volumes[0].secret.secretName", value: migrations}
+      - equal:
+          path: spec.template.spec.volumes[0].secret.items
+          value: [{key: database-url, path: database-url}]
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [db, upgrade, --database-url-file=/private/database-url]
+      - notExists: {path: "spec.template.spec.containers[0].env"}
+      - notExists: {path: "spec.template.spec.containers[0].ports"}
+  - it: creates only the account and job during migration
+    set: {mode: migration}
+    asserts:
+      - hasDocuments: {count: 2}
+  - it: isolates private files and disables Kubernetes credentials
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault}
+      - equal: {path: "spec.template.spec.volumes[1].emptyDir.medium", value: Memory}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value: [{name: private, mountPath: /private, readOnly: true}]
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value: &lockedDown
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value: *lockedDown
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: ^ghcr[.]io/almanac-slo/almanac@sha256:[a-f0-9]{64}$
+  - it: does not grant API credentials through the service account
+    documentSelector: {path: kind, value: ServiceAccount}
+    asserts:
+      - equal: {path: automountServiceAccountToken, value: false}

@@ -1,0 +1,21 @@
+suite: collector network
+templates:
+  - templates/network.yaml
+values:
+  - ../ci.yaml
+tests:
+  - it: denies ingress and selects the backend by namespace and pod together
+    asserts:
+      - equal: {path: spec.policyTypes, value: [Ingress, Egress]}
+      - notExists: {path: spec.ingress}
+      - equal:
+          path: spec.egress
+          value:
+            - to:
+                - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+                  podSelector: {matchLabels: {k8s-app: kube-dns}}
+              ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+            - to:
+                - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: almanac}}
+                  podSelector: {matchLabels: {app.kubernetes.io/instance: almanac}}
+              ports: [{protocol: TCP, port: 8080}]

@@ -1,0 +1,27 @@
+suite: server network
+templates:
+  - templates/network.yaml
+values:
+  - ../ci.yaml
+tests:
+  - it: restricts HTTPS to the configured clients and database egress to the configured host
+    asserts:
+      - equal: {path: spec.policyTypes, value: [Ingress, Egress]}
+      - equal:
+          path: spec.ingress
+          value:
+            - ports: [{protocol: TCP, port: 8080}]
+              from:
+                - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
+                  podSelector: {matchLabels: {app: proxy}}
+      - lengthEqual: {path: spec.egress, count: 2}
+      - equal:
+          path: spec.egress[1]
+          value:
+            to: [{ipBlock: {cidr: 192.0.2.4/32}}]
+            ports: [{protocol: TCP, port: 5432}]
+  - it: denies all inbound connections to migrations
+    set: {mode: migration}
+    asserts:
+      - contains: {path: spec.policyTypes, content: Ingress}
+      - notExists: {path: spec.ingress}
