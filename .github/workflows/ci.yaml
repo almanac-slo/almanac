@@ -62,7 +62,7 @@ jobs:
             application=false
           fi
           echo "application=$application" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet "$base" HEAD -- deploy/app/Dockerfile deploy/agent/Dockerfile deploy/charts scripts/release; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet "$base" HEAD -- go.mod go.sum deploy/app/Dockerfile deploy/agent/Dockerfile deploy/charts scripts/release; then
             echo "rehearsal=true" >> "$GITHUB_OUTPUT"
           fi
 

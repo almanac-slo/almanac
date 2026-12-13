@@ -61,7 +61,7 @@ reported over the allowed backend connection. Roll back the Helm policy and
 require a newer 99/100 observation using the rotated Secret. This exercises
 K3s network enforcement and configuration rollback on a disposable cluster.
 
-Changes to production Dockerfiles, charts or release scripts and manual standard
+Changes to Go dependencies, production Dockerfiles, charts or release scripts and manual standard
 runs also exercise `make check-release` on AMD64. A fresh Buildx builder exports
 local OCI indexes for Linux AMD64 and ARM64. Verify each platform's runtime user,
 SPDX and SLSA subjects, then render temporary Helm packages with the index digests.
