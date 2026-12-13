@@ -19,7 +19,7 @@ cleanup() {
     rm -rf "$dir"
 }
 trap 'cleanup $?' EXIT
-kubectl() { docker exec -i "$node" k3s kubectl "$@"; }
+kubectl() { docker exec -i "$node" /bin/kubectl "$@"; }
 helm() {
     docker run --rm --network "container:$node" --cap-drop ALL --security-opt no-new-privileges \
         -v "$dir/kubeconfig:/config:ro" -v "$PWD/deploy/charts:/charts:ro" -w /charts \
@@ -29,8 +29,8 @@ helm() {
 load_image() {
     local ref="localhost/$1:ci" digest
     docker tag "$1:ci" "$ref"
-    docker save "$ref" | docker exec -i "$node" k3s ctr images import --digests - >&2
-    digest=$(docker exec "$node" k3s ctr images ls | awk -v ref="$ref" '$1==ref {print $3}')
+    docker save "$ref" | docker exec -i "$node" /bin/ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images import --snapshotter native --digests - >&2
+    digest=$(docker exec "$node" /bin/ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images ls | awk -v ref="$ref" '$1==ref {print $3}')
     [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
     printf '%s' "$digest"
 }
@@ -38,6 +38,7 @@ client() { kubectl exec -i client -- python - "$1" < scripts/helm/journey.py; }
 
 node=$(docker run --privileged -d rancher/k3s:v1.35.10-k3s1@sha256:8262ca99a558dca0c0437443421986480b2359f9118f2371359f88a41514522f \
     server --snapshotter=native --disable=traefik,servicelb,metrics-server,local-storage)
+docker exec "$node" /bin/kubectl version --client
 for ((i=0; i<60; i++)); do
     if kubectl get nodes -o name 2>/dev/null | grep -q '^node/'; then break; fi
     sleep 2
