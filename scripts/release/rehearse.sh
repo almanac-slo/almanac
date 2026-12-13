@@ -13,7 +13,14 @@ version="0.0.0-rehearsal.g${revision:0:12}"
 builder=$(docker buildx create --driver docker-container \
     --driver-opt image=moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c)
 scanner=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
-offline=(--rm --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges)
+restricted=(--rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges)
+offline=("${restricted[@]}" --network none)
+grype=anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+db=(--read-only --tmpfs /tmp:mode=1777,noexec,nosuid,nodev
+    -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_CACHE_DIR=/db -e HOME=/tmp)
+mkdir "$dir/db" "$dir/sbom"
+# Only the database update gets network access. It cannot see build inputs.
+docker run "${restricted[@]}" "${db[@]}" -v "$dir/db:/db" "$grype" db update
 helm() {
     docker run "${offline[@]}" -v "$dir:/work" -w /work \
         alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba "$@"
@@ -30,10 +37,16 @@ for name in almanac almanac-agent; do
         --label org.opencontainers.image.licenses=Apache-2.0 \
         --provenance=mode=min --attest "type=sbom,generator=$scanner" \
         --metadata-file "$dir/metadata.json" --output "type=oci,tar=false,dest=$dir/oci" .
-    digest=$(docker run "${offline[@]}" -i -v "$dir:/work:ro" -w /work \
+    digest=$(docker run "${offline[@]}" -i -v "$dir:/work:ro" -v "$dir/sbom:/sbom" -w /work \
         python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d \
         python - "$revision" "$version" < scripts/release/check-oci.py)
     [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+    for arch in amd64 arm64; do
+        echo "Checking $name linux/$arch for known vulnerabilities"
+        docker run "${offline[@]}" "${db[@]}" -e GRYPE_DB_AUTO_UPDATE=false \
+            -v "$dir/db:/db:ro" -v "$dir/sbom:/sbom:ro" "$grype" "sbom:/sbom/$arch.json" --fail-on high
+        rm "$dir/sbom/$arch.json"
+    done
     rm -rf "$dir/oci"
 
     cp -R "deploy/charts/$name" "$dir/"
