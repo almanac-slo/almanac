@@ -92,7 +92,7 @@ export function Catalogue() {
       </section>
 
       <section className="catalogue-section" id="application-shell" aria-labelledby="application-shell-heading">
-        <div className="section-heading"><p className="eyebrow mono">APPLICATION / NAVIGATION</p><h2 id="application-shell-heading">Signed-in application shell</h2><p>The same responsive navigation, unavailable destinations, identity footer and theme control used by signed-in operators.</p></div>
+        <div className="section-heading"><p className="eyebrow mono">APPLICATION / NAVIGATION</p><h2 id="application-shell-heading">Signed-in application shell</h2><p>Collapse the desktop sidebar or open the mobile drawer. Navigation stays inside this preview.</p></div>
         <ApplicationShell embedded login="operator" role="administrator" pending={false} showCheckSession={false} onCheckSession={() => setShellFeedback('Session check is local to this preview.')} onSignOut={() => setShellFeedback('Sign-out is local to this preview.')}>
           <h2 className="app-page-heading">Agents</h2><Panel heading="Agent records"><p>No agents have been registered in this preview.</p><Button onClick={() => setShellFeedback('The application shell keeps its navigation available.')}>Register agent</Button><p role="status">{shellFeedback}</p></Panel>
         </ApplicationShell>

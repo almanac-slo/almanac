@@ -3,20 +3,25 @@ import { Button } from './Button.tsx';
 import './application-shell.css';
 
 const mobileViewport = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 860px)').matches;
-type IconName = 'services' | 'maintenance' | 'slos' | 'slis' | 'alerts' | 'datasources' | 'agents' | 'settings';
+const paths = {
+  services: 'M12 2 2 7l10 5 10-5-10-5ZM2 12l10 5 10-5M2 17l10 5 10-5',
+  alerts: 'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4l-2 4Zm6 3q2 3 4 0',
+  maintenance: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M8 15h3',
+  datasources: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0Zm0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+  agents: 'M3 4h18v12H3zM12 16v4m-4 0h8M7 9h3l2 3 2-4 2 2h1',
+  settings: 'M4 7h5m4 0h7M4 17h9m4 0h3M9 5h4v4H9zm4 10h4v4h-4z',
+  slos: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9Zm-5 0a4 4 0 1 1-4-4 4 4 0 0 1 4 4Z',
+  slis: 'M2 12h5l3-9 4 18 3-9h5',
+  menu: 'M3 6h18M3 12h18M3 18h18',
+  collapse: 'M3 4h18v16H3zM9 4v16',
+  signOut: 'M10 4H4v16h6m5-13 5 5-5 5M8 12h12',
+  check: 'M4 12l5 5L20 6',
+};
 
-function NavIcon({ name }: { name: IconName }) {
-  const paths: Record<IconName, ReactNode> = {
-    services:<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M17 10V6h-3M7 14v4h3M10 6h7M7 10v8"/></>,
-    maintenance: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></>,
-    slos: <><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></>,
-    slis: <><path d="M3 12h3l2-6 4 12 2-6h7"/></>,
-    alerts: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
-    datasources: <><ellipse cx="12" cy="5" rx="8.5" ry="3"/><path d="M3.5 5v7c0 1.7 3.8 3 8.5 3s8.5-1.3 8.5-3V5M3.5 12v7c0 1.7 3.8 3 8.5 3s8.5-1.3 8.5-3v-7"/></>,
-    agents: <><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20c.4-3.4 2.3-5 5.5-5s5.1 1.6 5.5 5M14 15c3.8-.8 6.8.7 7.5 4"/></>,
-    settings: <><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></>,
-  };
-  return <svg className="app-navigation__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+function NavIcon({ name }: { name: keyof typeof paths }) {
+  return <svg className="app-navigation__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={paths[name]}/>
+  </svg>;
 }
 
 export function ApplicationShell({ login, role, pending, showCheckSession, onCheckSession, onSignOut, embedded = false, children }: {
@@ -29,6 +34,7 @@ export function ApplicationShell({ login, role, pending, showCheckSession, onChe
   embedded?: boolean;
   children: ReactNode;
 }) {
+  const [compact, setCompact] = useState(false);
   const [open, setOpen] = useState(false);
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -93,6 +99,13 @@ export function ApplicationShell({ login, role, pending, showCheckSession, onChe
     setOpen(false);
   }
 
+  function destination(name: Exclude<keyof typeof paths, 'menu' | 'collapse' | 'signOut' | 'check'>, label: string, current: boolean) {
+    return <a ref={current ? currentDestination : undefined} title={label} aria-label={label}
+      href={name === 'settings' ? '/settings/account' : '/'+name} aria-current={current ? 'page' : undefined} onClick={navigate}>
+      <NavIcon name={name}/><span>{label}</span>
+    </a>;
+  }
+
   function containDrawerFocus(event: KeyboardEvent<HTMLElement>) {
     if (!open) return;
     if (event.key === 'Escape') {
@@ -114,42 +127,54 @@ export function ApplicationShell({ login, role, pending, showCheckSession, onChe
     }
   }
 
-  return <div className={`application-shell${embedded ? ' application-shell--embedded' : ''}${settingsCurrent ? ' application-shell--settings' : ''}${serviceCurrent ? ' application-shell--services' : ''}`}>
+  const brand = <a className="wordmark" href="/agents" onClick={navigate} aria-label="Almanac">
+    <span>Almanac</span>
+  </a>;
+
+  return <div className={`application-shell${compact ? ' application-shell--compact' : ''}${embedded ? ' application-shell--embedded' : ''}${settingsCurrent ? ' application-shell--settings' : ''}${serviceCurrent ? ' application-shell--services' : ''}`}>
     {!embedded && <a className="skip-link" href="#main">Skip to content</a>}
     <header className="app-mobile-header" inert={open || undefined}>
-      <a className="wordmark" href="/agents" onClick={navigate}>ALMANAC</a>
+      {brand}
       <button ref={menuTrigger} className="app-menu-trigger" type="button" aria-expanded={open} aria-controls="app-navigation" onClick={() => setOpen(true)}>
-        <span aria-hidden="true">☰</span><span>Menu</span>
+        <NavIcon name="menu"/><span>Menu</span>
       </button>
     </header>
     <div className={`app-drawer-scrim${open ? ' is-open' : ''}`} aria-hidden="true" onClick={() => setOpen(false)} />
     <aside id="app-navigation" className={`app-sidebar${open ? ' is-open' : ''}`} role={open && !embedded ? 'dialog' : undefined} aria-modal={open && !embedded ? 'true' : undefined} aria-label={open && !embedded ? 'Navigation menu' : undefined} onKeyDown={containDrawerFocus}>
-      <div className="app-sidebar__brand"><button ref={closeTrigger} className="app-drawer-close" type="button" aria-label="Close navigation" onClick={() => setOpen(false)}>×</button><a className="wordmark" href="/agents" onClick={navigate}>ALMANAC</a><span>Service reliability</span></div>
+      <div className="app-sidebar__brand">
+        <button ref={closeTrigger} className="app-drawer-close" type="button" aria-label="Close navigation" onClick={() => setOpen(false)}>×</button>
+        {brand}
+        <Button className="app-sidebar__toggle" variant="ghost" aria-label="Toggle sidebar" aria-expanded={!compact}
+          aria-controls="app-navigation-list" title={compact ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCompact(!compact)}>
+          <NavIcon name="collapse"/>
+        </Button>
+      </div>
       <nav id="app-navigation-list" className="app-navigation" aria-label="Primary navigation">
-        <div className="app-navigation__group"><h2>Product</h2>
+        <div className="app-navigation__group"><h2>Reliability</h2>
           <div className="app-navigation__items">
-            <a ref={sloCurrent ? currentDestination : undefined} className={sloCurrent ? 'app-navigation__current' : ''} href="/slos" aria-current={sloCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="slos"/>SLOs</a>
-            <a ref={sliCurrent ? currentDestination : undefined} className={sliCurrent ? 'app-navigation__current' : ''} href="/slis" aria-current={sliCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="slis"/>SLIs</a>
-            <a ref={serviceCurrent?currentDestination:undefined} className={serviceCurrent?'app-navigation__current':''} href="/services" aria-current={serviceCurrent?'page':undefined} onClick={navigate}><NavIcon name="services"/>Services</a>
+            {destination('slos', 'SLOs', sloCurrent)}
+            {destination('slis', 'SLIs', sliCurrent)}
+            {destination('services', 'Services', serviceCurrent)}
           </div>
         </div>
         <div className="app-navigation__group"><h2>Operations</h2>
-          <div className="app-navigation__items"><a ref={alertCurrent ? currentDestination : undefined} className={alertCurrent ? 'app-navigation__current' : ''} href="/alerts" aria-current={alertCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="alerts"/>Alerts</a>
-            {!embedded && <a ref={maintenanceCurrent ? currentDestination : undefined} className={maintenanceCurrent ? 'app-navigation__current' : ''} href="/maintenance" aria-current={maintenanceCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="maintenance"/>Maintenance</a>}
+          <div className="app-navigation__items">
+            {destination('alerts', 'Alerts', alertCurrent)}
+            {destination('maintenance', 'Maintenance', maintenanceCurrent)}
           </div>
         </div>
         <div className="app-navigation__group"><h2>Administration</h2>
           <div className="app-navigation__items">
-            <a ref={datasourceCurrent ? currentDestination : undefined} className={datasourceCurrent ? 'app-navigation__current' : ''} href="/datasources" aria-current={datasourceCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="datasources"/>Datasources</a>
-            <a ref={agentCurrent ? currentDestination : undefined} className={agentCurrent ? 'app-navigation__current' : ''} href="/agents" aria-current={agentCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="agents"/>Agents</a>
-            <a ref={settingsCurrent ? currentDestination : undefined} className={settingsCurrent ? 'app-navigation__current' : ''} href="/settings/account" aria-current={settingsCurrent ? 'page' : undefined} onClick={navigate}><NavIcon name="settings"/>Settings</a>
+            {destination('datasources', 'Datasources', datasourceCurrent)}
+            {destination('agents', 'Agents', agentCurrent)}
+            {destination('settings', 'Settings', settingsCurrent)}
           </div>
         </div>
       </nav>
       <footer className="app-account">
-        <div className="app-account__identity"><span className="app-account__avatar" aria-hidden="true">{login.slice(0, 1).toUpperCase()}</span><span className="app-account__copy"><strong>{login}</strong><small>{role==='administrator'?'Admin':role}</small></span></div>
-        {showCheckSession && <Button variant="outline" onClick={() => { setOpen(false); onCheckSession(); }} pending={pending}>Check session</Button>}
-        <Button variant="outline" onClick={() => { setOpen(false); onSignOut(); }} pending={pending}>Sign out</Button>
+        <div className="app-account__identity" title={`${login} · ${role}`}><span className="app-account__avatar" aria-hidden="true">{login.slice(0, 1).toUpperCase()}</span><span className="app-account__copy"><strong>{login}</strong><small>{role==='administrator'?'Admin':role}</small></span></div>
+        {showCheckSession && <Button variant="outline" onClick={() => { setOpen(false); onCheckSession(); }} pending={pending} aria-label="Check session" title="Check session"><NavIcon name="check"/><span>Check session</span></Button>}
+        <Button variant="outline" onClick={() => { setOpen(false); onSignOut(); }} pending={pending} aria-label="Sign out" title="Sign out"><NavIcon name="signOut"/><span>Sign out</span></Button>
       </footer>
     </aside>
     <div className="app-workspace" inert={open || undefined} onClick={!embedded ? navigate : undefined}>

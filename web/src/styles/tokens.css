@@ -88,3 +88,32 @@
 :root.dark { color-scheme: dark; }
 @media (pointer: coarse) { :root { --control-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+
+/* Option A is scoped to signed-in navigation during the page migration. */
+.app-sidebar, .app-mobile-header {
+  --surface: #fff;
+  --surface-2: #f6f6fa;
+  --text: #202133;
+  --text-2: #515366;
+  --text-3: #606375;
+  --border: #e4e4ed;
+  --border-strong: #818398;
+  --accent: #5942da;
+  --accent-ink: #4933c5;
+  --accent-wash: #eeebff;
+  --focus-ring: var(--accent);
+  --radius-sm: 7px;
+  color: var(--text);
+}
+:root.dark :is(.app-sidebar, .app-mobile-header) {
+  --surface: #15151e;
+  --surface-2: #1e1e2b;
+  --text: #f3f3fc;
+  --text-2: #cacbdd;
+  --text-3: #b0b1c7;
+  --border: #353548;
+  --border-strong: #808298;
+  --accent: #b4a6ff;
+  --accent-ink: #c7bcff;
+  --accent-wash: #312956;
+}

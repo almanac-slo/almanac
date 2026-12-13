@@ -180,7 +180,7 @@ describe('authentication page', () => {
     render(<AuthPage client={clientFor(signedIn)} />);
     expect(await screen.findByRole('heading', { name: 'Agents' })).toBeVisible();
     expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Product' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Reliability' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Operations' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Administration' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');

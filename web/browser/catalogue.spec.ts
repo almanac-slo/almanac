@@ -62,6 +62,7 @@ test('application shell preview keeps navigation available at each viewport and 
   const navigation = preview.getByRole('navigation', { name: 'Primary navigation' });
   await expect(navigation.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
   expect(await navigation.locator('.app-navigation__group').first().getByRole('link').allTextContents()).toEqual(['SLOs','SLIs','Services']);
+  await expect(navigation.getByRole('link', { name: 'Maintenance' })).toHaveAttribute('href', '/maintenance');
   const slos = navigation.getByRole('link', { name: 'SLOs' });
   await expect(slos).toHaveAttribute('href', '/slos');
   await expect(slos).not.toHaveAttribute('aria-disabled', 'true');
@@ -91,6 +92,17 @@ test('application shell preview keeps navigation available at each viewport and 
     await expect(preview.locator('.app-sidebar.is-open')).toHaveCount(0);
     await expect(navigation.getByRole('link', { name: 'Agents' })).toBeFocused();
   } else {
+    const toggle = preview.getByRole('button', { name: 'Toggle sidebar' });
+    const sidebar = preview.locator('.app-sidebar');
+    const width = await sidebar.evaluate(node => node.clientWidth);
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(await sidebar.evaluate(node => node.clientWidth)).toBeLessThan(width);
+    await expect(navigation.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+    await expect(navigation.getByRole('link')).toHaveCount(8);
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await preview.getByRole('button', { name: 'Sign out' }).focus();
     await page.keyboard.press('Tab');
     await expect(preview.getByRole('button', { name: 'Register agent' })).toBeFocused();

@@ -96,7 +96,7 @@ production builds; enabling a development flag must not expose them in productio
 Preserve warm paper, near-white panels, navy ink, vermilion actions, teal series,
 thin rules, small rectangular corners and restrained elevation. Dark mode has
 explicit semantic palette overrides with identical geometry. Use Bevan Regular
-for the uppercase wordmark and headings, system sans for body and measurements,
+for the signed-out uppercase wordmark and headings, system sans for body and measurements,
 monospace for technical labels, and tabular numeric figures. Bundle the heading
 font and license locally; no external font request is needed. Dense data and
 controls must remain legible rather than adopting decorative slab typography.
@@ -110,9 +110,12 @@ focus, reduced-motion support and predictable dialog focus restoration.
 ### Application shell
 
 Use persistent left navigation on desktop and a compact header with an accessible
-navigation drawer on mobile. Preserve the shared typography, colors, spacing and
-controls, including the ALMANAC wordmark. Place account identity, role, theme and
-sign-out controls in the navigation footer. Sign-in and restricted first-login
+navigation drawer on mobile. The maintainer approved Option A for signed-in
+navigation on 2026-12-13. Use the indigo symbol and title-case Almanac in
+system sans, with the light and dark navigation tokens in the
+[design system](../../web/DESIGN_SYSTEM.md). Desktop navigation can collapse
+to icons with accessible names. The mobile drawer always shows text labels.
+Keep identity, role, session recovery and sign-out in the footer. Sign-in and restricted first-login
 password setup remain separate from the operational shell.
 
 Signed-in administrators initially land on the actual Agents list, with access to

@@ -1,28 +1,6 @@
 /* Composition copied from the approved settings reference; controls remain shared. */
 .application-shell--settings, .settings-activation, .settings-link-output { font-synthesis:auto; }
 .application-shell--settings .app-main { width:100%; max-width:1480px; margin:0 auto; padding:28px 32px 48px; }
-.application-shell--settings .app-sidebar { padding:28px 20px; }
-.application-shell--settings .app-sidebar__brand { display:block; min-height:0; padding:0; }
-.application-shell--settings .app-sidebar__brand .wordmark { display:block; font-size:28px; line-height:1; letter-spacing:.02em; }
-.application-shell--settings .app-sidebar__brand > span { display:block; font-size:12px; color:var(--text-2); margin:8px 0 26px; letter-spacing:normal; }
-.application-shell--settings .app-navigation { display:block; margin-top:0; }
-.application-shell--settings .app-navigation__group, .application-shell--settings .app-navigation__items { display:block; }
-.application-shell--settings .app-navigation__group h2 { padding:0; margin:12px 0 6px; font:11px var(--mono); letter-spacing:.1em; color:var(--text-2); }
-.application-shell--settings .app-navigation a { display:flex; align-items:center; gap:10px; padding:10px 12px; min-height:0; border-radius:0; font-weight:600; color:var(--text-3); }
-.application-shell--settings .app-navigation a[aria-current="page"] { color:var(--accent-ink); }
-.application-shell--settings .app-navigation__icon { flex-shrink:0; }
-.application-shell--settings .app-navigation__icon { stroke-linecap:butt; stroke-linejoin:miter; }
-.application-shell--settings .app-navigation__planned { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:10px 12px; border-radius:0; font-weight:500; }
-.application-shell--settings .app-navigation__planned > span { display:flex; gap:10px; align-items:center; }
-.application-shell--settings .app-navigation__planned > span { color:var(--text); }
-.application-shell--settings .app-navigation__planned small { margin:0; font:11px var(--mono); }
-.application-shell--settings .app-account { gap:10px; padding:16px 0 0; }
-.application-shell--settings .app-account__identity { gap:10px; padding:0; }
-.application-shell--settings .app-account__copy { display:block; }
-.application-shell--settings .app-account__copy strong { display:block; font-weight:700; }
-.application-shell--settings .app-account__copy small { display:block; font:12px var(--mono); }
-.application-shell--settings .app-account__avatar { flex-basis:34px; width:34px; height:34px; font-size:16px; }
-.application-shell--settings .app-account .ui-button { min-height:38px; font:600 13px var(--mono); }
 .settings-page { min-width:0; }
 .settings-page .ui-button, .settings-link-button { min-height:38px; padding:0 16px; font:600 13px var(--mono); }
 .settings-page .ui-button--primary { border-color:var(--accent); }
@@ -135,9 +113,6 @@
 @media (max-width:860px) {
   .application-shell--settings .app-main { padding:16px 14px 40px; }
   .settings-activation { padding:48px 14px; }
-  .application-shell--settings .app-mobile-header { min-height:59px; padding:12px 16px; }
-  .application-shell--settings .app-mobile-header .wordmark { font-size:22px; line-height:1; }
-  .application-shell--settings .app-menu-trigger { min-height:34px; padding:0 16px; font:600 13px var(--mono); }
   .settings-page .ui-toolbar .ui-search { flex-basis:100%; }
   .settings-page .ui-toolbar .ui-segmented { width:100%; height:44px; }
   .settings-page .ui-toolbar .ui-segmented__option { flex:1; justify-content:center; padding:0 6px; font-size:12px; }

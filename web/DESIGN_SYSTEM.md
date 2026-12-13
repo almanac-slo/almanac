@@ -6,12 +6,20 @@ controls for local sign-in, restricted password setup and the signed-in applicat
 
 ## Foundations
 
-The bundled Bevan Regular font is used for the ALMANAC wordmark and display
+The bundled Bevan Regular font is used for the signed-out ALMANAC wordmark and display
 headings. Its license is included at `public/fonts/Bevan-OFL.txt`. Body copy uses
 the 14 px system sans stack; technical labels and controls use 14 px monospace,
 with 12 px captions. Section headings are 24 px and the page title is capped at
 44 px. Numeric measurements use tabular figures. No external font request is
 required.
+
+Signed-in navigation uses the Option A [symbol](public/almanac.svg) beside
+**Almanac** in 21 px system sans. The compact desktop sidebar keeps the symbol.
+Use the navigation tokens in `src/styles/tokens.css` for the sidebar and mobile
+header. The symbol uses indigo `#5942da` in light mode and `#b4a6ff` in dark mode.
+The [square avatar](../docs/design/brand/almanac-github.png) includes a white
+background and crop padding. A [transparent export](../docs/design/brand/almanac-transparent.png)
+is available for other placements.
 
 The source palette is warm paper `#f8f6ee`, navy ink `#183440`, vermilion
 `#bd4426`, and teal `#246469`. Semantic tokens in `src/styles/tokens.css` map
@@ -120,8 +128,12 @@ Import controls from `src/components/ui/` and prefer native semantics:
   loading messages, bars or placeholder flashes. Keep existing records on same-view
   refreshes, prevent unsafe pending actions, and distinguish pending, empty and
   failed reads.
-- `ApplicationShell` provides desktop navigation, a focus-contained mobile drawer,
-  account controls and visibly unavailable planned destinations.
+- `ApplicationShell` groups destinations under Reliability, Operations and
+  Administration. On desktop the sidebar can collapse to labelled icons. Its
+  width follows the current shell instance. The mobile drawer always shows
+  full labels, contains keyboard focus and restores it on close. Keep session
+  recovery and sign-out available in both layouts. Use the shared navigation
+  styles on every route, including Settings.
 - `MeasurementChoiceCards` explains the supported event-count mode and keeps
   unsupported collection modes disabled with an availability reason.
 - `QueryEditor` preserves a native labelled textarea with provider language context (PromQL, LogsQL, TraceQL or LogQL) and
