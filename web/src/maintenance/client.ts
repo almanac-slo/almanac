@@ -1,4 +1,4 @@
-import type { components } from '../api/generated.ts';
+import type { components, operations } from '../api/generated.ts';
 import type { AuthContext } from '../auth/client.ts';
 import { requestValidated, write } from '../slos/client.ts';
 
@@ -9,6 +9,17 @@ export type MaintenanceWrite = Schemas['ScopedMaintenanceWrite'];
 export type MaintenancePage = Schemas['ScopedMaintenancePage'];
 export type MaintenanceAction = 'cancel' | 'end' | 'withdraw';
 export type ImpactPage = Schemas['MaintenanceImpactPage'];
+
+export type Lifecycle = NonNullable<NonNullable<operations['listScopedMaintenance']['parameters']['query']>['lifecycle']>;
+
+function validWeek(value: unknown, day: string) {
+  return Array.isArray(value) && value.length === 7 && value.every((entry, index) => {
+    if (!isRecord(entry) || typeof entry.day !== 'string' || !Number.isSafeInteger(entry.count) || Number(entry.count) < 0) return false;
+    const date = new Date(entry.day + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === entry.day &&
+      (index === 0 ? date.getUTCDay() === 1 : date.getTime() === Date.parse(value[index-1].day) + 86400000);
+  }) && (!day || value.some(entry => entry.day === day));
+}
 
 const path = '/api/v1/scoped-maintenance';
 
@@ -74,11 +85,15 @@ function impactContract(limit: number, kind: 'preview' | 'impact') {
 }
 
 export const maintenanceClient = {
-  list: (limit: number, cursor: string, signal: AbortSignal) =>
-    requestValidated(`${path}?${paging(limit, cursor)}`, { signal }, {
+  list: (limit: number, cursor: string, signal: AbortSignal, lifecycle?: Lifecycle, day = '') => {
+    const query = paging(limit, cursor);
+    if (lifecycle) query.set('lifecycle', lifecycle);
+    if (day) query.set('day', day);
+    return requestValidated(`${path}?${query}`, { signal }, {
       status: 200, validate: (value: unknown): value is MaintenancePage =>
-        isRecord(value) && Array.isArray(value.items) && value.items.length <= limit && value.items.every(validScopedWindow) && cursorValid(value.next_cursor),
-    }),
+        isRecord(value) && Array.isArray(value.items) && value.items.length <= limit && value.items.every(validScopedWindow) && cursorValid(value.next_cursor) && ((!lifecycle && !day && value.week === undefined) || validWeek(value.week, day)),
+    });
+  },
   get: (id: string, revision: string, signal: AbortSignal) =>
     requestValidated(`${path}/${id}${revision ? `?${new URLSearchParams({ revision })}` : ''}`, { signal }, windowContract(200, id, revision)),
   update: (id: string, body: MaintenanceWrite, context: AuthContext, key: string, etag: string) =>

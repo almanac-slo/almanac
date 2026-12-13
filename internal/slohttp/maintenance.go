@@ -170,12 +170,23 @@ func (h *Handler) readMaintenance(w http.ResponseWriter, r *http.Request, reques
 		return
 	}
 	if id == "" {
+		var day, lifecycle string
+		if scoped {
+			day, lifecycle = query.Get("day"), query.Get("lifecycle")
+			if query.Has("day") && (len(query["day"]) != 1 || day == "") ||
+				query.Has("lifecycle") && (len(query["lifecycle"]) != 1 || lifecycle == "") {
+				problem(w, 400, "invalid_request", requestID)
+				return
+			}
+			query.Del("day")
+			query.Del("lifecycle")
+		}
 		limit, cursor, _, ok := pageQuery(query, false)
 		if !ok {
 			problem(w, 400, "invalid_request", requestID)
 			return
 		}
-		page, err := storage.ListMaintenance(r.Context(), h.databaseURL, storage.ListMaintenanceInput{Proof: proof, Limit: limit, Cursor: cursor, Now: h.now, Scoped: scoped})
+		page, err := storage.ListMaintenance(r.Context(), h.databaseURL, storage.ListMaintenanceInput{Day: day, Lifecycle: lifecycle, Proof: proof, Limit: limit, Cursor: cursor, Now: h.now, Scoped: scoped})
 		if scoped {
 			writeScopedMaintenancePage(w, page, err, requestID)
 		} else {

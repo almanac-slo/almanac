@@ -17,7 +17,7 @@
 .sli-measurement-svg .chart-point.partial,.sli-measurement-svg .active-dot.partial { fill:var(--surface); stroke:var(--warn); stroke-width:2; vector-effect:non-scaling-stroke; }
 .sli-measurement-svg .inspection-line { stroke:var(--text-3); stroke-width:1; stroke-dasharray:4 3; vector-effect:non-scaling-stroke; }
 .sli-measurement-svg .inspection-cursor { pointer-events:none; }
-.sli-chart-tooltip { position:absolute; z-index:2; width:264px; max-width:100%; padding:12px 16px; border:1px solid var(--border-strong); border-radius:3px; background:var(--surface); box-shadow:var(--shadow); font-size:13px; cursor:default; }
+.sli-chart-tooltip { position:absolute; z-index:2; width:264px; max-width:100%; padding:12px 16px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); box-shadow:var(--shadow); font-size:13px; cursor:default; }
 .sli-chart-tooltip p { margin:0; }
 .sli-chart-tooltip .small { font-size:13px; color:var(--text-3); }
 .sli-chart-tooltip .tooltip-result { font:600 22px var(--mono); margin:8px 0; }
@@ -28,3 +28,5 @@
 .sli-chart-tooltip .tooltip-reason { margin-top:8px; color:var(--text-2); }
 .sli-chart-help { margin:4px 0 8px; font-size:13px; color:var(--text-3); }
 @media (pointer:coarse) { .sli-inspectable-chart .sli-chart-tooltip { position:static; width:100%; margin-top:12px; box-shadow:none; } }
+
+.sli-measurement-svg .line { filter:drop-shadow(0 3px 3px color-mix(in srgb,var(--s1) 24%,transparent)); }

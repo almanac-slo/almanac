@@ -26,7 +26,22 @@ test(`services match the approved reference at ${width}px in ${theme}`,async({br
   for(const [name,path,hash]of [['list','/services','list'],['detail',`/services/${services[0]!.id}`,'service/checkout'],['new','/services/new','new'],['edit',`/services/${services[0]!.id}/edit`,'edit/checkout'],['graph','/services/dependencies','map/a'],['graph-b','/services/dependencies','map/b']]as const){
    await actual.goto(path);await actual.getByRole('heading',{level:1}).waitFor();
    if(name==='list')await actual.locator('.services-table tbody tr').first().waitFor();
-   if(name==='detail')await actual.locator('.service-slo-table tbody tr').first().waitFor();
+   if(name==='detail'){
+    await actual.locator('.service-slo-table tbody tr').first().waitFor();
+    await expect(actual.getByRole('link',{name:/Explore graph/})).toHaveAttribute('href','/services/dependencies?service_id='+services[0]!.id);
+    const scene=actual.locator('.dependency-scene');
+    await expect(scene.locator('.dependency-current-node')).toBeVisible();
+    if(width>860){
+      await scene.locator('.dependency-node').first().focus();
+      await expect(scene.locator('.map-edge.highlighted')).toHaveCount(1);
+      const edges=scene.locator('.map-edge');
+      await scene.locator('.dependency-node').nth(1).hover();
+      await expect(edges.nth(1)).toHaveClass(/highlighted/);
+      await actual.mouse.move(0,0);
+      await expect(edges.first()).toHaveClass(/highlighted/);
+      await actual.locator('h1').focus();
+    }
+   }
    if(name==='edit')await expect(actual.getByLabel('Display name',{exact:true})).toHaveValue('Checkout');
    if(name.startsWith('graph')&&width>860)await actual.locator('.map-node').first().waitFor();
    if(name.startsWith('graph')&&width<=860)await actual.locator('.graph-mobile').waitFor();

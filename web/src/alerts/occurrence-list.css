@@ -31,6 +31,7 @@
 .alert-evidence-warning { display: block; color: var(--text-2); font-size: 13px; }
 .alert-processing { display: grid; gap: 2px; margin-top: 6px; color: var(--text-3); font-size: 12px; }
 .alert-processing strong { color: var(--text-2); font-weight: 500; }
+.alert-secondary time { display: block; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .alert-duration { font: 13px var(--mono); white-space: nowrap; }
 .alert-row-action .ui-button { font-size: 12px; white-space: nowrap; padding-inline: 12px; }
 .alert-row-action .ui-error { width: 145px; white-space: normal; }

@@ -5,7 +5,7 @@
 - Accepted: 2026-11-11
 - Approval: maintainer approved mockup E, including point inspection, and explicitly requested implementation, pixel parity, a PR and CodeRabbit monitoring in the working conversation.
 - Related specs: [SPEC-0012](../specs/0012-user-interface.md)
-- Supersedes / superseded by: supersedes the SLI detail summary-tile composition of [ADR-0028](0028-unified-operational-ui.md); other screens and its shared visual grammar are unchanged.
+- Supersedes / superseded by: supersedes the SLI detail summary-tile composition of [ADR-0028](0028-unified-operational-ui.md); other screens and its shared visual grammar are unchanged. Visual treatment superseded by [ADR-0060](0060-option-a.md).
 
 ## Context
 

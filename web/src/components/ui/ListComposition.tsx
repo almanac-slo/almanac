@@ -12,7 +12,7 @@ type PageHeaderProps = {
   headingRef?: RefObject<HTMLHeadingElement | null>;
 };
 
-// Page title row: Bevan title with the page's actions on the same line. Lists put their one
+// Page title row: Page title with the page's actions on the same line. Lists put their one
 // primary action here and their refresh at the end of the toolbar; there is no "Updated" line.
 export function PageHeader({ title, summary, breadcrumb, actions, headingRef }: PageHeaderProps) {
   return <div className="ui-page-head">

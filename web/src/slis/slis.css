@@ -67,12 +67,12 @@
 .sli-detail-head__status .ui-mark { font-size:13px; }
 .sli-definition-line { max-width:80ch; color:var(--text-2); font-size:15px; margin-bottom:20px!important; }
 .sli-definition-line strong { color:var(--text); font-weight:400; }
-.sli-detail-card { min-width:0; border:1px solid var(--border-strong); border-radius:3px; background:var(--surface); margin-bottom:20px; }
+.sli-detail-card { min-width:0; border:1px solid var(--border); border-radius:14px; box-shadow:var(--card-shadow); background:var(--surface); margin-bottom:20px; }
 .sli-detail-card > header { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:14px var(--card-inset); border-bottom:1px solid var(--border); }
-.sli-detail-card > header h2 { margin:0; font:400 22px/1.3 var(--almanac-heading); letter-spacing:-.02em; }
+.sli-detail-card > header h2 { margin:0; font:650 22px/1.3 var(--almanac-heading); letter-spacing:-.02em; }
 .sli-detail-card .hint { font-size:13px; color:var(--text-3); line-height:normal; }
 .sli-detail-card .tools { margin-left:auto; display:flex; gap:8px; align-items:center; }
-.sli-detail-card .ui-button--ghost { padding:0 16px; font:600 13px var(--mono); height:38px; min-height:38px; color:var(--text-2); }
+.sli-detail-card .ui-button--ghost { padding:0 16px; font:600 13px var(--font-body); height:38px; min-height:38px; color:var(--text-2); }
 .sli-measurements-body { padding:16px var(--card-inset) 8px; }
 .sli-detail .sli-chart-help { margin:4px 0 8px; }
 .sli-measurement-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; margin:0 0 20px; }
@@ -89,7 +89,7 @@
 .sli-detail .state-key.failed,.sli-detail .state-key.partial { background:var(--warn); }
 .sli-detail .state-key.missing { background:var(--neutral-wash); border:1px dashed var(--neutral); }
 .sli-detail .state-key.zero,.sli-detail .state-key.empty { background:var(--neutral-wash); border:1px solid var(--neutral); }
-.sli-detail-inline-note { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:12px var(--card-inset); border-top:1px solid var(--border); font-size:13px; }
+.sli-detail-inline-note { color:var(--text-2); display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:12px var(--card-inset); border-top:1px solid var(--border); font-size:13px; }
 .sli-detail-table-wrap { overflow:auto; }
 .sli-objectives-table { width:100%; border-collapse:collapse; }
 .sli-objectives-table th { text-align:left; font:12px var(--mono); color:var(--text-3); font-weight:400; padding:10px var(--card-inset); }
@@ -99,7 +99,7 @@
 .sli-objectives-table .desc { display:block; font-size:13px; color:var(--text-3); margin-top:3px; }
 .sli-detail-note { padding:12px var(--card-inset); font-size:13px; }
 .sli-detail a { color:var(--accent-ink); text-decoration:underline; text-underline-offset:3px; }
-.sli-detail-disclosure { border:1px solid var(--border); border-radius:3px; background:var(--surface); margin-bottom:20px; }
+.sli-detail-disclosure { border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface); margin-bottom:20px; }
 .sli-detail-disclosure > summary { cursor:pointer; padding:15px var(--card-inset); font-weight:600; }
 .sli-detail-disclosure > summary span { color:var(--text-3); font-size:13px; font-weight:400; margin-left:8px; }
 .sli-detail-disclosure[open] > summary { border-bottom:1px solid var(--border); }

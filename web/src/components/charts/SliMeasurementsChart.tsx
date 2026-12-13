@@ -1,3 +1,4 @@
+import { SeriesWash } from './SeriesWash.tsx';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { StatusMark } from '../ui/index.ts';
 import { countText, measurementBad, measurementLabels, type MeasurementInterval } from '../../slis/measurements.ts';
@@ -9,6 +10,7 @@ export function SliMeasurementsChart({ intervals, bucketed = false, requestedSta
   const [mobile,setMobile]=useState(()=>window.matchMedia?.('(max-width:700px)').matches??false);
   const [index,setIndex]=useState<number|null>(null);
   const frame=useRef<HTMLDivElement>(null), tooltip=useRef<HTMLDivElement>(null), pointerY=useRef<number|undefined>(undefined);
+  const washID=useId();
   const labelID=useId();
   useEffect(()=>{ const media=window.matchMedia?.('(max-width:700px)'); if(!media)return; const change=()=>{setMobile(media.matches);setIndex(null);}; media.addEventListener('change',change);return()=>media.removeEventListener('change',change); },[]);
   useEffect(()=>{setIndex(null);},[intervals]);
@@ -70,6 +72,7 @@ export function SliMeasurementsChart({ intervals, bucketed = false, requestedSta
       onPointerMove={event=>{if(event.pointerType!=='touch')inspect(event);}} onPointerDown={event=>{if(event.pointerType==='touch')inspect(event);}} onPointerLeave={event=>{if(event.pointerType!=='touch')setIndex(null);}}
       onKeyDown={event=>{if(event.key==='Escape'){setIndex(null);return;}if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();pointerY.current=undefined;setIndex(current=>event.key==='Home'?0:event.key==='End'?intervals.length-1:Math.max(0,Math.min(intervals.length-1,(current??intervals.length-1)+(event.key==='ArrowRight'?1:-1))));}}>
       <svg className="sli-measurement-svg" viewBox={`0 0 ${width} 312`} role="img" aria-label="Good-to-total ratio for each inspected interval. Unavailable ratios appear as gaps. Exact counts are available by inspection or in Recent intervals.">
+        <SeriesWash id={washID}/>
         {showEarlier && <rect className="outside-history" x={left} y={top} width={timeX(first)-left} height={bottom-top}/>}
         {[0,1,2,3,4].map(i=>{const value=100-i*span/4;return <g key={i}><line className="grid" x1={left} x2={right} y1={y(value)} y2={y(value)}/><text x="35" y={y(value)+4} textAnchor="end">{value}%</text></g>;})}
         {intervals.map((row,i)=>{
@@ -78,7 +81,7 @@ export function SliMeasurementsChart({ intervals, bucketed = false, requestedSta
           const end=showEarlier?timeX(Date.parse(row.end)):intervals.length===1?right:Math.min(right,x(i)+gapWidth/2);
           return <rect key={row.start} className="gap" x={start} y={top} width={end-start} height={bottom-top}/>;
         })}
-        {segments.filter(points=>points.length>1).map((points,i)=><g key={i}><path className="area" d={`M${points[0]!.x},${bottom} ${points.map(p=>`L${p.x},${p.y}`).join(' ')} L${points.at(-1)!.x},${bottom} Z`}/><path className="line" d={points.map((p,j)=>`${j?'L':'M'}${p.x},${p.y}`).join(' ')}/></g>)}
+        {segments.filter(points=>points.length>1).map((points,i)=><g key={i}><path className="area" style={{fill:`url(#${washID})`}} d={`M${points[0]!.x},${bottom} ${points.map(p=>`L${p.x},${p.y}`).join(' ')} L${points.at(-1)!.x},${bottom} Z`}/><path className="line" d={points.map((p,j)=>`${j?'L':'M'}${p.x},${p.y}`).join(' ')}/></g>)}
         {intervals.map((row,i)=>row.ratio===null||intervals[i-1]?.ratio!=null||intervals[i+1]?.ratio!=null?null:<circle key={row.start} className={`chart-point ${row.state}`} data-interval={i} data-point={i} cx={x(i)} cy={y(Number(row.ratio))} r={bucketed?Math.min(2.5,Math.max(showEarlier?1.5:0,cellWidth*.4)):2.5}/>)}
         <g className="interval-states"><text x={left} y={bottom+22}>{`Collection · one square${mobile?' / ':' per '}${bucketed?'bucket':minutes?(mobile?'min':'minute'):'interval'}`}</text>{intervals.map((row,i)=><rect key={row.start} className={`interval-state ${row.state}`} data-interval={i} x={x(i)-markWidth/2} y={bottom+31} width={markWidth} height={markWidth}/>)}</g>
         {selected&&index!==null&&<g className="inspection-cursor"><line className="inspection-line" x1={x(index)} x2={x(index)} y1={top} y2={bottom+43}/>{selected.ratio!==null&&<circle className={`active-dot ${selected.state}`} cx={x(index)} cy={y(Number(selected.ratio))} r="5"/>}</g>}

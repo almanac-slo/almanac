@@ -1,3 +1,5 @@
+> [ADR-0060](../../adr/0060-option-a.md) adopts Option A across Almanac. Earlier screenshots and visual instructions are historical. Retain the interaction and data requirements.
+
 # UI mocks: unified SLI, SLO, datasource and agent screens
 
 Alerting exploration, 2026-11-12: [five interactive directions](alert-options/README.md)

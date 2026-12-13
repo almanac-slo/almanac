@@ -36,6 +36,10 @@ const titles: Record<FilterSection, string> = { all: 'Filter alerts', alert: 'Fi
 function windowLabel(seconds: number) { return seconds % 86400 === 0 ? `${seconds / 86400}d` : seconds % 3600 === 0 ? `${seconds / 3600}h` : `${seconds / 60}m`; }
 function clock(value: string) { return new Date(value).toISOString().slice(11, 16) + ' UTC'; }
 function fullTime(value: string) { return new Date(value).toISOString().replace('T', ' ').replace(/:00\.000Z$/, ' UTC'); }
+function triggered(value: string) {
+  const date = new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return date + ' · ' + clock(value);
+}
 function duration(start: string, end: string) {
   const minutes = Math.max(0, Math.floor((Date.parse(end) - Date.parse(start)) / 60000));
   if (minutes < 1) return '<1m';
@@ -87,10 +91,11 @@ export function AlertOccurrenceList(props: Props) {
   function row(item: AlertOccurrenceRow) {
     const action = acknowledgement?.id === item.id ? acknowledgement : undefined;
     return <tr key={item.id} onClick={event => resourceRowClick(event, () => props.onOpen(item.href))}>
-      <td><a href={item.href} data-app-route className="alert-name">{item.policyName}</a><span className={`alert-severity alert-severity--${item.severity}`}>{item.severity[0]!.toUpperCase() + item.severity.slice(1)} severity</span><span className="alert-mobile-summary" aria-hidden="true"><strong>{labels[item.state]}</strong>{item.evidence.matches[0] ? <span>{item.evidence.matches[0].name}: {item.evidence.matches[0].shortBurn}× / {item.evidence.matches[0].longBurn}× · threshold {item.evidence.matches[0].threshold}×</span> : item.evidence.unavailableReason ? <span>Recovery evidence unavailable</span> : item.evidence.explanation ? <span>{item.evidence.explanation}</span> : null}</span></td>
+      <td><a href={item.href} data-app-route className="alert-name">{item.policyName}</a><span className={`alert-severity alert-severity--${item.severity}`}>{item.severity[0]!.toUpperCase() + item.severity.slice(1)} severity</span><span className="alert-mobile-summary" aria-hidden="true"><strong>{item.state === 'firing' ? 'Firing · Unacknowledged' : labels[item.state]}</strong><span>Triggered {triggered(item.openedAt)}</span>{item.evidence.matches[0] ? <span>{item.evidence.matches[0].name}: {item.evidence.matches[0].shortBurn}× / {item.evidence.matches[0].longBurn}× · threshold {item.evidence.matches[0].threshold}×</span> : item.evidence.unavailableReason ? <span>Recovery evidence unavailable</span> : item.evidence.explanation ? <span>{item.evidence.explanation}</span> : null}</span></td>
       <td><a href={item.slo.href} data-app-route>{item.slo.name}</a><span className="alert-secondary">{item.slo.service}</span></td>
       <td><StatusChip tone={item.state === 'firing' ? 'breached' : item.state === 'acknowledged' ? 'stale' : item.state === 'resolved' ? 'healthy' : 'none'} label={labels[item.state]} />
-        {item.acknowledged && <span className="alert-secondary" title={`Acknowledged ${fullTime(item.acknowledged.at)}`}>{item.acknowledged.actor}</span>}
+        {item.state === 'firing' && <span className="alert-secondary">Unacknowledged</span>}
+        {item.acknowledged && <span className="alert-secondary" title={`Acknowledged ${fullTime(item.acknowledged.at)}`}><span>{item.acknowledged.actor}</span><time dateTime={item.acknowledged.at}>{triggered(item.acknowledged.at)}</time></span>}
         {item.terminalCause && <span className="alert-secondary">{item.terminalCause}</span>}
       </td>
       <td className="alert-evidence">{item.evidence.matches[0] && <Match match={item.evidence.matches[0]} />}
@@ -102,7 +107,7 @@ export function AlertOccurrenceList(props: Props) {
         {item.detectedAfterRecovery && <span className="alert-secondary">Detected after recovery</span>}
         {item.reconstructed && <span className="alert-secondary">Reconstructed during catch-up</span>}
       </td>
-      <td><time className="alert-duration" dateTime={item.openedAt} title={`Opened ${fullTime(item.openedAt)}`}>{duration(item.openedAt, item.closedAt ?? props.now)}</time><span className="alert-secondary">{clock(item.openedAt)}</span>{item.closedAt && <details className="alert-closure"><summary>Closed {clock(item.closedAt)}</summary><time dateTime={item.closedAt}>{fullTime(item.closedAt)}</time></details>}{view === 'history' && <span className="alert-secondary" title={fullTime(item.detectedAt)}>Detected {clock(item.detectedAt)}</span>}</td>
+      <td><time className="alert-duration" dateTime={item.openedAt} title={`Opened ${fullTime(item.openedAt)}`}>{duration(item.openedAt, item.closedAt ?? props.now)}</time><span className="alert-secondary">Triggered <time dateTime={item.openedAt}>{triggered(item.openedAt)}</time></span>{item.closedAt && <details className="alert-closure"><summary>Closed {clock(item.closedAt)}</summary><time dateTime={item.closedAt}>{fullTime(item.closedAt)}</time></details>}{view === 'history' && <span className="alert-secondary" title={fullTime(item.detectedAt)}>Detected {clock(item.detectedAt)}</span>}</td>
       <td className="alert-row-action">{props.canAcknowledge && item.state === 'firing' && view === 'active' ? <Button variant="outline" pending={action?.pending} disabled={acknowledgement?.pending && !action} aria-label={`Acknowledge ${item.policyName}`} onClick={event => { requested.current = { id: item.id, button: event.currentTarget }; props.onAcknowledge(item.id, item.version); }}>Acknowledge</Button> : <a href={item.href} data-app-route ref={node => { if (node) viewLinks.current.set(item.id, node); else viewLinks.current.delete(item.id); }} className="ui-button ui-button--link" aria-label={`View ${item.policyName}`}>View →</a>}
         {action?.error && <p role="alert" className="ui-error">{action.error}</p>}
       </td>

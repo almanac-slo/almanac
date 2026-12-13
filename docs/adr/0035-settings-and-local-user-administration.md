@@ -5,7 +5,7 @@
 - Accepted: 2026-11-06
 - Approval: The maintainer approved the settings mocks and explicitly requested implementation in a new worktree with pixel parity. Email sign-in was explicitly selected during the design review.
 - Related specs: [SPEC-0004](../specs/0004-identity-and-access.md), [SPEC-0010](../specs/0010-api-and-cli.md), [SPEC-0012](../specs/0012-user-interface.md)
-- Supersedes / superseded by: amends ADR-0004's human login identifier and ADR-0032's spare-width rule for the users table only
+- Supersedes / superseded by: amends ADR-0004's human login identifier and ADR-0032's spare-width rule for the users table only. Visual treatment superseded by [ADR-0060](0060-option-a.md).
 
 ## Context
 

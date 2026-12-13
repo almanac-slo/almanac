@@ -197,6 +197,60 @@ it('updates the list and detail at the server-time window boundaries', async () 
   expect(detail.container).toBeInTheDocument();
 });
 
+it('refreshes Upcoming rows and counts once at expiry, not at the start', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const day = '2026-11-18';
+  const serverClock = { time: Date.parse(now), receivedAt: performance.now() };
+  const list = vi.spyOn(maintenanceClient, 'list')
+    .mockResolvedValueOnce({ value: { items: [record], week: [{ day, count: 1 }] }, etag: '', serverClock })
+    .mockResolvedValue({ value: { items: [], week: [{ day, count: 0 }] }, etag: '', serverClock });
+  history.replaceState({}, '', '/maintenance?lifecycle=upcoming&day=' + day);
+  render(<MaintenancePage context={context} />);
+  await act(async () => {});
+  expect(screen.getByRole('button', { name: day + ' · 1 window' })).toBeVisible();
+  act(() => vi.advanceTimersByTime(1000));
+  expect(list).toHaveBeenCalledTimes(1);
+  await act(async () => { vi.advanceTimersByTime(1000); });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'upcoming', day);
+  expect(screen.getByText('No maintenance windows')).toBeVisible();
+  expect(screen.getByRole('button', { name: day + ' · 0 windows' })).toBeVisible();
+});
+
+it('keeps the cursor and offers Previous when the last Upcoming page expires', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const serverClock = { time: Date.parse(now), receivedAt: performance.now() };
+  const first = { value: { items: [{ ...record, end: '2026-11-18T03:00:00Z' }], next_cursor: 'later' }, etag: '', serverClock };
+  const list = vi.spyOn(maintenanceClient, 'list')
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ value: { items: [record] }, etag: '', serverClock })
+    .mockResolvedValueOnce({ value: { items: [] }, etag: '', serverClock })
+    .mockResolvedValue(first);
+  history.replaceState({}, '', '/maintenance?lifecycle=upcoming');
+  render(<MaintenancePage context={context} />);
+  await act(async () => {});
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Next/ })); });
+  await act(async () => { vi.advanceTimersByTime(2000); });
+  expect(list).toHaveBeenLastCalledWith(10, 'later', expect.any(AbortSignal), 'upcoming', '');
+  expect(screen.getByText('No windows on this page')).toBeVisible();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Previous/ })); });
+  expect(screen.getByText(record.title)).toBeVisible();
+});
+
+it('removes old week buttons when jumping to a week that fails to load', async () => {
+  const day = '2026-11-18';
+  vi.spyOn(maintenanceClient, 'list')
+    .mockResolvedValueOnce({ value: { items: [], week: [{ day, count: 0 }] }, etag: '' })
+    .mockRejectedValueOnce(new Error('Week unavailable'));
+  history.replaceState({}, '', '/maintenance?day=' + day);
+  render(<MaintenancePage context={context} />);
+  expect(await screen.findByRole('button', { name: /2026-11-18/ })).toBeVisible();
+  history.pushState({}, '', '/maintenance?day=2026-11-25');
+  act(() => { dispatchEvent(new PopStateEvent('popstate')); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Week unavailable');
+  expect(screen.queryByRole('button', { name: /2026-11-18/ })).toBeNull();
+});
+
 it('keeps the current route when a save completes after leaving the form', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(now));
@@ -599,4 +653,23 @@ it.each(['services', 'slos'] as const)('finds more matching %s without clearing 
   fireEvent.mouseDown(await screen.findByRole('option', { name: 'Fleet B' }));
   expect(serviceMode ? services : slos).toHaveBeenLastCalledWith({ q: 'Fleet owner', limit: 10, cursor: 'next' }, expect.any(AbortSignal));
   expect(within(screen.getByRole('list', { name: label })).getAllByRole('listitem')).toHaveLength(2);
+});
+
+it('applies UTC week and lifecycle filters before paging and restores the day on Back', async () => {
+  const week = Array.from({length:7}, (_, i) => ({day: '2026-11-' + (16+i), count: i === 2 ? 14 : 0}));
+  const list = vi.spyOn(maintenanceClient, 'list').mockResolvedValue({
+    value: {items:[record], week, next_cursor:'later'}, etag:'', serverClock:{ time:Date.parse(now), receivedAt:performance.now() },
+  });
+  history.replaceState({}, '', '/maintenance');
+  render(<MaintenancePage context={context} />);
+  fireEvent.click(await screen.findByRole('button', {name:'2026-11-18 · 14 windows'}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'all', '2026-11-18'));
+  fireEvent.click(await screen.findByRole('button', {name:/Next/}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, 'later', expect.any(AbortSignal), 'all', '2026-11-18'));
+  fireEvent.click(screen.getByRole('radio', {name:'History'}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'history', '2026-11-18'));
+  fireEvent.click(screen.getByRole('button', {name:'All dates'}));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(10, '', expect.any(AbortSignal), 'history', ''));
+  act(() => history.back());
+  await waitFor(() => expect(screen.getByRole('button', {name:'2026-11-18 · 14 windows'})).toHaveAttribute('aria-pressed','true'));
 });
