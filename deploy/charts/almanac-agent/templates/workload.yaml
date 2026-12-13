@@ -1,0 +1,87 @@
+{{- $name := .Release.Name -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name | quote }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name | quote }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name | quote }}
+    spec:
+      serviceAccountName: {{ $name | quote }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: projection
+          secret:
+            secretName: {{ .Values.existingSecret | quote }}
+            defaultMode: 288 # 0440
+            items:
+              - {key: token, path: token}
+              {{- if .Values.privateCA }}
+              - {key: ca.pem, path: ca.pem}
+              {{- end }}
+        - name: private
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+      initContainers:
+        - name: stage-files
+          image: docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              cd -P /projection/..data
+              for file in *; do
+                cat "$file" > "/private/$file"
+              done
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 10m, memory: 8Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: projection, mountPath: /projection, readOnly: true}
+            - {name: private, mountPath: /private}
+      containers:
+        - name: agent
+          image: {{ printf "%s@%s" .Values.image.repository .Values.image.digest | quote }}
+          securityContext: *restricted
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: private, mountPath: /private, readOnly: true}
+          args:
+            - run
+            - {{ printf "--backend-url=%s" .Values.backendURL | quote }}
+            - --token-file=/private/token
+            {{- if .Values.privateCA }}
+            - --ca-file=/private/ca.pem
+            {{- end }}
+          env:
+            - {name: OTEL_SDK_DISABLED, value: "true"}

@@ -1,0 +1,8 @@
+# Supply a verified image digest and site-specific settings at install time.
+image:
+  repository: ghcr.io/almanac-slo/almanac-agent
+  digest: ""
+existingSecret: ""
+destinations: []
+backendURL: ""
+privateCA: false

@@ -1,4 +1,4 @@
-.PHONY: check-runtimes check-workflows loki vt tempo sources-start sources-stop setup shell stop-dev build _enter preview generate bootstrap run start stop logs credentials agent agent-seed seed-demo-sli images publish test test-integration test-browser test-e2e test-smoke test-perf check verify coverage _test _test_integration _test_browser _coverage _verify_sqlc_generated _verify_generated _report_sizes _ensure_web_assets _disk_check _disk_trim
+.PHONY: check-charts check-runtimes check-workflows loki vt tempo sources-start sources-stop setup shell stop-dev build _enter preview generate bootstrap run start stop logs credentials agent agent-seed seed-demo-sli images publish test test-integration test-browser test-e2e test-smoke test-perf check verify coverage _test _test_integration _test_browser _coverage _verify_sqlc_generated _verify_generated _report_sizes _ensure_web_assets _disk_check _disk_trim
 
 .DEFAULT_GOAL := setup
 
@@ -30,6 +30,7 @@ Development tools
   seed-demo-sli         Fill gaps in one local 99/100 demo SLI (SLI=name RANGE=7d)
 
 Testing (automatically enters the development container)
+  check-charts          Check Helm schemas and render restricted workloads
   check-workflows       Check Actions syntax and security in isolated containers
   test                  Formatting, generated code, docs and Go/web unit tests
   test-integration      Integration tests against PostgreSQL and real binaries
@@ -175,6 +176,9 @@ IMAGE_PLATFORMS ?= linux/amd64,linux/arm64
 
 # Inspect workflow sources without credentials, network or a writable checkout.
 WORKFLOW_CHECK = docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --volume "$(CURDIR)/.github:/repo/.github:ro" --workdir /repo
+check-charts:
+	sh scripts/check-charts.sh
+
 check-workflows:
 	$(WORKFLOW_CHECK) rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 $(wildcard .github/workflows/*.yaml .github/workflows/*.yml)
 	$(WORKFLOW_CHECK) ghcr.io/zizmorcore/zizmor@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 --offline .github
