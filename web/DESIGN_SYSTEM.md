@@ -260,7 +260,13 @@ from restoring cached data. A newly confirmed read can restore the view. Retry
 controls stay visible when sorting is cleared. Long secondary names wrap within
 200 px, with keyboard-accessible horizontal overflow as a fallback.
 
-SLO detail uses the approved B composition under [ADR-0049](../docs/adr/0049-slo-budget-in-context-detail.md). Exact point inspection replaces its table actions; other chart/table pairing rules remain.
+SLO detail uses a full-width budget panel followed by recent burn and
+attainment. Pair those two panels above 1120 px. Stack them on smaller
+screens. Keep completed days and supporting disclosures below the plots.
+Use a subtle series shadow and a separate gradient per chart. Preserve
+[exact point inspection](../docs/adr/0049-slo-budget-in-context-detail.md)
+on keyboard, pointer and touch. SLI detail keeps the interval counts and
+coverage legend with the measurements plot.
 
 The selected alert occurrence list demonstrates its own supplied-page composition
 in the catalogue. Keep alert identity and linked SLO separate, paired burn evidence

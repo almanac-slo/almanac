@@ -1,5 +1,7 @@
 # SPEC-0012: User interface
 
+> 2026-12-13. [ADR-0060](../adr/0060-option-a.md) supersedes earlier visual directions across Almanac, including SLI and SLO composition. Existing functional requirements remain in force.
+
 > Accepted amendment, 2026-11-11: the maintainer selected the services table as
 > the reference for agents, datasources and SLIs, with clickable selectable rows
 > and every column sortable across all filtered results before pagination. Keep
@@ -210,10 +212,10 @@ conflicts without silently losing a move or resetting filters.
 
 #### Operational SLI and SLO composition
 
-Use the [visual reference](../design/slo-visual-reference.md) for the dense SLI
-table, explained measurement choices/query editors, grouped SLO list and objective
-presets. A generic list of objective names or a single success chart is not visual
-completion. The reference adapts to the accepted shell rather than replacing it.
+Use [Option A](../../web/DESIGN_SYSTEM.md) for the dense SLI table,
+measurement choices and query editors, grouped SLO list and objective
+presets. Preserve the approved interactions in the
+[visual references](../design/slo-visual-reference.md).
 
 The SLI list is a dense ruled table with health, name/description, measurement
 type, datasource, recent measurements, latest sample and linked objectives. Search
@@ -241,28 +243,21 @@ percentage and meter, 1 h burn with 6 h context, and a qualified exhaustion esti
 Search, supported filters and bounded pagination operate over the actual result set.
 Urgency does not override performance, data quality, freshness or alert state.
 
-SLO detail uses a broad timeline and a narrower status/definition rail. Events sit
-above four aligned numerical lanes: SLI attainment, rolling budget remaining,
-selectable 1 h/6 h burn, and daily compliance. Keep lane labels, current values,
-reference lines, exact-table actions, common range/timezone controls and shared
-crosshair. The right rail leads with remaining budget, then attainment, target,
-burn windows, remaining event quantity and exhaustion; calculation detail is
-expandable and related definitions link by name. All numerical data is calculated
-by the backend under SPEC-0006, with explicit qualifications for partial coverage.
+SLO detail leads with the objective, its current verdict and a full-width
+budget chart. Show remaining budget, attainment and burn with their target,
+event quantity, time windows and qualifications. Keep calculation evidence
+and linked definitions accessible. Calculations come from the backend under
+SPEC-0006. Pair recent burn and attainment at widths above 1120 px and stack
+them on narrower screens. Keep the 1 h and 6 h burn switches and completed
+days visible. Shared period and timezone controls govern the timeline.
 
-All four numerical lanes and contextual annotation events are F3 work. Alert
-occurrences, mute/silence actions and maintenance overlays arrive with their F4
-domains; F3 must not invent records or enable unsupported commands. Unsupported
-measurement choices and organization controls similarly cannot imply delivered
-capabilities. Their absence does not justify replacing the agreed composition.
-
-SLO timelines share aligned time grids, a single bottom axis and a common crosshair;
-short windows retain time-of-day labels. Mark real gaps, notification silences
+Use the same time range across plots and show each plot’s own axis and
+inspection cursor. Short windows retain time-of-day labels. Mark real gaps, notification silences
 and definition changes distinctly. Add maintenance shading and informational event
 markers under SPEC-0016/0017, with distinct meanings and bounded event-layer queries.
 Charts never fill missing data with zero or
 join across unknown coverage. Every chart has an accessible summary and exact
-values in a semantic table using the same response and range. Downsampling must
+values from the same response and range. SLO detail provides keyboard, pointer and touch inspection under [ADR-0049](../adr/0049-slo-budget-in-context-detail.md). Retain semantic tables for other charts where required. Downsampling must
 be labelled and preserve access to the underlying exact values through bounded
 pagination. Units, timezone, coverage and range are explicit; formatted display
 must not hide meaningful precision or substitute binary attainment for a ratio.
