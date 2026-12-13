@@ -55,8 +55,11 @@ controller and Restricted admission. The job loads images into its private
 containerd and uses synthetic PostgreSQL and VictoriaMetrics fixtures. It
 requires migration, HTTPS onboarding, denial after removing the client label,
 server upgrade without the bootstrap credential, authenticated agent connection
-and a measured 99/100 observation. It never targets a configured cluster.
-This exercises ingress enforcement, not every CNI or outbound destination.
+and a measured 99/100 observation. Rotate the agent token with zero overlap,
+remove datasource egress and replace the pod. Require a later failed collection
+reported over the allowed backend connection. Roll back the Helm policy and
+require a newer 99/100 observation using the rotated Secret. This exercises
+K3s network enforcement and configuration rollback on a disposable cluster.
 
 Changes to production Dockerfiles, charts or release scripts and manual standard
 runs also exercise `make check-release` on AMD64. A fresh Buildx builder exports

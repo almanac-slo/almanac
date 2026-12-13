@@ -9,6 +9,7 @@ import sys
 import time
 import urllib.request
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 origin = "https://almanac.almanac.svc"
@@ -20,8 +21,10 @@ password = Path("/tmp/password")
 agent_id = Path("/tmp/agent")
 
 
-def api(path, body=None):
+def api(path, body=None, *, etag=None):
     headers = {"Origin": origin, "Content-Type": "application/json"}
+    if etag:
+        headers["If-Match"] = etag
     if body is not None and path != "auth/context":
         headers["X-CSRF-Token"] = api("auth/context", {})["csrf_token"]
         if not path.startswith("auth/"):
@@ -78,11 +81,34 @@ def collect():
         "good_query": "vector(99)", "total_query": "vector(100)",
     })
 
-    def exact():
-        observation = api("slis/" + sli["id"]).get("latest_observation") or {}
-        return observation.get("good_count") == "99" and observation.get("total_count") == "100"
+    Path("/tmp/sli").write_text(sli["id"])
+    observation("initial")
 
-    wait_for("exact 99/100 observation", exact, 180)
+    version = api(f"agents/{agent}")["version"]
+    rotation = api(f"agents/{agent}/credentials/rotate", {"overlap_seconds": 0},
+                   etag=f'"agent:{agent}:{version}"')
+    Path("/tmp/token").write_text(rotation["token"])
+
+
+def observation(stage):
+    path = "slis/" + Path("/tmp/sli").read_text()
+    checkpoint = Path("/tmp/interval")
+    previous = datetime.fromisoformat(checkpoint.read_text()) if checkpoint.exists() else None
+
+    def matches():
+        row = api(path).get("latest_observation")
+        if not row or (previous and datetime.fromisoformat(row["interval_end"]) <= previous):
+            return False
+        if stage == "blocked":
+            ok = row["outcome"] == "failed" and row["error_code"] in {"network", "timeout", "deadline"}
+        else:
+            ok = row["outcome"] == "observed" and (row["good_count"], row["total_count"]) == ("99", "100")
+        if ok:
+            checkpoint.write_text(row["interval_end"])
+        return ok
+
+    label = "blocked datasource egress" if stage == "blocked" else f"{stage} exact 99/100 observation"
+    wait_for(label, matches, 180)
 
 
 if __name__ == "__main__":
@@ -101,5 +127,7 @@ if __name__ == "__main__":
         Path("/tmp/token").write_text(registration["token"])
     elif stage == "collect":
         collect()
+    elif stage in ("blocked", "recovered"):
+        observation(stage)
     else:
         raise ValueError("unknown stage")
