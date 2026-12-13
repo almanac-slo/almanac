@@ -18,6 +18,7 @@ evidence and remaining scope.
 | [tasks/](tasks/README.md) | Task briefs, handoffs and acceptance evidence |
 | [commands.md](commands.md) | Docker setup, approved command forms and execution rules |
 | [testing.md](testing.md) | Fast local feedback and integrated/release verification gates |
+| [release-security.md](release-security.md) | Source protections, publisher access and artifact verification |
 
 Keep documentation about Almanac itself. Update affected documents alongside code,
 and distinguish requirements, decisions, implementation status, and evidence.
