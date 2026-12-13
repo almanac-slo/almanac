@@ -56,7 +56,16 @@ containerd and uses synthetic PostgreSQL and VictoriaMetrics fixtures. It
 requires migration, HTTPS onboarding, denial after removing the client label,
 server upgrade without the bootstrap credential, authenticated agent connection
 and a measured 99/100 observation. It never targets a configured cluster.
-This exercises ingress enforcement, not every CNI or outbound destination. Markdown, docs,
+This exercises ingress enforcement, not every CNI or outbound destination.
+
+Changes to production Dockerfiles, charts or release scripts and manual standard
+runs also exercise `make check-release` on AMD64. A fresh Buildx builder exports
+local OCI indexes for Linux AMD64 and ARM64. Verify each platform's runtime user,
+SPDX and SLSA subjects, then render temporary Helm packages with the index digests.
+This checks unsigned build output only. It neither publishes nor signs artifacts
+and does not establish release eligibility or vulnerability status.
+
+Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
 suites. Missing comparison history runs all suites. Manual profiles keep their
 own jobs. Checkout credentials are ephemeral. Keep raw end-to-end reports,

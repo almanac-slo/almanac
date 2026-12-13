@@ -54,7 +54,7 @@ done
 # Use the same pinned fixture images and Go builder as the Compose journey.
 postgres=$(awk '/image: postgres:/ {print $2}' compose.yaml)
 metrics=$(awk '/image: victoriametrics\/victoria-metrics:/ {print $2}' compose.yaml)
-builder=$(awk '/^FROM golang:/ {print $2}' deploy/app/Dockerfile)
+builder=$(awk '/^FROM .*golang:/ {print $(NF-2)}' deploy/app/Dockerfile)
 kubectl run metrics --image="$metrics" --port=8428
 kubectl expose pod metrics --port=8428
 kubectl run client --image=python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d --command -- sleep 1200

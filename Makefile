@@ -51,6 +51,7 @@ Build and generation (run inside make shell)
 Container images
   images                Build production runtimes and development image
   check-runtimes        Build and smoke-test restricted production containers
+  check-release         Rehearse multi-architecture images and charts without pushing
   publish               Build/push app and agent images to IMAGE_REGISTRY
 
 Optional Firecracker microVMs (Linux host; Docker runs inside each VM)
@@ -194,6 +195,10 @@ check-runtimes:
 	docker build --target runtime --file deploy/app/Dockerfile --tag almanac:$(IMAGE_TAG) .
 	docker build --target runtime --file deploy/agent/Dockerfile --tag almanac-agent:$(IMAGE_TAG) .
 	sh scripts/check-runtimes.sh "$(IMAGE_TAG)"
+
+.PHONY: check-release
+check-release:
+	bash scripts/release/rehearse.sh
 
 publish:
 	@test -n "$${IMAGE_REGISTRY:-}" || { echo 'IMAGE_REGISTRY must name the registry prefix, for example ghcr.io/almanac-slo' >&2; exit 2; }

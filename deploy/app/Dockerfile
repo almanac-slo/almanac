@@ -3,7 +3,7 @@
 # every Dockerfile and Compose file on the same digest for a given image.
 
 # Build the browser assets with the pinned Node toolchain.
-FROM node:26.8.1-bookworm-slim@sha256:367679cf9792759492a486e4aa4b421764d71a9546a6dae8aab81a99eb797b3e AS web
+FROM --platform=$BUILDPLATFORM node:26.8.1-bookworm-slim@sha256:367679cf9792759492a486e4aa4b421764d71a9546a6dae8aab81a99eb797b3e AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -11,7 +11,7 @@ COPY web/ ./
 RUN npm run build
 
 # Compile Almanac and embed the production UI.
-FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS source
+FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS source
 WORKDIR /src
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY go.mod go.sum ./
@@ -22,6 +22,8 @@ COPY web/assets.go ./web/assets.go
 COPY --from=web /src/web/dist ./web/dist
 
 FROM source AS local-build
+ARG TARGETARCH
+ENV GOARCH=$TARGETARCH
 ARG ALERT_ACCEPTANCE=false
 # Keep compiled dependencies on the builder when Go source or embedded assets change.
 RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
@@ -47,8 +49,9 @@ CMD ["/usr/local/bin/almanac", "version"]
 
 # Production builds cannot select the acceptance-only build tag.
 FROM source AS build
+ARG TARGETARCH
 RUN --mount=type=cache,id=almanac-go-build,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/almanac ./cmd/almanac
+    GOARCH=$TARGETARCH CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/almanac ./cmd/almanac
 
 FROM cgr.dev/chainguard/static:latest@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80 AS runtime
 COPY --from=build /out/almanac /usr/local/bin/almanac
