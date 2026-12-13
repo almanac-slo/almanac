@@ -41,7 +41,7 @@ func TestPackageBoundaries(t *testing.T) {
 }
 
 func forbiddenImport(pkg, dep string) bool {
-	if strings.HasPrefix(dep, "github.com/jackc/pgx/") {
+	if dep == "database/sql" || strings.HasPrefix(dep, "github.com/jackc/pgx/") {
 		return pkg != "storage"
 	}
 	name, internal := strings.CutPrefix(dep, "github.com/dsolsona/almanac/internal/")
