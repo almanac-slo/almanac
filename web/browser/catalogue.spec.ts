@@ -4,10 +4,10 @@ test('catalogue foundations and shared controls work at this viewport and theme'
   await page.goto('/design-system');
   await expect(page.getByRole('heading', { name: 'Clear signals. Steady decisions.' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Catalogue sections' })).toBeVisible();
-  await expect(page.getByText('Paper', { exact: true })).toBeVisible();
+  await expect(page.getByText('Canvas', { exact: true })).toBeVisible();
   const theme = testInfo.project.name.includes('dark') ? 'dark' : 'light';
   await expect.poll(() => page.locator('html').evaluate((element) => getComputedStyle(element).colorScheme)).toBe(theme);
-  await expect.poll(() => page.evaluate(() => document.fonts.check('400 20px "Almanac Slab"'))).toBe(true);
+  await expect(page.locator('.catalogue-intro h1')).toHaveCSS('font-family', /system-ui/);
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
   const geometry = await page.evaluate(() => ({
@@ -218,7 +218,7 @@ test('operational controls: picker, chips and segmented filter work by keyboard 
     inset: getComputedStyle(document.documentElement).getPropertyValue('--card-inset').trim(),
   }));
   expect(geometry.chip).toBeGreaterThanOrEqual(38);
-  expect(geometry.radius).toBe('3px');
+  expect(geometry.radius).toBe('7px');
   expect(geometry.shape).toBe(11);
   expect(geometry.inset).toBe(testInfo.project.name.startsWith('mobile') ? '14px' : '24px');
   await page.screenshot({ path: testInfo.outputPath(`operational-${testInfo.project.name}.png`), fullPage: true, animations: 'disabled' });

@@ -13,22 +13,6 @@
   background: var(--surface-2);
 }
 .app-sidebar__brand { display: flex; flex: none; align-items: center; justify-content: space-between; padding-inline: 6px; }
-.application-shell .wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text);
-  text-decoration: none;
-  font: 750 21px/30px var(--font-body);
-  letter-spacing: -.9px;
-}
-.application-shell .wordmark::before {
-  content: "";
-  width: 30px;
-  height: 30px;
-  background: var(--accent);
-  mask: url('/almanac.svg') center / contain no-repeat;
-}
 .app-sidebar__toggle.ui-button { min-width: 36px; padding: 0; justify-content: center; }
 .app-navigation { display: grid; gap: 24px; margin-block: 32px 24px; }
 .app-navigation__group { display: grid; gap: 10px; }

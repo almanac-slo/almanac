@@ -1,18 +1,33 @@
-@font-face {
-  font-family: 'Almanac Slab';
-  src: url('/fonts/Bevan-Regular.ttf') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Almanac foundations. Keep component/status meanings separate from brand hues. */
 :root {
-  --almanac-paper: #f8f6ee;
-  --almanac-ink: #183440;
-  --almanac-vermilion: #bd4426;
-  --almanac-teal: #246469;
-  --almanac-heading: 'Almanac Slab', Rockwell, Georgia, serif;
+  --good-text: var(--status-healthy); --warn-text: var(--status-warning); --crit-text: var(--status-breached); --neutral-text: var(--status-no-data);
+  --almanac-heading: var(--font-body);
+  --primary-foreground: #fff; --bg: #fff; --surface: #fff; --surface-2: #f6f6fa; --surface-3: #eeebff;
+  --text: #202133; --text-2: #515366; --text-3: #606375;
+  --border: #e4e4ed; --border-strong: #818398;
+  --grid: #e4e4ed; --axis: #818398; --crosshair: #606375;
+  --accent: #5942da; --accent-ink: #4933c5; --accent-wash: #eeebff;
+  --selection: var(--accent); --selection-foreground: var(--primary-foreground);
+  --s1: var(--accent); --s2: #087658; --s3: #955600;
+  --status-healthy: #087658; --status-warning: #955600; --status-breached: #bd3450;
+  --status-no-data: var(--text-3); --status-stale: var(--text-3);
+  --good: var(--status-healthy); --warn: var(--status-warning); --crit: var(--status-breached);
+  --neutral: var(--text-3);
+  --good-wash: #e6f7f1; --warn-wash: #fff4de; --crit-wash: #ffedf1; --neutral-wash: #f1f1f6;
+  --radius: 9px; --radius-sm: 7px; --dialog-scrim: #11132880;
+  --card-shadow: 0 2px 5px #18194708, 0 8px 24px #18194706;
+  --shadow: 0 16px 56px #12142330;
+}
+:root.dark {
+  --card-shadow: 0 4px 16px #0002; --bg: #15151e; --surface: #15151e; --surface-2: #1e1e2b; --surface-3: #312956;
+  --text: #f3f3fc; --text-2: #cacbdd; --text-3: #b0b1c7;
+  --border: #353548; --border-strong: #808298;
+  --grid: #353548; --axis: #808298; --crosshair: #b0b1c7;
+  --accent: #b4a6ff; --accent-ink: #c7bcff; --accent-wash: #312956; --primary-foreground: #19142f;
+  --s2: #53d7ae; --s3: #ffc76a;
+  --status-healthy: #53d7ae; --status-warning: #ffc76a; --status-breached: #ff8fa3;
+  --good-wash: #15312f; --warn-wash: #392d1c; --crit-wash: #3d202b; --neutral-wash: #292937;
+}
+:root {
   --almanac-space-1: 4px;
   --almanac-space-2: 8px;
   --almanac-space-3: 12px;
@@ -20,57 +35,14 @@
   --almanac-space-5: 20px;
   --almanac-space-6: 24px;
   --almanac-space-8: 32px;
-  --primary-foreground: #ffffff;
-  --bg: var(--almanac-paper); --surface: #fffdf6; --surface-2: #eeeade; --surface-3: #e0dacb;
-  --text: var(--almanac-ink); --text-2: #485353; --text-3: #606761;
-  --border: #c5cbc4; --border-strong: #858e85;
-  --grid: #e6e1d4; --axis: #a1a99e; --crosshair: #606761;
-  --accent: var(--almanac-vermilion); --accent-ink: #99371f; --accent-wash: #f3e2d7;
-  --s1: var(--almanac-teal); --s2: #bd4426; --s3: var(--almanac-teal);
-  --selection: var(--almanac-teal); --selection-foreground: #ffffff;
-  --shadow: 0 4px 16px rgb(36 43 44 / 8%);
-  --radius: 4px; --radius-sm: 3px;
   --card-inset: 24px;
 }
 @media (max-width: 860px) { :root { --card-inset: 14px; } }
-:root.dark {
-  --bg: #202725; --surface: #27302d; --surface-2: #323c37; --surface-3: #455047;
-  --text: #f8f6ee; --text-2: #d0cdbf; --text-3: #adb6a9;
-  --border: #465148; --border-strong: #778578;
-  --grid: #3a443d; --axis: #778578; --crosshair: #adb6a9;
-  --accent: #efab8f; --accent-ink: #f5b59c; --accent-wash: #4c3830;
-  --primary-foreground: #202725;
-  --s1: #98c6bc; --s2: #efab8f; --s3: #98c6bc;
-  --selection: #98c6bc; --selection-foreground: #202725;
-  --shadow: 0 4px 16px rgb(0 0 0 / 25%);
-}
-
-
-/* Almanac keeps all status semantics here, independent of its orange brand. */
-:root {
-  --good-text: var(--status-healthy); --warn-text: var(--status-warning); --crit-text: var(--status-breached); --neutral-text: var(--status-no-data);
-  --status-healthy: #31665e; --status-warning: #ae4b00; --status-breached: #a52b38;
-  --status-no-data: #606761; --status-stale: #606761;
-  --good: #416b68; --good-wash: #e5eee8;
-  --warn: #d66b00; --warn-wash: #f5ecd1;
-  --crit: #b53442; --crit-wash: #f5e3e3;
-  --neutral: #7d847a; --neutral-wash: #e9e7dd;
-}
-:root.dark {
-  --status-healthy: #98c6bc; --status-warning: #e5c06e; --status-breached: #f39da5;
-  --status-no-data: #b8bfb2; --status-stale: #b8bfb2;
-  --good: #98c6bc; --good-wash: #31473e;
-  --warn: #e5c06e; --warn-wash: #4d442c;
-  --crit: #f39da5; --crit-wash: #503337;
-  --neutral: #b8bfb2; --neutral-wash: #3f473f;
-}
-
 :root {
   --font-body: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --control-height: 38px;
   --focus-ring: var(--accent);
-  --dialog-scrim: rgb(24 52 64 / 55%);
   --layer-notice: 15;
   --layer-dialog: 20;
   --space-1: var(--almanac-space-1);
@@ -88,32 +60,3 @@
 :root.dark { color-scheme: dark; }
 @media (pointer: coarse) { :root { --control-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
-
-/* Option A is scoped to signed-in navigation during the page migration. */
-.app-sidebar, .app-mobile-header {
-  --surface: #fff;
-  --surface-2: #f6f6fa;
-  --text: #202133;
-  --text-2: #515366;
-  --text-3: #606375;
-  --border: #e4e4ed;
-  --border-strong: #818398;
-  --accent: #5942da;
-  --accent-ink: #4933c5;
-  --accent-wash: #eeebff;
-  --focus-ring: var(--accent);
-  --radius-sm: 7px;
-  color: var(--text);
-}
-:root.dark :is(.app-sidebar, .app-mobile-header) {
-  --surface: #15151e;
-  --surface-2: #1e1e2b;
-  --text: #f3f3fc;
-  --text-2: #cacbdd;
-  --text-3: #b0b1c7;
-  --border: #353548;
-  --border-strong: #808298;
-  --accent: #b4a6ff;
-  --accent-ink: #c7bcff;
-  --accent-wash: #312956;
-}

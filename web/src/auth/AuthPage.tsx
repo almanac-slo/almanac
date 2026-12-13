@@ -345,7 +345,7 @@ export function AuthPage({ client = defaultClient }: { client?: Client }) {
 
   return withAccountLink(<>
     <a className="skip-link" href="#main">Skip to content</a>
-    <header className="masthead"><p className="wordmark">ALMANAC</p><ThemeToggle /></header>
+    <header className="masthead"><p className="wordmark">Almanac</p><ThemeToggle /></header>
     <main id="main" className="auth-page">
       <h1 ref={heading} tabIndex={-1}>{title}</h1>
       {notice && <div ref={noticeRef} className={`auth-notice auth-notice--${notice.kind}`} role={notice.kind === 'success' ? 'status' : 'alert'} tabIndex={-1}>{notice.text}</div>}

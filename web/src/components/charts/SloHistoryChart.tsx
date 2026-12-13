@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { SeriesWash } from './SeriesWash.tsx';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { components } from '../../api/generated.ts';
 import { traceChartRender } from '../../telemetry/client.ts';
 import { percentExact } from '../../slos/detailFormat.ts';
@@ -53,14 +54,15 @@ export function SloHistoryChart({kind,samples,start,end,target,compact=false,zon
  const ticks=kind==='budget'&&floor===-25?[100,50,0,-25]:Array.from({length:4},(_,i)=>ceiling-i*(ceiling-floor)/3);
  const min=Date.parse(start),max=Date.parse(end),timeX=(time:number)=>left+(time-min)/Math.max(1,max-min)*(right-left),x=(p:Sample)=>timeX(Date.parse(p.evaluation_at)),y=(v:number)=>top+(ceiling-v)/Math.max(.001,ceiling-floor)*(bottom-top);
  const unit=kind==='burn'?'×':'%',label=kind==='budget'?'Rolling budget remaining':kind==='burn'?`Burn rate · ${burnLabel} window`:'Interval attainment';
+ const washID=useId();
  const plotted=useMemo(()=>{
  let nodes:ReactNode=null;
  traceChartRender(()=>{
  const segments:Sample[][]=[];let segment:Sample[]=[];
  for(const p of samples){const qualified=p.state!=='observed'||p.quality?.state!=='complete'||p.quality?.freshness!=='fresh'||!!p.display_coverage?.states.some(state=>state!=='observed')||!!p.display_coverage?.quality_states.some(state=>state!=='complete')||!!p.display_coverage?.freshness.some(state=>state!=='fresh');if(!allowed(p)||qualified){if(segment.length)segments.push(segment);segment=[];if(allowed(p))segments.push([p]);}else segment.push(p);}if(segment.length)segments.push(segment);
- nodes=segments.map((points,i)=><g key={i}>{kind==='budget'&&points.length>1&&<path className="fill" d={`M${x(points[0]!)},${y(0)} ${points.map(p=>`L${x(p)},${y(numeric(p)!)}`).join(' ')} L${x(points.at(-1)!)},${y(0)} Z`}/>}<path className="curve" d={points.map((p,j)=>`${j?'L':'M'}${x(p)},${y(numeric(p)!)}`).join(' ')}/>{points.length===1&&<path className={`qualified-point ${points[0]!.state}`} d={`M${x(points[0]!)-Math.min(1.5,(right-left)/Math.max(1,samples.length)*.3)},${y(numeric(points[0]!)!)} h${Math.min(3,(right-left)/Math.max(1,samples.length)*.6)}`}/>}</g>);
+ nodes=segments.map((points,i)=><g key={i}>{kind==='budget'&&points.length>1&&<path className="fill" style={{fill:`url(#${washID})`}} d={`M${x(points[0]!)},${y(0)} ${points.map(p=>`L${x(p)},${y(numeric(p)!)}`).join(' ')} L${x(points.at(-1)!)},${y(0)} Z`}/>}<path className="curve" d={points.map((p,j)=>`${j?'L':'M'}${x(p)},${y(numeric(p)!)}`).join(' ')}/>{points.length===1&&<path className={`qualified-point ${points[0]!.state}`} d={`M${x(points[0]!)-Math.min(1.5,(right-left)/Math.max(1,samples.length)*.3)},${y(numeric(points[0]!)!)} h${Math.min(3,(right-left)/Math.max(1,samples.length)*.6)}`}/>}</g>);
  });return nodes;
- },[samples,kind,width,start,end,target,compact,zone,generation]);
+ },[samples,kind,width,start,end,target,compact,zone,generation,washID]);
  const selected=index===null?undefined:samples[index];
  const selectedTime=inspectionTime??(selected?Date.parse(selected.evaluation_at):undefined);
  const covers=(window:MaintenanceBand,time:number)=>Date.parse(window.start)<=time&&time<Date.parse(window.end);
@@ -167,6 +169,7 @@ export function SloHistoryChart({kind,samples,start,end,target,compact=false,zon
   setIndex(index=>inspectionIndex(event.key,index,samples.length));
  }}>
  {samples.length===0&&!maintenance.length?<p className="slo-history-empty">No history available for this period.</p>:<svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${label}; unavailable measurements are gaps.`}>
+        <SeriesWash id={washID}/>
  {maintenance.map(window=>{
    const from=Math.max(min,Date.parse(window.start)),to=Math.min(max,Date.parse(window.end));
    return from<to&&<rect key={bandKey(window)} className="slo-maintenance-band" x={timeX(from)} y={top} width={timeX(to)-timeX(from)} height={bottom-top} aria-hidden="true"/>;

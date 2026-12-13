@@ -93,17 +93,14 @@ They cover both themes, keyboard focus, disabled, invalid, loading, empty, error
 long-content, and narrow-screen states. Catalogue assets/routes are excluded from
 production builds; enabling a development flag must not expose them in production.
 
-Preserve warm paper, near-white panels, navy ink, vermilion actions, teal series,
-thin rules, small rectangular corners and restrained elevation. Dark mode has
-explicit semantic palette overrides with identical geometry. Use Bevan Regular
-for the signed-out uppercase wordmark and headings, system sans for body and measurements,
-monospace for technical labels, and tabular numeric figures. Bundle the heading
-font and license locally; no external font request is needed. Dense data and
-controls must remain legible rather than adopting decorative slab typography.
+Use Option A throughout, as approved on 2026-12-13 in [ADR-0060](../adr/0060-option-a.md).
+The [design system](../../web/DESIGN_SYSTEM.md) governs both themes, typography,
+selection states, charts and the title-case Almanac identity. Earlier visual
+references retain their functional requirements.
 
 Centralize color, spacing, typography, radius, layer, focus and motion tokens.
 Feature styles own layout, not private controls or status palettes. Operational
-status includes text and a shape/icon; brand orange does not imply warning.
+status includes text and a shape/icon; indigo does not imply warning.
 Use meaningful headings, labels, inline errors, persistent save feedback, visible
 focus, reduced-motion support and predictable dialog focus restoration.
 
@@ -378,7 +375,7 @@ This supersedes AC-06/AC-13 table pairing for SLO detail only; other charts reta
   marked “Not available yet” and cannot navigate. Direct links, browser history,
   keyboard navigation, authorization and recovery retain their specified behavior.
 - AC-11: SLI list/editor and SLO list/editor/detail receive side-by-side acceptance
-  against the retained visual references for hierarchy, density, typography,
+  against the approved Option A references for hierarchy, density, typography,
   controls and alignment, in both themes and at mobile/intermediate/desktop widths.
 - AC-12: The operational SLO list shows backend-owned urgency with reasons, real
   budget sparklines/meters and separately computed 1 h/6 h burn. Global filtering,

@@ -3,13 +3,13 @@
 
 /* Page head: title and the page's one action share a baseline. No count subline, no "Updated". */
 .p-head { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:20px; min-height:48px; }
-.p-head h1 { font:400 clamp(32px,3.5vw,44px)/1.1 var(--almanac-heading); letter-spacing:-.03em; margin:0; }
+.p-head h1 { font:650 clamp(32px,3.5vw,44px)/1.1 var(--almanac-heading); letter-spacing:-.03em; margin:0; }
 .p-head .spacer { flex:1; }
 .p-head .actions { display:flex; align-items:center; gap:8px; }
 .p-crumbs { font-size:13px; color:var(--text-3); margin:0 0 4px; display:flex; gap:6px; align-items:center; }
 .p-crumbs a { color:var(--text-2); }
 .p-detail-head { display:flex; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
-.p-detail-head h1 { font:400 clamp(26px,2.6vw,36px)/1.25 var(--almanac-heading); letter-spacing:-.03em; margin:0; }
+.p-detail-head h1 { font:650 clamp(26px,2.6vw,36px)/1.25 var(--almanac-heading); letter-spacing:-.03em; margin:0; }
 .p-detail-head .actions { margin-left:auto; display:flex; gap:8px; align-items:center; padding-top:2px; }
 .p-detail-head .meta { font:12px/1.9 var(--mono); color:var(--text-3); margin-top:6px; }
 
@@ -20,7 +20,7 @@
 .p-filter { height:38px; display:inline-flex; align-items:center; gap:6px; padding:0 12px; border:1px dashed var(--border-strong); background:transparent; border-radius:var(--radius-sm); font:13px var(--mono); color:var(--text-2); cursor:pointer; }
 .p-filter b { font-weight:600; color:var(--text); }
 .p-filter.on { border-style:solid; background:var(--surface); }
-.p-refresh { height:38px; width:38px; display:inline-grid; place-items:center; border:1px solid transparent; background:transparent; border-radius:var(--radius-sm); color:var(--text-2); cursor:pointer; }
+.p-refresh { height:38px; width:38px; display:inline-grid; place-items:center; border:1px solid var(--border-strong); background:transparent; border-radius:var(--radius-sm); color:var(--text-2); cursor:pointer; }
 .p-refresh:hover { border-color:var(--border); background:var(--surface); }
 .p-refresh svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; }
 
@@ -85,7 +85,7 @@ html.dark .btn.danger-fill { color:#202725; }
 .anno h3 { margin:0 0 6px; font:600 13px var(--mono); text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); }
 .anno ul { margin:0; padding-left:18px; } .anno li { margin:3px 0; }
 .variant { display:inline-flex; gap:6px; margin:0 0 16px; font:12px var(--mono); color:var(--text-3); align-items:center; }
-.variant a { padding:3px 8px; border:1px solid var(--border); border-radius:3px; color:var(--text-2); text-decoration:none; }
+.variant a { padding:3px 8px; border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text-2); text-decoration:none; }
 .variant a.on { background:var(--selection); color:var(--selection-foreground); border-color:var(--selection); }
 .section-title { font:600 12px var(--mono); text-transform:uppercase; letter-spacing:.06em; color:var(--text-3); margin:28px 0 10px; }
 

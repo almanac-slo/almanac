@@ -28,6 +28,12 @@ function props() {
 }
 
 describe('selected alert occurrence list', () => {
+  it('shows the original trigger separately from detection and acknowledgement', () => {
+    render(<AlertOccurrenceList {...props()} />);
+    expect(screen.getByText('Unacknowledged', { selector: '.alert-secondary' })).toBeVisible();
+    expect(screen.getByText('12 Nov · 10:12 UTC', { selector: 'time' })).toHaveAttribute('datetime', occurrence.openedAt);
+  });
+
   it('shows the evidence timestamp when recovery is unavailable but processing is current', () => {
     render(<AlertOccurrenceList {...props()} page={{ ...page, items: [{ ...occurrence, state: 'acknowledged', evidence: { at: occurrence.evidence.at, matches: [], unavailableReason: 'Missing observations prevent recovery' } }] }} />);
     expect(screen.getByText('Missing observations prevent recovery')).toBeVisible();
@@ -92,6 +98,8 @@ describe('selected alert occurrence list', () => {
     render(<AlertOccurrenceList {...props()} page={{ ...page, items: [{ ...occurrence, state: 'acknowledged',
       acknowledged: { actor: 'Jamie Morgan', at: '2026-11-12T10:20:00Z' }, evidence: { at: '2026-11-12T10:41:00Z', matches: [], unavailableReason: 'Missing observations prevent recovery' } }] }} />);
     expect(screen.getByText('Acknowledged', {selector:'.ui-status-chip'})).toBeVisible(); expect(screen.getByText('Jamie Morgan')).toBeVisible();
+    expect(screen.getByText('12 Nov · 10:20 UTC')).toBeVisible();
+    expect(screen.getByText('12 Nov · 10:12 UTC', { selector: 'time' })).toBeVisible();
     expect(screen.getByText('Missing observations prevent recovery')).toBeVisible();
     expect(screen.queryByText(/Both ≥/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Acknowledge Checkout/ })).not.toBeInTheDocument();

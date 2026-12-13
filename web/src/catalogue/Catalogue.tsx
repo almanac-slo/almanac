@@ -37,8 +37,8 @@ class ChartsLoadBoundary extends Component<{ children: ReactNode; subject?: 'ale
 }
 
 const colors = [
-  ['Paper', '--almanac-paper'], ['Ink', '--almanac-ink'], ['Vermilion', '--almanac-vermilion'], ['Teal', '--almanac-teal'],
-  ['Background', '--bg'], ['Surface', '--surface'], ['Secondary surface', '--surface-2'], ['Border', '--border'],
+  ['Canvas', '--bg'], ['Ink', '--text'], ['Indigo', '--accent'], ['Selection', '--accent-wash'],
+  ['Surface', '--surface'], ['Secondary surface', '--surface-2'], ['Border', '--border'],
   ['Healthy', '--status-healthy'], ['Warning', '--status-warning'], ['Breached', '--status-breached'], ['No data', '--status-no-data'],
 ];
 
@@ -72,7 +72,7 @@ export function Catalogue() {
 
   return <>
     <a className="skip-link" href="#catalogue-main">Skip to catalogue</a>
-    <header className="masthead"><a href="/" className="wordmark">ALMANAC</a><span className="catalogue-label">LOCAL COMPONENT CATALOGUE</span><ThemeToggle /></header>
+    <header className="masthead"><a href="/" className="wordmark">Almanac</a><span className="catalogue-label">LOCAL COMPONENT CATALOGUE</span><ThemeToggle /></header>
     <nav className="catalogue-nav" aria-label="Catalogue sections">
       <a href="#foundations">Foundations</a><a href="#application-shell">Application shell</a><a href="#buttons">Buttons</a><a href="#forms">Forms</a><a href="#status">Status</a><a href="#panels">Panels</a><a href="#dialog">Dialog</a><a href="#controls">Controls</a><a href="#operational">Operational</a><button type="button" aria-expanded={chartsOpen} aria-controls={chartsOpen ? 'charts' : undefined} onClick={() => setChartsOpen(true)}>Charts</button><button type="button" aria-expanded={alertDetailOpen} aria-controls={alertDetailOpen ? 'alert-detail' : undefined} onClick={() => setAlertDetailOpen(true)}>Alert detail</button>
     </nav>
@@ -87,7 +87,7 @@ export function Catalogue() {
         <div className="section-heading"><p className="eyebrow mono">01 / FOUNDATION</p><h2 id="foundations-heading">Color and type</h2><p>Semantic tokens keep page surfaces, actions and operational meaning consistent in both themes.</p></div>
         <div className="foundation-grid">
           <Panel heading="Palette"><div className="swatch-grid">{colors.map(([label, token]) => <div className="swatch" key={token}><span className="swatch__sample" style={{ background: `var(${token})` }} aria-hidden="true"/><span>{label}</span><code>{token}</code></div>)}</div></Panel>
-          <Panel heading="Typography"><div className="type-specimens"><p className="wordmark type-wordmark">ALMANAC</p><h3 className="type-heading">Paper, ink and signal</h3><p>System sans keeps reading comfortable, including dense operational labels and descriptions.</p><p className="mono">AGENT-07 · 99.95% · 1,482 ms</p><p className="numeric">1234567890 <span>tabular figures</span></p></div></Panel>
+          <Panel heading="Typography"><div className="type-specimens"><p className="wordmark type-wordmark">Almanac</p><h3 className="type-heading">Type and measurements</h3><p>System sans keeps reading comfortable, including dense operational labels and descriptions.</p><p className="mono">AGENT-07 · 99.95% · 1,482 ms</p><p className="numeric">1234567890 <span>tabular figures</span></p></div></Panel>
         </div>
       </section>
 
@@ -118,7 +118,7 @@ export function Catalogue() {
       </section>
 
       <section className="catalogue-section" id="status" aria-labelledby="status-heading">
-        <div className="section-heading"><p className="eyebrow mono">04 / MEANING</p><h2 id="status-heading">Operational status</h2><p>Status uses text, distinct marks and semantic color. Vermilion remains a brand action color.</p></div>
+        <div className="section-heading"><p className="eyebrow mono">04 / MEANING</p><h2 id="status-heading">Operational status</h2><p>Status uses text, distinct marks and semantic color. Indigo identifies the primary action.</p></div>
         <Panel heading="Status examples"><div className="status-grid"><StatusBadge status="healthy"/><StatusBadge status="warning"/><StatusBadge status="breached"/><StatusBadge status="no-data"/><StatusBadge status="stale"/></div></Panel>
       </section>
 
@@ -138,7 +138,7 @@ export function Catalogue() {
       <AlertOccurrenceExample />
       {alertDetailOpen && <ChartsLoadBoundary subject="alert-detail"><Suspense fallback={<p role="status">Loading alert detail example…</p>}><AlertDetailExample /></Suspense></ChartsLoadBoundary>}
       {chartsOpen && <ChartsLoadBoundary><Suspense fallback={<p role="status">Loading chart examples…</p>}><ChartsSection /></Suspense></ChartsLoadBoundary>}
-      <footer className="catalogue-footer"><span className="mono">ALMANAC · FOUNDATION CATALOGUE</span><a href="#catalogue-main">Back to top ↑</a></footer>
+      <footer className="catalogue-footer"><span className="mono">Almanac · FOUNDATION CATALOGUE</span><a href="#catalogue-main">Back to top ↑</a></footer>
     </main>
   </>;
 }

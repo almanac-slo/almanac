@@ -115,7 +115,7 @@ export function AlertOccurrenceDetail({ data, now, backHref, canAcknowledge, onA
     {acknowledgement?.error && <div ref={error} className="alert-detail-error" role="alert" tabIndex={-1}><p>{acknowledgement.error}</p>{onRefresh && <Button variant="outline" onClick={() => { heading.current?.focus(); onRefresh(); }}>Refresh alert</Button>}</div>}
     <section className="alert-detail-state" aria-label="Current alert state">
       <StatusMark tone={tone} label={states[data.state]} />
-      <span className="alert-detail-time" title={`Started ${pointTime(data.openedAt, 'UTC', true)}`}>{data.closedAt ? 'Duration' : 'Open'} {age(data.openedAt, data.closedAt ?? now)}<span className="sr-only"> · Started <Time value={data.openedAt} /></span></span>
+      <span className="alert-detail-time" title={`Started ${pointTime(data.openedAt, 'UTC', true)}`}>{data.closedAt ? 'Duration' : 'Open'} {age(data.openedAt, data.closedAt ?? now)}<span> · Started <Time value={data.openedAt} /></span></span>
       {data.acknowledged && <span className="alert-detail-ack">Acknowledged by <strong>{data.acknowledged.actor}</strong> · <Time value={data.acknowledged.at} /></span>}
       {data.closedAt && <span className="alert-detail-time">Closed <Time value={data.closedAt} /></span>}
       {(data.state === 'disabled' || data.state === 'superseded' ? data.terminalCause || data.reason : data.reason) && <p className="alert-detail-state-note">{data.state === 'disabled' || data.state === 'superseded' ? data.terminalCause || data.reason : data.reason}</p>}

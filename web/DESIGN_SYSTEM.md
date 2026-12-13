@@ -6,61 +6,28 @@ controls for local sign-in, restricted password setup and the signed-in applicat
 
 ## Foundations
 
-The bundled Bevan Regular font is used for the signed-out ALMANAC wordmark and display
-headings. Its license is included at `public/fonts/Bevan-OFL.txt`. Body copy uses
-the 14 px system sans stack; technical labels and controls use 14 px monospace,
-with 12 px captions. Section headings are 24 px and the page title is capped at
-44 px. Numeric measurements use tabular figures. No external font request is
-required.
+[Option A](../docs/adr/0060-option-a.md) applies to all pages. Pair the
+[symbol](public/almanac.svg) with Almanac in system sans. Use 650 weight
+headings, tabular measurements and monospace for code and technical labels.
+Use a 216 px sidebar, 76 px when collapsed, and a labelled drawer through 860 px.
 
-Signed-in navigation uses the Option A [symbol](public/almanac.svg) beside
-**Almanac** in 21 px system sans. The compact desktop sidebar keeps the symbol.
-Use the navigation tokens in `src/styles/tokens.css` for the sidebar and mobile
-header. The symbol uses indigo `#5942da` in light mode and `#b4a6ff` in dark mode.
-The [square avatar](../docs/design/brand/almanac-github.png) includes a white
-background and crop padding. A [transparent export](../docs/design/brand/almanac-transparent.png)
-is available for other placements.
+| Role | Light | Dark |
+| --- | --- | --- |
+| Background | #ffffff | #15151e |
+| Secondary surface | #f6f6fa | #1e1e2b |
+| Text | #202133 | #f3f3fc |
+| Primary action | #5942da | #b4a6ff |
+| Selection ink | #4933c5 | #c7bcff |
+| Selection wash | #eeebff | #312956 |
+| Healthy | #087658 | #53d7ae |
+| Warning | #955600 | #ffc76a |
+| Breach | #bd3450 | #ff8fa3 |
 
-The source palette is warm paper `#f8f6ee`, navy ink `#183440`, vermilion
-`#bd4426`, and teal `#246469`. Semantic tokens in `src/styles/tokens.css` map
-these foundations to UI roles:
-
-| Role | Token | Light value | Dark value |
-| --- | --- | --- | --- |
-| Paper source | `--almanac-paper` | `#f8f6ee` | unchanged |
-| Ink source | `--almanac-ink` | `#183440` | unchanged |
-| Vermilion source | `--almanac-vermilion` | `#bd4426` | unchanged |
-| Teal source | `--almanac-teal` | `#246469` | unchanged |
-| Page background | `--bg` | `#f8f6ee` | `#202725` |
-| Main surface | `--surface` | `#fffdf6` | `#27302d` |
-| Raised surface | `--surface-2` | `#eeeade` | `#323c37` |
-| Highest surface | `--surface-3` | `#e0dacb` | `#455047` |
-| Text | `--text` | `#183440` | `#f8f6ee` |
-| Secondary text | `--text-2` | `#485353` | `#d0cdbf` |
-| Muted text | `--text-3` | `#606761` | `#adb6a9` |
-| Border | `--border` | `#c5cbc4` | `#465148` |
-| Strong border | `--border-strong` | `#858e85` | `#778578` |
-| Chart grid | `--grid` | `#e6e1d4` | `#3a443d` |
-| Chart axis | `--axis` | `#a1a99e` | `#778578` |
-| Chart crosshair | `--crosshair` | `#606761` | `#adb6a9` |
-| Action | `--accent` | `#bd4426` | `#efab8f` |
-| Action text | `--accent-ink` | `#99371f` | `#f5b59c` |
-| Action wash | `--accent-wash` | `#f3e2d7` | `#4c3830` |
-| Action foreground | `--primary-foreground` | `#ffffff` | `#202725` |
-| Selected control | `--selection` | `#246469` | `#98c6bc` |
-| Selected control text | `--selection-foreground` | `#ffffff` | `#202725` |
-| Focus | `--focus-ring` | action color | action color |
-| Healthy text | `--status-healthy` | `#31665e` | `#98c6bc` |
-| Warning text | `--status-warning` | `#ae4b00` | `#e5c06e` |
-| Breached text | `--status-breached` | `#a52b38` | `#f39da5` |
-| No data / stale text | `--status-no-data`, `--status-stale` | `#606761` | `#b8bfb2` |
-| Healthy line / wash | `--good`, `--good-wash` | `#416b68` / `#e5eee8` | `#98c6bc` / `#31473e` |
-| Warning line / wash | `--warn`, `--warn-wash` | `#d66b00` / `#f5ecd1` | `#e5c06e` / `#4d442c` |
-| Breached line / wash | `--crit`, `--crit-wash` | `#b53442` / `#f5e3e3` | `#f39da5` / `#503337` |
-| Neutral line / wash | `--neutral`, `--neutral-wash` | `#7d847a` / `#e9e7dd` | `#b8bfb2` / `#3f473f` |
-| Series 1 and 3 | `--s1`, `--s3` | `#246469` | `#98c6bc` |
-| Series 2 | `--s2` | `#bd4426` | `#efab8f` |
-| Elevation | `--shadow` | `0 4px 16px rgb(36 43 44 / 8%)` | `0 4px 16px rgb(0 0 0 / 25%)` |
+Use [tokens.css](src/styles/tokens.css) for exact values. Reserve solid indigo
+for the primary action. Show selected durations and filters with ink on a wash.
+Use a visible outline for secondary actions including Refresh. Lead details with
+the current state. Give charts breathing room and keep point values available
+by pointer, keyboard and touch. Keep gaps visible.
 
 Status text uses the `--status-*` foreground tokens with `--good-wash`,
 `--warn-wash`, `--crit-wash` or `--neutral-wash`. Do not use the brand action
@@ -71,7 +38,7 @@ Spacing follows 4, 8, 12, 16, 20, 24, 32, 48 and 64 px (`--almanac-space-*` and
 their `--space-*` semantic aliases; `--space-5` is the 20 px gap between form
 section cards and below page heads, as in the approved mocks; `--space-12` and `--space-16` are 48 and
 64 px). Controls are 38 px high on fine pointers and 44 px on coarse pointers.
-Controls and panels use 3 px corners (`--radius-sm`); the general radius is 4
+Controls and panels use 7 px corners (`--radius-sm`); the general radius is 9
 px. Focus is visible: buttons, links and other controls show a 3 px semantic outline; text
 inputs, selects, the search field, filter pills and query editors show one accent border on
 the field itself instead, with no offset ring ([ADR-0032](../docs/adr/0032-centred-list-tables-and-data-state-vocabulary.md)). Motion uses `--motion` (120
@@ -86,7 +53,7 @@ Import controls from `src/components/ui/` and prefer native semantics:
   **primary** is the one main action of a view (create on a list, save on a form,
   the main action of a detail page; at most one per view, and the confirming
   action of a dialog); **outline** is secondary (other safe actions, Cancel);
-  **ghost** is quiet (Refresh, Copy, overflow; icon-only buttons need a label and
+  **ghost** is quiet (Copy, overflow; icon-only buttons need a label and
   a tooltip); **link** is an inline row or in-text action (Change, Revoke, with
   the `ui-danger-link` class when destructive); **danger-outline** starts a
   destructive action ("Delete…") in the danger zone at the end of a detail page;
@@ -195,11 +162,11 @@ Operational controls (ADR-0028), demonstrated in the catalogue's Operational sec
   a muted section marks a step that cannot be configured yet.
 - `PageHeader`, `Toolbar`, `SearchField`, `FilterSelect`, `RefreshButton`,
   `StatusChip` and `Pager` compose every list ([ADR-0031](../docs/adr/0031-list-grammar-and-button-roles.md)):
-  the Bevan title and the page's one primary action share a line, with no count
+  the page title and the page's one primary action share a line, with no count
   subline and no "Updated" line (a summary is only a form's intro sentence); the
   toolbar is one aligned row of search (with a `/` shortcut that does not fire
   while typing elsewhere), the segmented health filter, any secondary filter as a
-  `FilterSelect` pill, then `ToolbarSpacer` and a quiet `RefreshButton` whose
+  `FilterSelect` pill, then `ToolbarSpacer` and an outlined `RefreshButton` whose
   tooltip holds the last refresh time; failed refreshes are reported by the page's
   notice. Rows lead with the name as the link; health is a `StatusChip` in the
   second column whose reason appears only when the state needs attention; "UTC"
