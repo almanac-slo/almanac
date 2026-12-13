@@ -77,6 +77,7 @@ function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearch
   const [refresh, setRefresh] = useState(0);
   const [clock, setClock] = useState<ServerClock>();
   const now = useWindowClock(clock, page?.items ?? []);
+  const today = new Date(now).toISOString().slice(0, 10);
   const latestExpiry = lifecycle === 'upcoming' && page
     ? Math.max(0, ...page.items.map(item => Date.parse(item.end)).filter(end => end <= now))
     : 0;
@@ -85,6 +86,7 @@ function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearch
   const [previousSelection, setPreviousSelection] = useState(selection);
   if (selection !== previousSelection) {
     setPreviousSelection(selection);
+    if (!week?.some(entry => entry.day === (day || today))) setWeek(undefined);
     setPage(undefined);
     setCursors(['']);
   }
@@ -135,7 +137,7 @@ function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearch
     </Toolbar>
     <section className="maintenance-agenda" aria-label="Maintenance calendar" aria-busy={busy}>
       <div className="maintenance-jump">
-        <DatePicker label="Jump to date (UTC)" value={day} today={new Date(now).toISOString().slice(0,10)} onValueChange={value => choose(lifecycle, value)} />
+        <DatePicker label="Jump to date (UTC)" value={day} today={today} onValueChange={value => choose(lifecycle, value)} />
         <Button variant="outline" disabled={!day} onClick={() => choose(lifecycle, '')}>All dates</Button>
       </div>
       <div className="maintenance-week" role="group" aria-label="Week in UTC">
@@ -165,7 +167,11 @@ function WindowList({ canWrite, params }: { canWrite: boolean; params: URLSearch
             <td data-label="Ends (UTC)"><ScheduleTime value={window.end} /></td>
           </tr>)}</tbody>
         </table>
-        : <div className="maintenance-empty"><h2>No maintenance windows</h2><p>{day || lifecycle !== 'all' ? 'Try another date or lifecycle filter.' : 'Scheduled and past maintenance windows appear here.'}</p></div>}
+        : <div className="maintenance-empty" role="status">
+            {cursor
+              ? <><h2>No windows on this page</h2><p>Choose Previous to return to the preceding page.</p></>
+              : <><h2>No maintenance windows</h2><p>{day || lifecycle !== 'all' ? 'Try another date or lifecycle filter.' : 'Scheduled and past maintenance windows appear here.'}</p></>}
+          </div>}
       <Pager id="maintenance-page-size" label="Maintenance pages" position={`Page ${cursors.length}`} pageSize={size} pageSizes={[10, 20]}
         onPageSizeChange={value => value !== size && changePage([''], value)}
         hasPrevious={cursors.length > 1} hasNext={Boolean(page.next_cursor)} busy={busy}
