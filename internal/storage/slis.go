@@ -438,26 +438,16 @@ func GetSli(ctx context.Context, databaseURL string, proof DatasourceProof, sliI
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return SliRecord{}, ErrSliInvalid
 	}
-	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
-	if err != nil {
-		return SliRecord{}, err
-	}
-	defer authTx.close()
-	row, err := authTx.q.GetSli(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return SliRecord{}, ErrSliNotFound
-	}
-	if err != nil {
-		return SliRecord{}, operationError(ctx, "storage: SLI read failed", err)
-	}
-	record, err := sliRecordFromGet(ctx, authTx.q, row, normalizedAgentNow(now))
-	if err != nil {
-		return SliRecord{}, err
-	}
-	if err := authTx.commit(ctx); err != nil {
-		return SliRecord{}, err
-	}
-	return record, nil
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(authTx *sessionTx) (SliRecord, error) {
+		row, err := authTx.q.GetSli(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return SliRecord{}, ErrSliNotFound
+		}
+		if err != nil {
+			return SliRecord{}, operationError(ctx, "storage: SLI read failed", err)
+		}
+		return sliRecordFromGet(ctx, authTx.q, row, normalizedAgentNow(now))
+	})
 }
 
 func ListSlis(ctx context.Context, databaseURL string, proof DatasourceProof, limit int, cursor, query, datasourceID string, now func() time.Time, runtime *Runtime) (SliPage, error) {
@@ -512,74 +502,65 @@ func ListSliObservations(ctx context.Context, databaseURL string, proof Datasour
 	if !valid || err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return SliObservationPage{}, ErrSliInvalid
 	}
-	authTx, err := beginSessionTxWithRoles(ctx, databaseURL, proof.SessionVerifier, now, "administrator", "editor", "viewer")
-	if err != nil {
-		return SliObservationPage{}, err
-	}
-	defer authTx.close()
-	definition, err := authTx.q.GetSli(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return SliObservationPage{}, ErrSliNotFound
-	} else if err != nil {
-		return SliObservationPage{}, operationError(ctx, "storage: SLI history owner read failed", err)
-	}
-	current := normalizedAgentNow(now)
-	cadence := time.Duration(definition.PollingIntervalSeconds) * time.Second
-	cutoff := current.Add(-sli.ObservationRetention)
-	boundary := sli.CeilBoundary(cutoff, cadence)
-	if boundary.Before(definition.EffectiveFrom.Time) {
-		boundary = definition.EffectiveFrom.Time.UTC()
-	}
-	page := SliObservationPage{Items: []SliObservationRecord{}, MissingIntervals: []SliMissingInterval{}, EarliestQueryableIntervalStart: boundary}
-	upper := sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
-	if cursor != "" {
-		upper = position.Time
-		if upper.After(sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)) || !upper.Equal(sli.FloorBoundary(upper, cadence)) {
-			return SliObservationPage{}, ErrSliInvalid
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(authTx *sessionTx) (SliObservationPage, error) {
+		definition, err := authTx.q.GetSli(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return SliObservationPage{}, ErrSliNotFound
+		} else if err != nil {
+			return SliObservationPage{}, operationError(ctx, "storage: SLI history owner read failed", err)
 		}
-	}
-	if !definition.ActivatedAt.Valid || !upper.After(boundary) {
-		if err := authTx.commit(ctx); err != nil {
-			return SliObservationPage{}, err
+		current := normalizedAgentNow(now)
+		cadence := time.Duration(definition.PollingIntervalSeconds) * time.Second
+		cutoff := current.Add(-sli.ObservationRetention)
+		boundary := sli.CeilBoundary(cutoff, cadence)
+		if boundary.Before(definition.EffectiveFrom.Time) {
+			boundary = definition.EffectiveFrom.Time.UTC()
+		}
+		page := SliObservationPage{Items: []SliObservationRecord{}, MissingIntervals: []SliMissingInterval{}, EarliestQueryableIntervalStart: boundary}
+		upper := sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)
+		if cursor != "" {
+			upper = position.Time
+			if upper.After(sli.FloorBoundary(current.Add(-time.Duration(definition.SettlingDelaySeconds)*time.Second), cadence)) || !upper.Equal(sli.FloorBoundary(upper, cadence)) {
+				return SliObservationPage{}, ErrSliInvalid
+			}
+		}
+		if !definition.ActivatedAt.Valid || !upper.After(boundary) {
+			return page, nil
+		}
+		lower := upper.Add(-time.Duration(bounded) * cadence)
+		if lower.Before(boundary) {
+			lower = boundary
+		}
+		page.InspectedStart, page.InspectedEnd = &lower, &upper
+		rows, err := authTx.q.ListSliObservations(ctx, dbgen.ListSliObservationsParams{SliID: id, Column2: timestamp(upper), Limit: int32(bounded), RetentionCutoff: timestamp(cutoff), RangeStart: timestamp(lower)})
+		if err != nil {
+			return SliObservationPage{}, operationError(ctx, "storage: SLI history read failed", err)
+		}
+		covered := make(map[int64]bool, len(rows))
+		for _, row := range rows {
+			page.Items = append(page.Items, sliObservationFromListRow(id, row))
+			if row.Outcome == string(sli.OutcomeObserved) || row.Outcome == string(sli.OutcomeCompleteEmpty) {
+				covered[row.IntervalStart.Time.UnixMicro()] = true
+			}
+		}
+		for at := upper.Add(-cadence); !at.Before(lower); at = at.Add(-cadence) {
+			if covered[at.UnixMicro()] {
+				continue
+			}
+			if n := len(page.MissingIntervals); n > 0 && page.MissingIntervals[n-1].IntervalStart.Equal(at.Add(cadence)) {
+				page.MissingIntervals[n-1].IntervalStart = at
+			} else {
+				page.MissingIntervals = append(page.MissingIntervals, SliMissingInterval{IntervalStart: at, IntervalEnd: at.Add(cadence)})
+			}
+		}
+		if lower.After(boundary) {
+			page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "sli-observations", AgentID: sliID, Time: lower, ID: sliID})
+			if err != nil {
+				return SliObservationPage{}, err
+			}
 		}
 		return page, nil
-	}
-	lower := upper.Add(-time.Duration(bounded) * cadence)
-	if lower.Before(boundary) {
-		lower = boundary
-	}
-	page.InspectedStart, page.InspectedEnd = &lower, &upper
-	rows, err := authTx.q.ListSliObservations(ctx, dbgen.ListSliObservationsParams{SliID: id, Column2: timestamp(upper), Limit: int32(bounded), RetentionCutoff: timestamp(cutoff), RangeStart: timestamp(lower)})
-	if err != nil {
-		return SliObservationPage{}, operationError(ctx, "storage: SLI history read failed", err)
-	}
-	covered := make(map[int64]bool, len(rows))
-	for _, row := range rows {
-		page.Items = append(page.Items, sliObservationFromListRow(id, row))
-		if row.Outcome == string(sli.OutcomeObserved) || row.Outcome == string(sli.OutcomeCompleteEmpty) {
-			covered[row.IntervalStart.Time.UnixMicro()] = true
-		}
-	}
-	for at := upper.Add(-cadence); !at.Before(lower); at = at.Add(-cadence) {
-		if covered[at.UnixMicro()] {
-			continue
-		}
-		if n := len(page.MissingIntervals); n > 0 && page.MissingIntervals[n-1].IntervalStart.Equal(at.Add(cadence)) {
-			page.MissingIntervals[n-1].IntervalStart = at
-		} else {
-			page.MissingIntervals = append(page.MissingIntervals, SliMissingInterval{IntervalStart: at, IntervalEnd: at.Add(cadence)})
-		}
-	}
-	if lower.After(boundary) {
-		page.NextCursor, err = encodeAgentCursor(agentCursor{Version: 1, Kind: "sli-observations", AgentID: sliID, Time: lower, ID: sliID})
-		if err != nil {
-			return SliObservationPage{}, err
-		}
-	}
-	if err := authTx.commit(ctx); err != nil {
-		return SliObservationPage{}, err
-	}
-	return page, nil
+	})
 }
 
 func sliRecordFromGet(ctx context.Context, queries *dbgen.Queries, row dbgen.GetSliRow, now time.Time) (SliRecord, error) {

@@ -329,7 +329,8 @@ func GetDatasource(ctx context.Context, databaseURL, datasourceID string, proof 
 	if !valid || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourceRecord{}, ErrInvalidAgentInput
 	}
-	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(q *dbgen.Queries, _ string) (DatasourceRecord, error) {
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(tx *sessionTx) (DatasourceRecord, error) {
+		q := tx.q
 		row, err := q.GetDatasource(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return DatasourceRecord{}, ErrDatasourceNotFound
@@ -381,7 +382,8 @@ func ListDatasources(ctx context.Context, databaseURL string, proof DatasourcePr
 	if err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(q *dbgen.Queries, _ string) (DatasourcePage, error) {
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(tx *sessionTx) (DatasourcePage, error) {
+		q := tx.q
 		rows, err := q.ListDatasources(ctx, dbgen.ListDatasourcesParams{AfterCreatedAt: timestamp(position.Time), AfterID: uuidOrZero(position.ID), RowLimit: int32(bounded + 1)})
 		if err != nil {
 			return DatasourcePage{}, operationError(ctx, "storage: datasource list failed", err)
@@ -417,7 +419,8 @@ func ListAgentDatasourceDependencies(ctx context.Context, databaseURL string, pr
 	if !ok || err != nil || proof.SessionVerifier == ([32]byte{}) || now == nil {
 		return DatasourcePage{}, ErrInvalidAgentInput
 	}
-	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(q *dbgen.Queries, _ string) (DatasourcePage, error) {
+	return readSessionSnapshot(ctx, databaseURL, nil, proof, now, func(tx *sessionTx) (DatasourcePage, error) {
+		q := tx.q
 		if _, err := q.GetAgent(ctx, id); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return DatasourcePage{}, ErrAgentNotFound
