@@ -37,6 +37,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       application: ${{ steps.scope.outputs.application }}
+      rehearsal: ${{ steps.scope.outputs.rehearsal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,6 +62,9 @@ jobs:
             application=false
           fi
           echo "application=$application" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet "$base" HEAD -- deploy/app/Dockerfile deploy/agent/Dockerfile deploy/charts scripts/release; then
+            echo "rehearsal=true" >> "$GITHUB_OUTPUT"
+          fi
 
   gate:
     name: CI gate
@@ -100,6 +104,9 @@ jobs:
       - name: Qualify both charts on a disposable Kubernetes cluster
         if: matrix.runner == 'ubuntu-24.04'
         run: make test-helm
+      - name: Rehearse image and chart packaging without publishing
+        if: matrix.runner == 'ubuntu-24.04' && needs.workflows.outputs.rehearsal == 'true'
+        run: make check-release
 
   suite:
     name: ${{ matrix.suite }}

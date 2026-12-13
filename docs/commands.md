@@ -130,6 +130,7 @@ make test-helm                            # disposable Linux hosted runner only,
 make check-charts                          # lint, render and exercise secret staging
 make check-runtimes                        # native restricted runtime checks (Docker, tar, grep)
 make images                                # app, agent and dev images
+make check-release                         # disposable Buildx builder, no login or push
 make publish IMAGE_REGISTRY=<prefix>       # multi-architecture images; only when the maintainer names a registry
 
 make run                      # build and start the local stack at https://localhost:18088 (alias: make start)
