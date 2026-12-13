@@ -1,0 +1,9 @@
+# Use a separate release name and database-only Secret for migrations.
+mode: server
+bootstrap: false
+# Supply a verified image digest and site-specific settings at install time.
+image:
+  repository: ghcr.io/almanac-slo/almanac
+  digest: ""
+existingSecret: ""
+destinations: []

@@ -1,0 +1,15 @@
+# Render-only fixture. The placeholder digest cannot run.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+existingSecret: fixture
+backendURL: https://almanac.example.org
+privateCA: true
+destinations:
+  - peer:
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: almanac
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: almanac
+    port: 8080

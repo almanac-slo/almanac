@@ -96,6 +96,7 @@ jobs:
         with:
           persist-credentials: false
       - run: make check-runtimes IMAGE_TAG=ci
+      - run: make check-charts
 
   suite:
     name: ${{ matrix.suite }}

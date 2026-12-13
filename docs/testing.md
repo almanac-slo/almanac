@@ -42,7 +42,9 @@ workflow checks, all four application suites and native AMD64 and ARM64
 `make check-runtimes` jobs for application changes. Runtime checks verify the
 configured user, CA bundle path and absence of local helpers. They launch both
 commands without network, capabilities or a writable root. The agent must
-reject missing credentials. Full TLS and collection checks require a deployment. Markdown, docs,
+reject missing credentials. The same jobs run `make check-charts` for Helm lint, positive and negative
+renders and synthetic private-file staging. Full TLS, admission, network
+enforcement and collection checks require a deployment. Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
 suites. Missing comparison history runs all suites. Manual profiles keep their
 own jobs. Checkout credentials are ephemeral. Keep raw end-to-end reports,
