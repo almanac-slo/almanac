@@ -83,3 +83,4 @@ well as benefits. Do not invent alternatives or measurements to justify a choice
 | [ADR-0055](0055-storage-and-application-boundaries.md) | Storage and application boundaries | accepted |
 | [ADR-0056](0056-application-responsibilities.md) | Application responsibilities | accepted |
 | [ADR-0057](0057-on-demand-performance.md) | Run performance benchmarks on demand | accepted |
+| [ADR-0058](0058-release-security.md) | Isolate verification from publication | accepted |

@@ -4,20 +4,8 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.agents/**'
-      - '.codex/**'
-      - '.github/workflows/ci.yaml'
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.agents/**'
-      - '.codex/**'
-      - '.github/workflows/ci.yaml'
   workflow_dispatch:
     inputs:
       profile:
@@ -44,9 +32,59 @@ permissions:
   contents: read
 
 jobs:
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      application: ${{ steps.scope.outputs.application }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check workflow syntax and security
+        run: make check-workflows
+      - name: Select application suites
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # PRs check out GitHub's merge commit. A multi-commit push may
+          # lack its previous tip in the shallow checkout. Run all then.
+          base=HEAD^1
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            base=$BEFORE
+          fi
+          application=true
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]] && git rev-parse --verify --quiet "$base^{commit}" >/dev/null &&
+            git diff --quiet --no-renames "$base" HEAD -- . ':!*.md' ':!docs/**' ':!.agents/**' ':!.codex/**' ':!.github/workflows/**' ':!.github/dependabot.yml'; then
+            application=false
+          fi
+          echo "application=$application" >> "$GITHUB_OUTPUT"
+
+  gate:
+    name: CI gate
+    needs: [workflows, suite]
+    if: always() && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - env:
+          WORKFLOWS: ${{ needs.workflows.result }}
+          APPLICATION: ${{ needs.workflows.outputs.application }}
+          SUITES: ${{ needs.suite.result }}
+        run: |
+          test "$WORKFLOWS" = success
+          case "$APPLICATION:$SUITES" in
+            true:success|false:skipped) exit 0 ;;
+            *) exit 1 ;;
+          esac
+
   suite:
     name: ${{ matrix.suite }}
-    if: github.event_name != 'workflow_dispatch' || inputs.profile == 'standard'
+    needs: workflows
+    if: needs.workflows.outputs.application == 'true' && (github.event_name != 'workflow_dispatch' || inputs.profile == 'standard')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -63,7 +101,9 @@ jobs:
             command: make test-e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/dev-image
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image  # zizmor: ignore[self-repository] -- checkout is the tested revision, actionlint rejects $/
       - name: ${{ matrix.suite }}
         run: ${{ matrix.command }}
       - name: Keep maintenance design screenshots
@@ -71,7 +111,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maintenance-design
-          path: .local/e2e/maintenance-design/
+          path: .local/e2e/maintenance-design/*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep maintenance chart screenshots
@@ -79,15 +119,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maintenance-chart-design
-          path: .local/maintenance-chart-design/
+          path: .local/maintenance-chart-design/*.png
           if-no-files-found: ignore
-          retention-days: 7
-      - name: Keep end-to-end results
-        if: failure() && matrix.suite == 'test-e2e'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-results
-          path: .local/e2e/
           retention-days: 7
 
   performance:
@@ -96,7 +129,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/dev-image
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image  # zizmor: ignore[self-repository] -- checkout is the tested revision, actionlint rejects $/
       - name: test-perf
         run: make test-perf
       - name: Keep performance results
@@ -104,7 +139,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: performance-results
-          path: .local/perf/
+          path: .local/perf/results.json
           retention-days: 30
 
   smoke:
@@ -114,7 +149,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/dev-image
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image  # zizmor: ignore[self-repository] -- checkout is the tested revision, actionlint rejects $/
       - name: test-smoke
         run: make test-smoke
 
@@ -131,7 +168,17 @@ jobs:
         placement: [shared, split]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/dev-image
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-image  # zizmor: ignore[self-repository] -- checkout is the tested revision, actionlint rejects $/
+      - name: Validate diagnostic mode before passing it to Make
+        env:
+          MODE: ${{ inputs.backfill }}
+        run: |
+          case "$MODE" in
+            enabled|omitted-diagnostic) ;;
+            *) exit 1 ;;
+          esac
       - name: Check diagnostic orchestration
         run: make shell CMD='python3 scripts/alert-cpu-control-test.py'
       - name: Check CPU placement prerequisites
