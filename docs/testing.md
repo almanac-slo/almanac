@@ -85,6 +85,12 @@ A separate runner checks out that SHA and runs `make check-release`. Review
 the verified SHA and CI run ID in the first job and the four scans and rendered
 image digests in the second. No packages are retained or published.
 
+The separate [Release workflow](release-security.md) tests the artifact handoff
+on fresh runners. PRs touching its preparation, publication or release scripts
+exercise only the read-only preparation workflow with version `0.0.0`.
+Only the manual workflow can request the protected jobs. Release preparation
+retains unsigned build and verified artifacts for one day.
+
 Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
 suites. Missing comparison history runs all suites. Manual profiles keep their
