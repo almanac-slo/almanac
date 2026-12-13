@@ -38,6 +38,13 @@ for arch in ("amd64", "arm64"):
             raise ValueError(f"wrong attestation subject for {arch}")
         if not statement["predicate"]:
             raise ValueError(f"empty attestation for {arch}")
+        if statement["predicateType"] == "https://spdx.dev/Document":
+            sbom = statement["predicate"]
+            if not any(ref.get("referenceLocator", "").startswith("pkg:golang/")
+                       for package in sbom["packages"] for ref in package.get("externalRefs", [])):
+                raise ValueError(f"missing Go inventory for {arch}")
+            with Path(f"/sbom/{arch}.json").open("x") as output:
+                json.dump(sbom, output)
         predicates.add(statement["predicateType"])
     if "https://spdx.dev/Document" not in predicates or not predicates.intersection({
         "https://slsa.dev/provenance/v0.2", "https://slsa.dev/provenance/v1",

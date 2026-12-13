@@ -65,8 +65,14 @@ Changes to production Dockerfiles, charts or release scripts and manual standard
 runs also exercise `make check-release` on AMD64. A fresh Buildx builder exports
 local OCI indexes for Linux AMD64 and ARM64. Verify each platform's runtime user,
 SPDX and SLSA subjects, then render temporary Helm packages with the index digests.
-This checks unsigned build output only. It neither publishes nor signs artifacts
-and does not establish release eligibility or vulnerability status.
+Each SPDX inventory must contain Go package identifiers. A digest-pinned
+[Grype](https://oss.anchore.com/docs/guides/vulnerability/scan-targets/)
+container fetches a fresh vulnerability database without build inputs. Separate
+offline scans of the four inventories fail on High or Critical findings,
+including those without fixes. Database and scanner errors also fail the job.
+Review lower severities in the job logs before release. This rehearsal covers
+the two unsigned runtime images. It excludes the chart init image and browser
+dependency tree and grants no signing or publication access.
 
 Markdown, docs,
 agent guidance, workflow and Dependabot configuration alone skip application
