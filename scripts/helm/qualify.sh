@@ -29,8 +29,10 @@ helm() {
 load_image() {
     local ref="localhost/$1:ci" digest
     docker tag "$1:ci" "$ref"
-    docker save "$ref" | docker exec -i "$node" /bin/ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images import --snapshotter native --digests - >&2
-    digest=$(docker exec "$node" /bin/ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images ls | awk -v ref="$ref" '$1==ref {print $3}')
+    local ctr=(docker exec -i "$node" /bin/ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io images)
+    # The K3s transfer service has no unpack platform for the native snapshotter.
+    docker save "$ref" | "${ctr[@]}" import --local --snapshotter native --base-name "localhost/$1" --digests - >&2
+    digest=$("${ctr[@]}" ls | awk -v ref="$ref" '$1==ref {print $3}')
     [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
     printf '%s' "$digest"
 }
