@@ -4,6 +4,66 @@ Use this checklist before granting publishing access or making a public release.
 [ADR-0058](adr/0058-release-security.md) defines the trust boundary.
 [Plan 0051](plans/0051-secure-distribution.md) tracks outstanding work.
 
+## Prepare a candidate
+
+Use **Actions → Release** on `main` with a stable version such as `1.2.3`
+and leave **publish** unchecked. The workflow verifies push CI, builds on a
+fresh runner and checks the candidate on another. Inspect the audit summary
+and the scan logs. Unsigned candidate and verified archives are public Actions
+artifacts for one day. Never use a PR artifact as a release. Use **Release
+rehearsal** instead for a disposable run without uploads.
+
+## Configure publication
+
+Publication defaults to off. Before setting the repository variable
+`ALMANAC_RELEASES_ENABLED=true`, complete the checks below with the maintainer.
+Keep it unset for rehearsals. No personal token or long-lived signing key
+belongs in the workflow.
+
+1. Set an active tag ruleset named `release-tags` for `v*` with no exclusions
+   or bypass actors. Restrict updates and deletions. Limit creation separately
+   to trusted releasers. Use a lightweight tag `v1.2.3` pointing directly to
+   the tested main SHA for the selected version.
+2. Create [environments](https://github.com/almanac-slo/almanac/settings/environments)
+   `release-sign` and `release-publish`. Select the single branch `main` and no
+   tags, require the maintainer as reviewer, allow self-review and disable
+   administrator bypass. Do not add environment secrets.
+3. Check organization package creation and [repository access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+   Review automatic inheritance before the first upload. Grant the minimum
+   Actions access to `almanac-slo/almanac` for the five packages below. Remove
+   other writers. Review visibility independently before making anything public.
+
+| GHCR path under `ghcr.io/almanac-slo/` | Content |
+| --- | --- |
+| `almanac`, `almanac-agent` | Linux image indexes, platform images and attestations |
+| `charts/almanac`, `charts/almanac-agent` | Helm OCI charts pinned to the respective image indexes |
+| `releases` | Signed manifest and Sigstore bundle |
+
+## Promote a version
+
+After explicit release authorization, dispatch **Release** with **publish**
+checked. Review this new run's SHA, version, archive checksums, OCI digests
+and scans before approving signing. The approval applies to this run only.
+Cosign signs `release.json` with the workflow identity. Review the signing
+result before approving publication. The publisher verifies the signature,
+commit and checksums, checks for existing tags, copies the four verified
+archives, checks remote digests and writes the signed release record last.
+All five registry tags use the same version without the `v` prefix.
+
+The registry operations are not atomic. Other writers could change tags
+between checks. Consumers must verify the signed record and use digests.
+For a partial upload, stop, preserve the run evidence, compare remote digests
+with the approved manifest and investigate any discrepancy. Keep the previous
+known-good version deployed. Use a new version for recovery. Never overwrite
+an occupied tag or use `make publish` to complete a partial release.
+
+To verify a pulled release record, use `cosign verify-blob` with
+`--bundle release.sigstore.json`, issuer `https://token.actions.githubusercontent.com`,
+identity `https://github.com/almanac-slo/almanac/.github/workflows/release.yaml@refs/heads/main`
+and the independently trusted commit using `--certificate-github-workflow-sha`.
+Check the signed version and commit before comparing each fetched OCI digest
+and downloaded chart package SHA-256 with its entry in `release.json`.
+
 ## Source and identity
 
 - Require PRs, prohibit force pushes and deletion on main, and require

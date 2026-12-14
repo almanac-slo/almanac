@@ -75,7 +75,8 @@ digests, so each host builds and runs its native platform. `make images` builds
 all three locally. The two production targets run as UID 10001 on Chainguard
 Static. Compose selects separate `local` stages for shell-based initialization
 and fixtures. Use `make check-runtimes` to test only the production targets.
-Use `make check-release` to rehearse local multi-platform builds, vulnerability
+See [release security](docs/release-security.md) for protected signing and
+publication. Use `make check-release` to rehearse local multi-platform builds, vulnerability
 checks and chart packaging without registry credentials. The manual publish
 target rebuilds images separately and does not enforce these checks.
 With authorization, `make publish IMAGE_REGISTRY=ghcr.io/example` builds and

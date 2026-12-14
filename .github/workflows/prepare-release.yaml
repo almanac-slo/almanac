@@ -1,0 +1,126 @@
+name: Prepare release
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/prepare-release.yaml
+      - .github/workflows/release.yaml
+      - scripts/release/**
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.audit.outputs.artifact }}
+      manifest:
+        value: ${{ jobs.audit.outputs.manifest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: make check-release
+        env:
+          RELEASE_PHASE: build
+          RELEASE_VERSION: ${{ inputs.version || '0.0.0' }}
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  audit:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      manifest: ${{ steps.review.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require a single immutable candidate artifact
+        env:
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+        run: '[[ $ARTIFACT =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: candidate
+      - run: make check-release
+        env:
+          RELEASE_PHASE: audit
+          RELEASE_VERSION: ${{ inputs.version || '0.0.0' }}
+      - id: review
+        run: |
+          set -euo pipefail
+          echo "manifest=$(base64 -w0 verified/release.json)" >> "$GITHUB_OUTPUT"
+          jq . verified/release.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+      - name: Check archive substitution and tampering
+        run: |
+          set -euo pipefail
+          cd verified
+          matches() {
+            local expected
+            expected=$(jq -er --arg key "$1" '.assets[$key].sha256' release.json) || return 1
+            test "$(sha256sum "$2" | cut -d ' ' -f1)" = "$expected"
+          }
+          for asset in almanac almanac-agent almanac-chart almanac-agent-chart; do
+            matches "$asset" "$asset.tar"
+          done
+          if matches almanac almanac-agent.tar; then exit 1; fi
+          cp almanac-chart.tar "$RUNNER_TEMP/modified.tar"
+          printf x >> "$RUNNER_TEMP/modified.tar"
+          if matches almanac-chart "$RUNNER_TEMP/modified.tar"; then exit 1; fi
+      - name: Test Cosign with a known bundle and a mismatched signer
+        if: github.event_name == 'pull_request'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          for file in cosign_checksums.txt cosign_checksums.txt.sigstore.json; do
+            curl --fail --silent --show-error --location --proto '=https' -O "https://github.com/sigstore/cosign/releases/download/v3.1.6/$file"
+          done
+          sha256sum -c <<'EOF'
+          b49a1a585b46c225a951e4138da2a233cdd2396867b5aeaa13f6405e7968281d  cosign_checksums.txt
+          79e6d481f8e7f260d1157b90d8be49798d41aac8e958c9cfe9e47fdfc392e605  cosign_checksums.txt.sigstore.json
+          EOF
+          verify() {
+            docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+              --tmpfs /tmp:mode=1777,noexec,nosuid,nodev -e HOME=/tmp \
+              -v "$PWD/cosign_checksums.txt:/checksums:ro" -v "$PWD/cosign_checksums.txt.sigstore.json:/bundle:ro" \
+              gcr.io/projectsigstore/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 \
+              verify-blob --bundle /bundle --certificate-oidc-issuer https://accounts.google.com \
+              --certificate-identity "$1" /checksums
+          }
+          verify keyless@projectsigstore.iam.gserviceaccount.com
+          if verify wrong@example.invalid; then exit 1; fi
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-${{ github.run_id }}-${{ github.run_attempt }}
+          path: verified/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
