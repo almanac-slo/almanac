@@ -91,8 +91,8 @@ for asset in almanac almanac-agent almanac-chart almanac-agent-chart; do
 done
 
 # Fetch the fixed init image separately from the offline scanner.
-init=$(awk '/image: docker.io\/library\/busybox@/ {print $2}' deploy/charts/almanac/templates/workload.yaml)
-[[ $init =~ ^docker.io/library/busybox@sha256:[a-f0-9]{64}$ ]]
+init=$(awk '/image: cgr[.]dev\/chainguard\/busybox@/ {print $2}' deploy/charts/almanac/templates/workload.yaml)
+[[ $init =~ ^cgr[.]dev/chainguard/busybox@sha256:[a-f0-9]{64}$ ]]
 grep -F "image: $init" deploy/charts/almanac-agent/templates/workload.yaml
 for arch in amd64 arm64; do
     mkdir "$dir/$arch"

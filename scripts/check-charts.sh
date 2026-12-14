@@ -19,12 +19,12 @@ for chart in almanac almanac-agent; do
     helm_check lint --strict "$chart" -f "$chart/ci.yaml"
     manifest=$(helm_check template "$chart" "$chart" -f "$chart/ci.yaml")
     # Exercise the rendered init command with a simulated Secret projection.
-    image=$(printf '%s\n' "$manifest" | awk '/image: docker.io\/library\/busybox@sha256:/ {print $2}')
+    image=$(printf '%s\n' "$manifest" | awk '/image: cgr[.]dev\/chainguard\/busybox@sha256:/ {print $2}')
     script=$(printf '%s\n' "$manifest" | sed -n '/^              umask 077$/,/^              done$/p')
     test -n "$script"
     docker run --rm --read-only --network none --user 10001:10001 --cap-drop ALL \
         --security-opt no-new-privileges --tmpfs /projection:mode=1777 --tmpfs /private:mode=1777 \
-        "$image" /bin/sh -ec '
+        --entrypoint /bin/sh "$image" -ec '
             mkdir /projection/generation
             printf fixture > /projection/generation/token
             ln -s generation /projection/..data
