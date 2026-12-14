@@ -94,6 +94,28 @@ jobs:
           cp almanac-chart.tar "$RUNNER_TEMP/modified.tar"
           printf x >> "$RUNNER_TEMP/modified.tar"
           if matches almanac-chart "$RUNNER_TEMP/modified.tar"; then exit 1; fi
+      - name: Test Cosign with a known bundle and a mismatched signer
+        if: github.event_name == 'pull_request'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          for file in cosign_checksums.txt cosign_checksums.txt.sigstore.json; do
+            curl --fail --silent --show-error --location --proto '=https' -O "https://github.com/sigstore/cosign/releases/download/v3.1.6/$file"
+          done
+          sha256sum -c <<'EOF'
+          b49a1a585b46c225a951e4138da2a233cdd2396867b5aeaa13f6405e7968281d  cosign_checksums.txt
+          79e6d481f8e7f260d1157b90d8be49798d41aac8e958c9cfe9e47fdfc392e605  cosign_checksums.txt.sigstore.json
+          EOF
+          verify() {
+            docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+              --tmpfs /tmp:mode=1777,noexec,nosuid,nodev -e HOME=/tmp \
+              -v "$PWD/cosign_checksums.txt:/checksums:ro" -v "$PWD/cosign_checksums.txt.sigstore.json:/bundle:ro" \
+              gcr.io/projectsigstore/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 \
+              verify-blob --bundle /bundle --certificate-oidc-issuer https://accounts.google.com \
+              --certificate-identity "$1" /checksums
+          }
+          verify keyless@projectsigstore.iam.gserviceaccount.com
+          if verify wrong@example.invalid; then exit 1; fi
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -96,7 +96,8 @@ jobs:
       - name: Sign the manifest with the workflow identity
         run: |
           docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
-            -e HOME=/tmp -e GITHUB_ACTIONS -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            --tmpfs /tmp:mode=1777,noexec,nosuid,nodev -e HOME=/tmp -e GITHUB_ACTIONS \
+            -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             -v "$PWD/signed:/work" -w /work gcr.io/projectsigstore/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 \
             sign-blob --yes --oidc-provider github-actions --bundle release.sigstore.json release.json
       - id: upload
@@ -143,7 +144,8 @@ jobs:
             .run==env.GITHUB_RUN_ID and .attempt==env.GITHUB_RUN_ATTEMPT' release.json
           cp ../signature/release.sigstore.json .
           docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
-            -e HOME=/tmp -v "$PWD:/work:ro" -w /work gcr.io/projectsigstore/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 \
+            --tmpfs /tmp:mode=1777,noexec,nosuid,nodev -e HOME=/tmp -v "$PWD:/work:ro" -w /work \
+            gcr.io/projectsigstore/cosign@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 \
             verify-blob --bundle release.sigstore.json --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity https://github.com/almanac-slo/almanac/.github/workflows/release.yaml@refs/heads/main \
             --certificate-github-workflow-sha "$GITHUB_SHA" release.json
@@ -184,7 +186,11 @@ jobs:
               echo "Version already exists at $ref" >&2
               exit 1
             fi
-            grep -Eq '404 Not Found|MANIFEST_UNKNOWN|NAME_UNKNOWN' "$auth/error" || { cat "$auth/error" >&2; exit 1; }
+            # Fail closed on authentication, transport or unexpected registry errors.
+            test "$(cat "$auth/error")" = "Error response from registry: failed to find \"$ref\": $ref: not found" || {
+              cat "$auth/error" >&2
+              exit 1
+            }
           done
           for asset in "${assets[@]}"; do
             ref=$(target "$asset")
