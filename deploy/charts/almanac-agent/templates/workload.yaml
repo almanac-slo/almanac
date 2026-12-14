@@ -48,7 +48,7 @@ spec:
             sizeLimit: 1Mi
       initContainers:
         - name: stage-files
-          image: docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          image: cgr.dev/chainguard/busybox@sha256:c432cd921bcac8307c9aac1f0e80ca073a60872c645c703d9541d339b3cf5411
           command: ["/bin/sh", "-ec"]
           args:
             - |

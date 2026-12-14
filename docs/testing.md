@@ -68,11 +68,14 @@ SPDX and SLSA subjects, then render temporary Helm packages with the index diges
 Each SPDX inventory must contain Go package identifiers. A digest-pinned
 [Grype](https://oss.anchore.com/docs/guides/vulnerability/scan-targets/)
 container fetches a fresh vulnerability database without build inputs. Separate
-offline scans of the four inventories fail on High or Critical findings,
+offline scans of the four inventories and corresponding image archives fail on High or Critical findings,
 including those without fixes. Database and scanner errors also fail the job.
-Review lower severities in the job logs before release. This rehearsal covers
-the two unsigned runtime images. It excludes the chart init image and browser
-dependency tree and grants no signing or publication access.
+Review lower severities in the job logs before release. The rehearsal verifies
+runtime layers, copies both image and both chart OCI archives offline with
+digest-pinned ORAS, and scans the pinned chart init image for both platforms.
+It excludes the browser dependency tree and grants no signing or publication
+access. The manifest records each archive checksum and OCI digest, including
+the chart package layer digests. The default rehearsal discards all outputs.
 
 For a manual rehearsal, select **Actions → Release rehearsal → Run workflow**
 on `main` after push CI finishes. A read-only job checks the active required
